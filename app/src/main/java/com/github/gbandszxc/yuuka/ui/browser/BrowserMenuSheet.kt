@@ -21,28 +21,38 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.github.gbandszxc.yuuka.data.repository.MenuActionCatalog
 import com.github.gbandszxc.yuuka.plugin.PluginIds
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.GlassAnchoredSheet
+import com.github.gbandszxc.yuuka.ui.components.GlassButton
+import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCard
+import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
+import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
@@ -50,12 +60,20 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 
-private data class MenuGridAction(
+private data class MenuActionSpec(
+    val id: String,
     val label: String,
     val icon: ImageVector,
     val active: Boolean = false,
     val enabled: Boolean = true,
     val onClick: () -> Unit,
+)
+
+private data class MenuLibraryDestination(
+    val label: String,
+    val icon: ImageVector,
+    val route: AppRoute,
+    val badgeCount: Int = 0,
 )
 
 @Composable
@@ -67,14 +85,18 @@ fun BrowserMenuSheet(
     onOpenFindInPage: () -> Unit,
     onOpenReader: () -> Unit,
     onOpenDevTools: (initialTab: Int) -> Unit,
+    onOpenHomeCustomize: () -> Unit,
+    onOpenClearData: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
+    val context = LocalContext.current
     val tab = state.activeTab
     val isHome = tab?.isHome != false
     val isIncognito = tab?.isIncognito == true
     val isDesktopUa = tab?.isDesktopUa == true
     val isLoading = tab?.isLoading == true
     val blockedCount = tab?.blockedAdsCount ?: 0
+    var showCustomizeDialog by remember { mutableStateOf(false) }
 
     BackHandler(enabled = visible) {
         onDismiss()
@@ -92,7 +114,7 @@ fun BrowserMenuSheet(
             .navigationBarsPadding()
             .displayCutoutPadding()
             .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.sm)
-            .heightIn(max = 620.dp)
+            .heightIn(max = 640.dp)
     } else {
         Modifier
             .widthIn(max = 400.dp)
@@ -100,11 +122,12 @@ fun BrowserMenuSheet(
             .statusBarsPadding()
             .displayCutoutPadding()
             .padding(top = 74.dp, end = YuukaSpacing.lg, bottom = YuukaSpacing.lg)
-            .heightIn(max = 660.dp)
+            .heightIn(max = 680.dp)
     }
 
-    val quickActions = listOf(
-        MenuGridAction(
+    val specById = mapOf(
+        MenuActionCatalog.NEW_TAB to MenuActionSpec(
+            id = MenuActionCatalog.NEW_TAB,
             label = "新标签页",
             icon = YuukaIcons.Plus,
             onClick = {
@@ -112,7 +135,8 @@ fun BrowserMenuSheet(
                 onDismiss()
             },
         ),
-        MenuGridAction(
+        MenuActionCatalog.INCOGNITO to MenuActionSpec(
+            id = MenuActionCatalog.INCOGNITO,
             label = "无痕模式",
             icon = YuukaIcons.Incognito,
             active = isIncognito,
@@ -121,17 +145,9 @@ fun BrowserMenuSheet(
                 onDismiss()
             },
         ),
-        MenuGridAction(
-            label = "桌面版",
-            icon = YuukaIcons.Desktop,
-            active = isDesktopUa,
-            onClick = {
-                actions.onToggleDesktopUa()
-                onDismiss()
-            },
-        ),
-        MenuGridAction(
-            label = if (state.isCurrentPageBookmarked) "已收藏" else "收藏",
+        MenuActionCatalog.BOOKMARK_PAGE to MenuActionSpec(
+            id = MenuActionCatalog.BOOKMARK_PAGE,
+            label = if (state.isCurrentPageBookmarked) "已收藏" else "收藏网页",
             icon = if (state.isCurrentPageBookmarked) YuukaIcons.BookmarkFilled else YuukaIcons.Bookmark,
             active = state.isCurrentPageBookmarked,
             enabled = !isHome,
@@ -140,7 +156,18 @@ fun BrowserMenuSheet(
                 onDismiss()
             },
         ),
-        MenuGridAction(
+        MenuActionCatalog.DESKTOP_UA to MenuActionSpec(
+            id = MenuActionCatalog.DESKTOP_UA,
+            label = "桌面版",
+            icon = YuukaIcons.Desktop,
+            active = isDesktopUa,
+            onClick = {
+                actions.onToggleDesktopUa()
+                onDismiss()
+            },
+        ),
+        MenuActionCatalog.FIND_IN_PAGE to MenuActionSpec(
+            id = MenuActionCatalog.FIND_IN_PAGE,
             label = "页内查找",
             icon = YuukaIcons.Search,
             enabled = !isHome,
@@ -149,7 +176,8 @@ fun BrowserMenuSheet(
                 onOpenFindInPage()
             },
         ),
-        MenuGridAction(
+        MenuActionCatalog.RELOAD to MenuActionSpec(
+            id = MenuActionCatalog.RELOAD,
             label = if (isLoading) "停止" else "刷新",
             icon = if (isLoading) YuukaIcons.Close else YuukaIcons.Refresh,
             enabled = !isHome,
@@ -158,16 +186,8 @@ fun BrowserMenuSheet(
                 onDismiss()
             },
         ),
-        MenuGridAction(
-            label = "主页",
-            icon = YuukaIcons.Home,
-            enabled = !isHome,
-            onClick = {
-                actions.onGoHome()
-                onDismiss()
-            },
-        ),
-        MenuGridAction(
+        MenuActionCatalog.SHARE to MenuActionSpec(
+            id = MenuActionCatalog.SHARE,
             label = "分享",
             icon = YuukaIcons.Share,
             enabled = !isHome && tab.url.isNotBlank(),
@@ -178,20 +198,62 @@ fun BrowserMenuSheet(
                 onDismiss()
             },
         ),
+        MenuActionCatalog.COPY_URL to MenuActionSpec(
+            id = MenuActionCatalog.COPY_URL,
+            label = "复制链接",
+            icon = YuukaIcons.Copy,
+            enabled = !isHome && tab.url.isNotBlank(),
+            onClick = {
+                if (tab != null && tab.url.isNotBlank()) {
+                    copyToClipboard(context, tab.url)
+                    actions.onShowToast("已复制链接")
+                }
+                onDismiss()
+            },
+        ),
+        MenuActionCatalog.HOME_CUSTOMIZE to MenuActionSpec(
+            id = MenuActionCatalog.HOME_CUSTOMIZE,
+            label = "主页定制",
+            icon = YuukaIcons.Image,
+            onClick = {
+                onDismiss()
+                onOpenHomeCustomize()
+            },
+        ),
+        MenuActionCatalog.CLEAR_DATA to MenuActionSpec(
+            id = MenuActionCatalog.CLEAR_DATA,
+            label = "清理数据",
+            icon = YuukaIcons.Trash,
+            onClick = {
+                onDismiss()
+                onOpenClearData()
+            },
+        ),
     )
 
+    val quickActions = state.settings.menuActionIds.mapNotNull { specById[it] }
     val readerEnabled = state.pluginStates[PluginIds.READER]?.enabled == true
     val devToolsEnabled = state.pluginStates[PluginIds.DEVTOOLS]?.enabled == true
     val mediaSnifferEnabled = state.pluginStates[PluginIds.MEDIA_SNIFFER]?.enabled == true
     val hasActivePlugins = readerEnabled || devToolsEnabled || mediaSnifferEnabled
+    val enabledPluginsCount = state.pluginStates.values.count { it.enabled }
 
-    val managementRoutes = listOf(
-        Triple("书签", YuukaIcons.Bookmark, AppRoute.Bookmarks()),
-        Triple("历史记录", YuukaIcons.History, AppRoute.History),
-        Triple("下载管理", YuukaIcons.Download, AppRoute.Downloads),
-        Triple("油猴脚本", YuukaIcons.Script, AppRoute.Userscripts),
-        Triple("插件中心", YuukaIcons.Plugin, AppRoute.Plugins),
-        Triple("设置", YuukaIcons.Settings, AppRoute.Settings),
+    val libraryDestinations = listOf(
+        MenuLibraryDestination("书签", YuukaIcons.Bookmark, AppRoute.Bookmarks()),
+        MenuLibraryDestination("历史", YuukaIcons.History, AppRoute.History),
+        MenuLibraryDestination("下载", YuukaIcons.Download, AppRoute.Downloads),
+        MenuLibraryDestination(
+            "脚本",
+            YuukaIcons.Script,
+            AppRoute.Userscripts,
+            badgeCount = state.enabledUserscripts.size,
+        ),
+        MenuLibraryDestination(
+            "插件",
+            YuukaIcons.Plugin,
+            AppRoute.Plugins,
+            badgeCount = enabledPluginsCount,
+        ),
     )
 
     GlassAnchoredSheet(
@@ -208,11 +270,15 @@ fun BrowserMenuSheet(
                 .padding(YuukaSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
         ) {
-            if (blockedCount > 0 || isIncognito || isDesktopUa) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
                 ) {
                     if (blockedCount > 0) {
                         Row(
@@ -250,29 +316,144 @@ fun BrowserMenuSheet(
                             textColor = colors.accent,
                         )
                     }
+                    if (blockedCount == 0 && !isIncognito && !isDesktopUa) {
+                        Text(
+                            text = "菜单",
+                            color = colors.textPrimary,
+                            style = YuukaType.title,
+                        )
+                    }
+                }
+
+                GlassCircleButton(
+                    icon = YuukaIcons.Sliders,
+                    contentDescription = "编辑菜单",
+                    size = 36.dp,
+                    tint = colors.surfaceElevated,
+                    onClick = {
+                        onDismiss()
+                        showCustomizeDialog = true
+                    },
+                )
+                GlassCircleButton(
+                    icon = YuukaIcons.Settings,
+                    contentDescription = "设置",
+                    size = 36.dp,
+                    tint = colors.surfaceElevated,
+                    onClick = {
+                        onDismiss()
+                        actions.onOpenRoute(AppRoute.Settings)
+                    },
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(YuukaShapes.card)
+                    .background(colors.surfaceElevated)
+                    .border(0.75.dp, colors.divider, YuukaShapes.card)
+                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                libraryDestinations.forEach { dest ->
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(YuukaShapes.control)
+                            .clickable(role = Role.Button) {
+                                onDismiss()
+                                actions.onOpenRoute(dest.route)
+                            }
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.TopEnd) {
+                            Icon(
+                                imageVector = dest.icon,
+                                contentDescription = dest.label,
+                                tint = colors.textPrimary,
+                                modifier = Modifier
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .size(20.dp),
+                            )
+                            if (dest.badgeCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(YuukaShapes.pill)
+                                        .background(colors.accentSoft)
+                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                ) {
+                                    Text(
+                                        text = "${dest.badgeCount}",
+                                        color = colors.accent,
+                                        style = YuukaType.caption,
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = dest.label,
+                            color = colors.textSecondary,
+                            style = YuukaType.caption,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-                quickActions.chunked(4).forEach { rowActions ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                    ) {
-                        rowActions.forEach { action ->
-                            QuickActionTile(
-                                action = action,
-                                modifier = Modifier.weight(1f),
-                            )
+            if (quickActions.isEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(YuukaShapes.control)
+                        .background(colors.surfaceElevated)
+                        .clickable {
+                            onDismiss()
+                            showCustomizeDialog = true
+                        }
+                        .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.md),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = YuukaIcons.Sliders,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(YuukaSpacing.sm))
+                    Text(
+                        text = "自定义常用操作",
+                        color = colors.accent,
+                        style = YuukaType.label,
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+                    quickActions.chunked(4).forEach { rowActions ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                        ) {
+                            rowActions.forEach { action ->
+                                QuickActionTile(
+                                    action = action,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            repeat(4 - rowActions.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
             }
 
             if (state.menuCommands.isNotEmpty()) {
-                HorizontalDivider(color = colors.divider, thickness = 0.75.dp)
-
-                Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+                Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -281,20 +462,20 @@ fun BrowserMenuSheet(
                                 onDismiss()
                                 actions.onOpenRoute(AppRoute.Userscripts)
                             }
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             imageVector = YuukaIcons.Script,
                             contentDescription = null,
                             tint = colors.accent,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(YuukaSpacing.sm))
                         Text(
                             text = "脚本菜单",
-                            color = colors.textPrimary,
-                            style = YuukaType.bodyMedium,
+                            color = colors.textSecondary,
+                            style = YuukaType.label,
                             modifier = Modifier.weight(1f),
                         )
                         ValueChip(text = "${state.menuCommands.size}")
@@ -303,7 +484,7 @@ fun BrowserMenuSheet(
                     GlassCard(
                         backgroundColor = colors.surfaceElevated,
                         shape = YuukaShapes.control,
-                        contentPadding = PaddingValues(vertical = YuukaSpacing.xs),
+                        contentPadding = PaddingValues(0.dp),
                     ) {
                         state.menuCommands.forEachIndexed { idx, cmd ->
                             Row(
@@ -351,7 +532,6 @@ fun BrowserMenuSheet(
             }
 
             if (hasActivePlugins) {
-                HorizontalDivider(color = colors.divider, thickness = 0.75.dp)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
@@ -383,7 +563,7 @@ fun BrowserMenuSheet(
                     if (mediaSnifferEnabled) {
                         PluginActionChip(
                             icon = YuukaIcons.MediaPlay,
-                            label = "媒体嗅探 (${state.sniffedMedia.size})",
+                            label = "嗅探 (${state.sniffedMedia.size})",
                             enabled = true,
                             onClick = {
                                 onDismiss()
@@ -394,62 +574,270 @@ fun BrowserMenuSheet(
                     }
                 }
             }
+        }
+    }
 
-            HorizontalDivider(color = colors.divider, thickness = 0.75.dp)
+    MenuCustomizeDialog(
+        visible = showCustomizeDialog,
+        enabledIds = state.settings.menuActionIds,
+        onSaveOrder = { nextIds ->
+            actions.onUpdateSettings { it.copy(menuActionIds = nextIds) }
+        },
+        onDismiss = { showCustomizeDialog = false },
+    )
+}
 
-            Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-                managementRoutes.chunked(3).forEach { rowRoutes ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                    ) {
-                        rowRoutes.forEach { (label, icon, route) ->
-                            GlassCard(
+@Composable
+fun MenuCustomizeDialog(
+    visible: Boolean,
+    enabledIds: List<String>,
+    onSaveOrder: (List<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (!visible) return
+    val colors = LocalYuukaColors.current
+    var draftIds by remember(visible, enabledIds) { mutableStateOf(enabledIds) }
+    val disabledIds = remember(draftIds) {
+        val activeSet = draftIds.toSet()
+        MenuActionCatalog.allIds.filterNot { it in activeSet }
+    }
+
+    GlassDialog(
+        visible = true,
+        onDismissRequest = onDismiss,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "自定义工具菜单",
+                color = colors.textPrimary,
+                style = YuukaType.headline,
+                modifier = Modifier.weight(1f),
+            )
+            ValueChip(
+                text = "恢复默认",
+                tint = colors.surfaceElevated,
+                textColor = colors.textSecondary,
+                modifier = Modifier
+                    .clip(YuukaShapes.pill)
+                    .clickable { draftIds = MenuActionCatalog.defaultIds },
+            )
+        }
+
+        Spacer(Modifier.height(YuukaSpacing.md))
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 380.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+        ) {
+            if (draftIds.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(YuukaShapes.card)
+                        .background(colors.surfaceElevated),
+                ) {
+                    draftIds.forEachIndexed { index, id ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = YuukaSpacing.md, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = menuActionIcon(id),
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(YuukaSpacing.md))
+                            Text(
+                                text = menuActionLabel(id),
+                                color = colors.textPrimary,
+                                style = YuukaType.bodyMedium,
                                 modifier = Modifier.weight(1f),
-                                shape = YuukaShapes.control,
-                                backgroundColor = colors.surfaceElevated,
-                                onClick = {
-                                    onDismiss()
-                                    actions.onOpenRoute(route)
-                                },
-                                contentPadding = PaddingValues(vertical = 12.dp, horizontal = 8.dp),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .graphicsLayer { alpha = if (index > 0) 1f else 0.3f }
+                                    .clip(YuukaShapes.pill)
+                                    .clickable(enabled = index > 0) {
+                                        val next = draftIds.toMutableList()
+                                        val moved = next.removeAt(index)
+                                        next.add(index - 1, moved)
+                                        draftIds = next
+                                    },
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = null,
-                                        tint = colors.textPrimary,
-                                        modifier = Modifier.size(19.dp),
-                                    )
-                                    val displayLabel = if (route is AppRoute.Userscripts && state.enabledUserscripts.isNotEmpty()) {
-                                        "$label (${state.enabledUserscripts.size})"
-                                    } else {
-                                        label
-                                    }
-                                    Text(
-                                        text = displayLabel,
-                                        color = colors.textPrimary,
-                                        style = YuukaType.caption,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                                Icon(
+                                    imageVector = YuukaIcons.ChevronRight,
+                                    contentDescription = "上移",
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier
+                                        .size(15.dp)
+                                        .graphicsLayer { rotationZ = -90f },
+                                )
                             }
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .graphicsLayer { alpha = if (index < draftIds.lastIndex) 1f else 0.3f }
+                                    .clip(YuukaShapes.pill)
+                                    .clickable(enabled = index < draftIds.lastIndex) {
+                                        val next = draftIds.toMutableList()
+                                        val moved = next.removeAt(index)
+                                        next.add(index + 1, moved)
+                                        draftIds = next
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = YuukaIcons.ChevronRight,
+                                    contentDescription = "下移",
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier
+                                        .size(15.dp)
+                                        .graphicsLayer { rotationZ = 90f },
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(YuukaShapes.pill)
+                                    .clickable {
+                                        draftIds = draftIds.filterNot { it == id }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = YuukaIcons.Close,
+                                    contentDescription = "移除",
+                                    tint = colors.danger,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
+                        if (index < draftIds.lastIndex) {
+                            HorizontalDivider(
+                                color = colors.divider,
+                                thickness = 0.5.dp,
+                                modifier = Modifier.padding(horizontal = YuukaSpacing.md),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (disabledIds.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(YuukaShapes.card)
+                        .background(colors.surfaceSunken),
+                ) {
+                    disabledIds.forEachIndexed { index, id ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    draftIds = draftIds + id
+                                }
+                                .padding(horizontal = YuukaSpacing.md, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = menuActionIcon(id),
+                                contentDescription = null,
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(YuukaSpacing.md))
+                            Text(
+                                text = menuActionLabel(id),
+                                color = colors.textSecondary,
+                                style = YuukaType.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = YuukaIcons.Plus,
+                                contentDescription = "添加",
+                                tint = colors.accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        if (index < disabledIds.lastIndex) {
+                            HorizontalDivider(
+                                color = colors.divider,
+                                thickness = 0.5.dp,
+                                modifier = Modifier.padding(horizontal = YuukaSpacing.md),
+                            )
                         }
                     }
                 }
             }
         }
+
+        Spacer(Modifier.height(YuukaSpacing.lg))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+        ) {
+            GlassButton(
+                text = "取消",
+                tone = GlassButtonTone.Tonal,
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+            )
+            GlassButton(
+                text = "保存",
+                onClick = {
+                    onSaveOrder(draftIds)
+                    onDismiss()
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
+}
+
+private fun menuActionLabel(id: String): String = when (id) {
+    MenuActionCatalog.NEW_TAB -> "新标签页"
+    MenuActionCatalog.INCOGNITO -> "无痕模式"
+    MenuActionCatalog.BOOKMARK_PAGE -> "收藏网页"
+    MenuActionCatalog.DESKTOP_UA -> "桌面版"
+    MenuActionCatalog.FIND_IN_PAGE -> "页内查找"
+    MenuActionCatalog.RELOAD -> "刷新 / 停止"
+    MenuActionCatalog.SHARE -> "分享"
+    MenuActionCatalog.COPY_URL -> "复制链接"
+    MenuActionCatalog.HOME_CUSTOMIZE -> "主页定制"
+    MenuActionCatalog.CLEAR_DATA -> "清理数据"
+    else -> id
+}
+
+private fun menuActionIcon(id: String): ImageVector = when (id) {
+    MenuActionCatalog.NEW_TAB -> YuukaIcons.Plus
+    MenuActionCatalog.INCOGNITO -> YuukaIcons.Incognito
+    MenuActionCatalog.BOOKMARK_PAGE -> YuukaIcons.Bookmark
+    MenuActionCatalog.DESKTOP_UA -> YuukaIcons.Desktop
+    MenuActionCatalog.FIND_IN_PAGE -> YuukaIcons.Search
+    MenuActionCatalog.RELOAD -> YuukaIcons.Refresh
+    MenuActionCatalog.SHARE -> YuukaIcons.Share
+    MenuActionCatalog.COPY_URL -> YuukaIcons.Copy
+    MenuActionCatalog.HOME_CUSTOMIZE -> YuukaIcons.Image
+    MenuActionCatalog.CLEAR_DATA -> YuukaIcons.Trash
+    else -> YuukaIcons.Settings
 }
 
 @Composable
 private fun QuickActionTile(
-    action: MenuGridAction,
+    action: MenuActionSpec,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalYuukaColors.current
@@ -464,17 +852,17 @@ private fun QuickActionTile(
             )
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Box(
             modifier = Modifier
                 .size(44.dp)
-                .clip(YuukaShapes.control)
+                .clip(CircleShape)
                 .background(if (action.active) colors.accentSoft else colors.surfaceElevated)
                 .border(
-                    width = if (action.active) 1.dp else 0.75.dp,
+                    width = if (action.active) 1.dp else 0.5.dp,
                     color = if (action.active) colors.accent else colors.divider,
-                    shape = YuukaShapes.control,
+                    shape = CircleShape,
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -482,7 +870,7 @@ private fun QuickActionTile(
                 imageVector = action.icon,
                 contentDescription = action.label,
                 tint = if (action.active) colors.accent else colors.textPrimary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(19.dp),
             )
         }
         Text(

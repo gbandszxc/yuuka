@@ -398,6 +398,8 @@ fun BrowserWorkspace(
                 devToolsInitialTab = initialTab
                 devToolsVisible = true
             },
+            onOpenHomeCustomize = { homeCustomizeVisible = true },
+            onOpenClearData = { clearDataVisible = true },
         )
 
         ReaderOverlay(

@@ -929,7 +929,7 @@ fun HomeCustomizationDialog(
     }
 }
 
-private fun decodeAndScaleWallpaperJpeg(context: Context, uri: Uri): ByteArray? {
+internal fun decodeAndScaleWallpaperJpeg(context: Context, uri: Uri): ByteArray? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use { stream ->
         BitmapFactory.decodeStream(stream, null, bounds)

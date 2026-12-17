@@ -262,8 +262,13 @@ private fun YuukaRootHost(
     }
 
     var routeStack by remember { mutableStateOf<List<AppRoute>>(listOf(AppRoute.Browser)) }
+    val saveableStateHolder = rememberSaveableStateHolder()
+
     LaunchedEffect(navigateToBrowserTrigger) {
         if (navigateToBrowserTrigger > 0) {
+            routeStack.drop(1).forEach {
+                saveableStateHolder.removeState(it::class.qualifiedName ?: it.toString())
+            }
             routeStack = listOf(AppRoute.Browser)
         }
     }
@@ -282,7 +287,12 @@ private fun YuukaRootHost(
 
     fun pushRoute(route: AppRoute) {
         routeStack = when {
-            route == AppRoute.Browser -> listOf(AppRoute.Browser)
+            route == AppRoute.Browser -> {
+                routeStack.drop(1).forEach {
+                    saveableStateHolder.removeState(it::class.qualifiedName ?: it.toString())
+                }
+                listOf(AppRoute.Browser)
+            }
             routeStack.lastOrNull() == route -> routeStack
             else -> routeStack + route
         }
@@ -290,6 +300,8 @@ private fun YuukaRootHost(
 
     fun popRoute() {
         if (routeStack.size > 1) {
+            val popped = routeStack.last()
+            saveableStateHolder.removeState(popped::class.qualifiedName ?: popped.toString())
             routeStack = routeStack.dropLast(1)
         }
     }
@@ -511,8 +523,6 @@ private fun YuukaRootHost(
                 modifier = Modifier.fillMaxSize(),
             )
 
-            val saveableStateHolder = rememberSaveableStateHolder()
-
             AnimatedContent(
                 targetState = currentRoute,
                 transitionSpec = {
@@ -640,9 +650,22 @@ private fun YuukaRootHost(
                                 webViewDiagnostics = webViewDiagnostics,
                                 enabledUserscriptsCount = enabledUserscripts.size,
                                 enabledPluginsCount = pluginStates.values.count { it.enabled },
+                                hasHomeWallpaper = !wallpaperPath.isNullOrBlank(),
                                 isCompactWidth = isCompactWidth,
                                 onUpdateSettings = { transform -> app.repository.updateSettings(transform) },
-                                onClearBrowsingData = { app.tabManager.clearAllWebViewData() },
+                                onSaveHomeWallpaper = { bytes -> app.repository.saveWallpaperBytes(bytes) },
+                                onClearHomeWallpaper = { app.repository.clearWallpaper() },
+                                onClearBrowsingData = { selection ->
+                                    app.tabManager.clearWebViewData(selection)
+                                    scope.launch {
+                                        if (selection.clearHistory) {
+                                            app.repository.clearHistory()
+                                        }
+                                        if (selection.clearDownloadRecords) {
+                                            app.repository.clearDownloads()
+                                        }
+                                    }
+                                },
                                 onOpenRoute = { next -> pushRoute(next) },
                                 onOpenUrl = { url -> openUrlInBrowser(url, newTab = true) },
                                 onRefreshWebViewDiagnostics = {
@@ -654,7 +677,7 @@ private fun YuukaRootHost(
                                     app.repository.saveAvatarBytes(bytes, name)
                                 },
                                 onClearAvatar = { app.repository.clearAvatar() },
-                                onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts ->
+                                onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome ->
                                     app.repository.saveWebDavConfig(
                                         presetId = presetId,
                                         serverUrl = serverUrl,
@@ -665,6 +688,7 @@ private fun YuukaRootHost(
                                         syncBookmarks = syncBookmarks,
                                         syncProfile = syncProfile,
                                         syncUserscripts = syncUserscripts,
+                                        syncHome = syncHome,
                                     )
                                 },
                                 onClearWebDavConfig = { app.repository.clearWebDavConfig() },
@@ -696,7 +720,7 @@ private fun YuukaRootHost(
                                     app.repository.saveAvatarBytes(bytes, name)
                                 },
                                 onClearAvatar = { app.repository.clearAvatar() },
-                                onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts ->
+                                onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome ->
                                     app.repository.saveWebDavConfig(
                                         presetId = presetId,
                                         serverUrl = serverUrl,
@@ -707,6 +731,7 @@ private fun YuukaRootHost(
                                         syncBookmarks = syncBookmarks,
                                         syncProfile = syncProfile,
                                         syncUserscripts = syncUserscripts,
+                                        syncHome = syncHome,
                                     )
                                 },
                                 onClearWebDavConfig = { app.repository.clearWebDavConfig() },

@@ -16,9 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,7 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.browser.DownloadRecord
@@ -40,7 +40,6 @@ import com.github.gbandszxc.yuuka.ui.components.GlassCard
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
-import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
@@ -66,6 +65,13 @@ fun DownloadsScreen(
     val scope = rememberCoroutineScope()
     var pendingDeleteTarget by remember { mutableStateOf<DownloadRecord?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
+
+    val activeDownloads = remember(downloads) {
+        downloads.filter { it.status == DownloadStatus.Running || it.status == DownloadStatus.Pending }
+    }
+    val finishedDownloads = remember(downloads) {
+        downloads.filter { it.status != DownloadStatus.Running && it.status != DownloadStatus.Pending }
+    }
 
     Column(
         modifier = modifier
@@ -117,32 +123,40 @@ fun DownloadsScreen(
                 contentPadding = PaddingValues(
                     start = YuukaSpacing.lg,
                     end = YuukaSpacing.lg,
+                    top = YuukaSpacing.xs,
                     bottom = YuukaSpacing.xxl,
                 ),
-                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.lg),
             ) {
-                items(downloads, key = { it.id }) { record ->
-                    DownloadItemCard(
-                        record = record,
-                        onOpen = {
-                            if (!onOpenFile(record)) {
-                                onShowToast("未找到可打开此文件的应用")
-                            }
-                        },
-                        onCancel = { onCancelDownload(record.id) },
-                        onRetry = {
-                            if (!onRetryDownload(record.id)) {
-                                onShowToast("该任务不支持重试")
-                            }
-                        },
-                        onDelete = {
-                            if (record.status == DownloadStatus.Completed && !record.contentUri.isNullOrBlank()) {
-                                pendingDeleteTarget = record
-                            } else {
-                                onDeleteDownload(record.id, false)
-                            }
-                        },
-                    )
+                if (activeDownloads.isNotEmpty()) {
+                    item(key = "active_group") {
+                        DownloadGroupedListSection(
+                            title = "进行中",
+                            records = activeDownloads,
+                            backgroundColor = colors.glassStrong,
+                            onOpenFile = onOpenFile,
+                            onCancelDownload = onCancelDownload,
+                            onRetryDownload = onRetryDownload,
+                            onRequestDelete = { pendingDeleteTarget = it },
+                            onDeleteRecordOnly = { onDeleteDownload(it, false) },
+                            onShowToast = onShowToast,
+                        )
+                    }
+                }
+                if (finishedDownloads.isNotEmpty()) {
+                    item(key = "finished_group") {
+                        DownloadGroupedListSection(
+                            title = if (activeDownloads.isNotEmpty()) "下载记录" else null,
+                            records = finishedDownloads,
+                            backgroundColor = colors.surface,
+                            onOpenFile = onOpenFile,
+                            onCancelDownload = onCancelDownload,
+                            onRetryDownload = onRetryDownload,
+                            onRequestDelete = { pendingDeleteTarget = it },
+                            onDeleteRecordOnly = { onDeleteDownload(it, false) },
+                            onShowToast = onShowToast,
+                        )
+                    }
                 }
                 item {
                     Spacer(Modifier.navigationBarsPadding())
@@ -230,7 +244,68 @@ fun DownloadsScreen(
 }
 
 @Composable
-private fun DownloadItemCard(
+private fun DownloadGroupedListSection(
+    title: String?,
+    records: List<DownloadRecord>,
+    backgroundColor: androidx.compose.ui.graphics.Color,
+    onOpenFile: (DownloadRecord) -> Boolean,
+    onCancelDownload: (String) -> Unit,
+    onRetryDownload: (String) -> Boolean,
+    onRequestDelete: (DownloadRecord) -> Unit,
+    onDeleteRecordOnly: (String) -> Unit,
+    onShowToast: (String) -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+        if (!title.isNullOrBlank()) {
+            Text(
+                text = title,
+                color = colors.textSecondary,
+                style = YuukaType.label,
+                modifier = Modifier.padding(horizontal = YuukaSpacing.xs),
+            )
+        }
+        GlassCard(
+            backgroundColor = backgroundColor,
+            shape = YuukaShapes.card,
+            contentPadding = PaddingValues(0.dp),
+        ) {
+            records.forEachIndexed { index, record ->
+                DownloadListRow(
+                    record = record,
+                    onOpen = {
+                        if (!onOpenFile(record)) {
+                            onShowToast("未找到可打开此文件的应用")
+                        }
+                    },
+                    onCancel = { onCancelDownload(record.id) },
+                    onRetry = {
+                        if (!onRetryDownload(record.id)) {
+                            onShowToast("该任务不支持重试")
+                        }
+                    },
+                    onDelete = {
+                        if (record.status == DownloadStatus.Completed && !record.contentUri.isNullOrBlank()) {
+                            onRequestDelete(record)
+                        } else {
+                            onDeleteRecordOnly(record.id)
+                        }
+                    },
+                )
+                if (index < records.lastIndex) {
+                    HorizontalDivider(
+                        color = colors.divider,
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 68.dp, end = YuukaSpacing.lg),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadListRow(
     record: DownloadRecord,
     onOpen: () -> Unit,
     onCancel: () -> Unit,
@@ -239,21 +314,36 @@ private fun DownloadItemCard(
 ) {
     val colors = LocalYuukaColors.current
     val isActive = record.status == DownloadStatus.Running || record.status == DownloadStatus.Pending
-    val (statusLabel, statusTint, statusTextColor) = when (record.status) {
-        DownloadStatus.Pending -> Triple("等待中", colors.surfaceElevated, colors.textSecondary)
-        DownloadStatus.Running -> Triple(
-            if (record.totalBytes > 0L) "${(record.progress * 100).toInt()}%" else "下载中",
-            colors.accentSoft,
-            colors.accent,
-        )
-        DownloadStatus.Completed -> Triple("已完成", colors.success.copy(alpha = 0.16f), colors.success)
-        DownloadStatus.Failed -> Triple("失败", colors.dangerSoft, colors.danger)
-        DownloadStatus.Cancelled -> Triple("已取消", colors.surfaceElevated, colors.textMuted)
+    val fileIcon = resolveFileTypeIcon(record.filename, record.mimeType)
+    val iconTint = when {
+        isActive -> colors.accent
+        record.status == DownloadStatus.Failed -> colors.danger
+        record.status == DownloadStatus.Completed -> colors.accent
+        else -> colors.textSecondary
+    }
+    val iconBg = when {
+        isActive || record.status == DownloadStatus.Completed -> colors.accentSoft
+        record.status == DownloadStatus.Failed -> colors.dangerSoft
+        else -> colors.surfaceElevated
     }
 
-    GlassCard(
-        onClick = if (record.status == DownloadStatus.Completed) onOpen else null,
-        contentPadding = PaddingValues(YuukaSpacing.lg),
+    val statusText = when (record.status) {
+        DownloadStatus.Pending -> "等待中"
+        DownloadStatus.Running -> if (record.totalBytes > 0L) {
+            "${formatBytes(record.downloadedBytes)} / ${formatBytes(record.totalBytes)} · ${(record.progress * 100).toInt()}%"
+        } else {
+            "${formatBytes(record.downloadedBytes)} · 下载中"
+        }
+        DownloadStatus.Completed -> "${formatBytes(record.downloadedBytes)} · 已完成"
+        DownloadStatus.Failed -> record.errorMessage?.takeIf { it.isNotBlank() } ?: "下载失败"
+        DownloadStatus.Cancelled -> "已取消"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (record.status == DownloadStatus.Completed) Modifier.clickable(onClick = onOpen) else Modifier)
+            .padding(horizontal = YuukaSpacing.lg, vertical = 12.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -261,20 +351,23 @@ private fun DownloadItemCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(YuukaShapes.chip)
-                    .background(if (isActive) colors.accentSoft else colors.surfaceElevated),
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(iconBg),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = YuukaIcons.Download,
+                    imageVector = fileIcon,
                     contentDescription = null,
-                    tint = if (isActive) colors.accent else colors.textSecondary,
-                    modifier = Modifier.size(18.dp),
+                    tint = iconTint,
+                    modifier = Modifier.size(19.dp),
                 )
             }
             Spacer(Modifier.width(YuukaSpacing.md))
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = record.filename,
                     color = colors.textPrimary,
@@ -282,27 +375,14 @@ private fun DownloadItemCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(2.dp))
-                val sizeLabel = when {
-                    record.status == DownloadStatus.Completed -> formatBytes(record.downloadedBytes)
-                    record.totalBytes > 0L -> "${formatBytes(record.downloadedBytes)} / ${formatBytes(record.totalBytes)}"
-                    record.downloadedBytes > 0L -> formatBytes(record.downloadedBytes)
-                    else -> record.mimeType
-                }
                 Text(
-                    text = sizeLabel,
-                    color = colors.textMuted,
+                    text = statusText,
+                    color = if (record.status == DownloadStatus.Failed) colors.danger else colors.textMuted,
                     style = YuukaType.caption,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.width(YuukaSpacing.sm))
-            ValueChip(
-                text = statusLabel,
-                tint = statusTint,
-                textColor = statusTextColor,
-            )
             Spacer(Modifier.width(YuukaSpacing.xs))
             when (record.status) {
                 DownloadStatus.Pending, DownloadStatus.Running -> {
@@ -358,38 +438,51 @@ private fun DownloadItemCard(
 
         if (isActive) {
             Spacer(Modifier.height(YuukaSpacing.sm))
-            if (record.totalBytes > 0L) {
-                LinearProgressIndicator(
-                    progress = { record.progress },
-                    color = colors.accent,
-                    trackColor = colors.surfaceSunken,
-                    strokeCap = StrokeCap.Round,
+            val fraction = if (record.totalBytes > 0L) record.progress.coerceIn(0.05f, 1f) else 0.35f
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 52.dp)
+                    .height(3.dp)
+                    .clip(YuukaShapes.pill)
+                    .background(colors.surfaceSunken),
+            ) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp),
-                )
-            } else {
-                LinearProgressIndicator(
-                    color = colors.accent,
-                    trackColor = colors.surfaceSunken,
-                    strokeCap = StrokeCap.Round,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp),
+                        .fillMaxWidth(fraction)
+                        .height(3.dp)
+                        .clip(YuukaShapes.pill)
+                        .background(colors.accent),
                 )
             }
         }
+    }
+}
 
-        if (record.status == DownloadStatus.Failed && !record.errorMessage.isNullOrBlank()) {
-            Spacer(Modifier.height(YuukaSpacing.xs))
-            Text(
-                text = record.errorMessage,
-                color = colors.danger,
-                style = YuukaType.caption,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+private fun resolveFileTypeIcon(filename: String, mimeType: String): ImageVector {
+    val lowerName = filename.lowercase(Locale.US)
+    val lowerMime = mimeType.lowercase(Locale.US)
+    return when {
+        lowerMime.startsWith("image/") ||
+            lowerName.endsWith(".png") ||
+            lowerName.endsWith(".jpg") ||
+            lowerName.endsWith(".jpeg") ||
+            lowerName.endsWith(".webp") ||
+            lowerName.endsWith(".gif") -> YuukaIcons.Image
+        lowerMime.startsWith("video/") ||
+            lowerMime.startsWith("audio/") ||
+            lowerName.endsWith(".mp4") ||
+            lowerName.endsWith(".mkv") ||
+            lowerName.endsWith(".mov") ||
+            lowerName.endsWith(".mp3") -> YuukaIcons.MediaPlay
+        lowerName.endsWith(".apk") ||
+            lowerName.endsWith(".apks") ||
+            lowerName.endsWith(".apkm") ||
+            lowerName.endsWith(".xapk") ||
+            lowerName.endsWith(".zip") ||
+            lowerName.endsWith(".7z") ||
+            lowerName.endsWith(".tar") -> YuukaIcons.Archive
+        else -> YuukaIcons.FileDoc
     }
 }
 

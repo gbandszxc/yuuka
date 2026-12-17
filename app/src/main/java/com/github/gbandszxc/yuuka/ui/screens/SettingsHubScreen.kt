@@ -1,6 +1,9 @@
 package com.github.gbandszxc.yuuka.ui.screens
 
 import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
@@ -47,12 +50,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.BuildConfig
 import com.github.gbandszxc.yuuka.browser.WebViewDiagnostics
 import com.github.gbandszxc.yuuka.browser.WebViewHealth
 import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
+import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
 import com.github.gbandszxc.yuuka.data.repository.MotionSpeedPreset
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
 import com.github.gbandszxc.yuuka.data.repository.SyncResult
@@ -63,6 +68,9 @@ import com.github.gbandszxc.yuuka.data.repository.WebDavConfigEditable
 import com.github.gbandszxc.yuuka.data.repository.WebDavConfigSummary
 import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.ui.AppRoute
+import com.github.gbandszxc.yuuka.ui.browser.MenuCustomizeDialog
+import com.github.gbandszxc.yuuka.ui.browser.decodeAndScaleWallpaperJpeg
+import com.github.gbandszxc.yuuka.ui.components.ClearBrowsingDataDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCard
@@ -82,7 +90,9 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class SettingsTabletCategory(
     val title: String,
@@ -103,9 +113,12 @@ fun SettingsHubScreen(
     webViewDiagnostics: WebViewDiagnostics,
     enabledUserscriptsCount: Int,
     enabledPluginsCount: Int,
+    hasHomeWallpaper: Boolean,
     isCompactWidth: Boolean,
     onUpdateSettings: suspend ((BrowserSettings) -> BrowserSettings) -> Unit,
-    onClearBrowsingData: () -> Unit,
+    onSaveHomeWallpaper: suspend (ByteArray) -> Unit,
+    onClearHomeWallpaper: suspend () -> Unit,
+    onClearBrowsingData: (ClearDataSelection) -> Unit,
     onOpenRoute: (AppRoute) -> Unit,
     onOpenUrl: (String) -> Unit,
     onRefreshWebViewDiagnostics: () -> Unit,
@@ -123,6 +136,7 @@ fun SettingsHubScreen(
         Boolean,
         Boolean,
         Boolean,
+        Boolean,
     ) -> Unit,
     onClearWebDavConfig: suspend () -> Unit,
     onTestWebDav: suspend (ResolvedWebDavCredentials?) -> SyncResult,
@@ -134,14 +148,34 @@ fun SettingsHubScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
 
     var showSearchEngineDialog by remember { mutableStateOf(false) }
     var showCustomUaDialog by remember { mutableStateOf(false) }
     var showClearDataDialog by remember { mutableStateOf(false) }
+    var showMenuCustomizeDialog by remember { mutableStateOf(false) }
     var selectedTabletCategory by rememberSaveable {
         mutableStateOf(SettingsTabletCategory.ProfileSync)
+    }
+
+    val wallpaperPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val bytes = withContext(Dispatchers.IO) {
+                    runCatching { decodeAndScaleWallpaperJpeg(context, uri) }.getOrNull()
+                }
+                if (bytes != null) {
+                    onSaveHomeWallpaper(bytes)
+                    onShowToast("已更新主页壁纸")
+                } else {
+                    onShowToast("无法读取壁纸图片")
+                }
+            }
+        }
     }
 
     Column(
@@ -180,6 +214,32 @@ fun SettingsHubScreen(
                     onMotionChange = { preset ->
                         scope.launch { onUpdateSettings { it.copy(motionPreset = preset) } }
                     },
+                )
+
+                HomeCustomizationCard(
+                    settings = settings,
+                    hasWallpaper = hasHomeWallpaper,
+                    onPickWallpaper = {
+                        wallpaperPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    },
+                    onClearWallpaper = {
+                        scope.launch {
+                            onClearHomeWallpaper()
+                            onShowToast("已清除主页壁纸")
+                        }
+                    },
+                    onShowLogoChange = { showLogo ->
+                        scope.launch { onUpdateSettings { it.copy(homeShowLogo = showLogo) } }
+                    },
+                    onColumnsChange = { cols ->
+                        scope.launch { onUpdateSettings { it.copy(homeGridColumns = cols) } }
+                    },
+                    onRowsChange = { rows ->
+                        scope.launch { onUpdateSettings { it.copy(homeGridRows = rows) } }
+                    },
+                    onOpenMenuCustomize = { showMenuCustomizeDialog = true },
                 )
 
                 BrowsingSettingsCard(
@@ -283,6 +343,31 @@ fun SettingsHubScreen(
                                     onMotionChange = { preset ->
                                         scope.launch { onUpdateSettings { it.copy(motionPreset = preset) } }
                                     },
+                                )
+                                HomeCustomizationCard(
+                                    settings = settings,
+                                    hasWallpaper = hasHomeWallpaper,
+                                    onPickWallpaper = {
+                                        wallpaperPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                        )
+                                    },
+                                    onClearWallpaper = {
+                                        scope.launch {
+                                            onClearHomeWallpaper()
+                                            onShowToast("已清除主页壁纸")
+                                        }
+                                    },
+                                    onShowLogoChange = { showLogo ->
+                                        scope.launch { onUpdateSettings { it.copy(homeShowLogo = showLogo) } }
+                                    },
+                                    onColumnsChange = { cols ->
+                                        scope.launch { onUpdateSettings { it.copy(homeGridColumns = cols) } }
+                                    },
+                                    onRowsChange = { rows ->
+                                        scope.launch { onUpdateSettings { it.copy(homeGridRows = rows) } }
+                                    },
+                                    onOpenMenuCustomize = { showMenuCustomizeDialog = true },
                                 )
                                 Spacer(Modifier.navigationBarsPadding())
                             }
@@ -498,39 +583,158 @@ fun SettingsHubScreen(
         }
     }
 
-    GlassDialog(
+    ClearBrowsingDataDialog(
         visible = showClearDataDialog,
-        onDismissRequest = { showClearDataDialog = false },
-    ) {
-        Text("清除浏览数据", color = colors.textPrimary, style = YuukaType.headline)
-        Spacer(Modifier.height(YuukaSpacing.md))
-        Text(
-            text = "确定清除网页缓存、Cookie 与站点存储数据？",
-            color = colors.textSecondary,
-            style = YuukaType.body,
-        )
-        Spacer(Modifier.height(YuukaSpacing.xl))
+        onDismiss = { showClearDataDialog = false },
+        onConfirm = { selection ->
+            showClearDataDialog = false
+            onClearBrowsingData(selection)
+            onShowToast("已清除所选浏览数据")
+        },
+    )
+
+    MenuCustomizeDialog(
+        visible = showMenuCustomizeDialog,
+        enabledIds = settings.menuActionIds,
+        onSaveOrder = { nextIds ->
+            scope.launch { onUpdateSettings { it.copy(menuActionIds = nextIds) } }
+            onShowToast("已更新工具菜单")
+        },
+        onDismiss = { showMenuCustomizeDialog = false },
+    )
+}
+
+@Composable
+private fun HomeCustomizationCard(
+    settings: BrowserSettings,
+    hasWallpaper: Boolean,
+    onPickWallpaper: () -> Unit,
+    onClearWallpaper: () -> Unit,
+    onShowLogoChange: (Boolean) -> Unit,
+    onColumnsChange: (Int) -> Unit,
+    onRowsChange: (Int) -> Unit,
+    onOpenMenuCustomize: () -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    GlassCard {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
         ) {
-            GlassButton(
-                text = "取消",
-                tone = GlassButtonTone.Tonal,
-                onClick = { showClearDataDialog = false },
+            Icon(
+                imageVector = YuukaIcons.Image,
+                contentDescription = null,
+                tint = colors.accent,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = "主页与菜单",
+                color = colors.textPrimary,
+                style = YuukaType.title,
                 modifier = Modifier.weight(1f),
             )
-            GlassButton(
-                text = "清除",
-                tone = GlassButtonTone.Danger,
-                onClick = {
-                    showClearDataDialog = false
-                    onClearBrowsingData()
-                    onShowToast("已清除浏览数据")
-                },
-                modifier = Modifier.weight(1f),
+            ValueChip(
+                text = if (hasWallpaper) "更换壁纸" else "选择壁纸",
+                tint = colors.accentSoft,
+                textColor = colors.accent,
+                modifier = Modifier
+                    .clip(YuukaShapes.pill)
+                    .clickable(onClick = onPickWallpaper),
+            )
+            if (hasWallpaper) {
+                ValueChip(
+                    text = "清除",
+                    tint = colors.dangerSoft,
+                    textColor = colors.danger,
+                    modifier = Modifier
+                        .clip(YuukaShapes.pill)
+                        .clickable(onClick = onClearWallpaper),
+                )
+            }
+        }
+        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+
+        SettingSwitchRow(
+            icon = YuukaIcons.Home,
+            title = "显示主页 Logo",
+            checked = settings.homeShowLogo,
+            onCheckedChange = onShowLogoChange,
+        )
+        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = YuukaIcons.MenuLines,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(YuukaSpacing.sm))
+                Text(
+                    text = "每行图标数",
+                    color = colors.textPrimary,
+                    style = YuukaType.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                ValueChip(text = "${settings.homeGridColumns} 列")
+            }
+            GlassSegmentedPill(
+                options = listOf(4, 5, 6),
+                selected = settings.homeGridColumns,
+                labelOf = { "${it} 列" },
+                onSelect = onColumnsChange,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(Modifier.height(YuukaSpacing.xs))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = YuukaIcons.Archive,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(YuukaSpacing.sm))
+                Text(
+                    text = "每页行数",
+                    color = colors.textPrimary,
+                    style = YuukaType.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                ValueChip(text = "${settings.homeGridRows} 行")
+            }
+            GlassSegmentedPill(
+                options = listOf(3, 4),
+                selected = settings.homeGridRows,
+                labelOf = { "${it} 行" },
+                onSelect = onRowsChange,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
+        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+
+        SettingActionRow(
+            icon = YuukaIcons.Sliders,
+            title = "自定义工具菜单",
+            valueBadge = "${settings.menuActionIds.size} 项",
+            onClick = onOpenMenuCustomize,
+        )
     }
 }
 
