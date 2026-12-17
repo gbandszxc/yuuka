@@ -1,6 +1,7 @@
 package com.github.gbandszxc.yuuka.data.sync
 
 import com.github.gbandszxc.yuuka.data.db.BookmarkEntity
+import com.github.gbandszxc.yuuka.data.db.HistoryEntity
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.db.UserscriptEntity
 import kotlin.coroutines.cancellation.CancellationException
@@ -30,6 +31,24 @@ data class WebDavSyncScope(
     val syncProfile: Boolean,
     val syncUserscripts: Boolean,
     val syncHome: Boolean = true,
+    val syncHistory: Boolean = true,
+)
+
+data class AccountSyncRecord(
+    val id: String,
+    val nickname: String,
+    val bio: String,
+    val avatarFileName: String?,
+    val position: Int,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val deletedAt: Long? = null,
+)
+
+data class AccountsManifestSyncResult(
+    val accounts: List<AccountSyncRecord>,
+    val uploadedCount: Int,
+    val downloadedCount: Int,
 )
 
 data class WebDavSyncSnapshot(
@@ -41,6 +60,7 @@ data class WebDavSyncSnapshot(
     val quickDials: List<QuickDialEntity> = emptyList(),
     val wallpaper: HomeWallpaperSyncPayload = HomeWallpaperSyncPayload(null, 0L),
     val wallpaperBytes: ByteArray? = null,
+    val history: List<HistoryEntity> = emptyList(),
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -52,7 +72,8 @@ data class WebDavSyncSnapshot(
             userscripts == other.userscripts &&
             quickDials == other.quickDials &&
             wallpaper == other.wallpaper &&
-            wallpaperBytes.contentEquals(other.wallpaperBytes)
+            wallpaperBytes.contentEquals(other.wallpaperBytes) &&
+            history == other.history
     }
 
     override fun hashCode(): Int {
@@ -64,6 +85,7 @@ data class WebDavSyncSnapshot(
         result = 31 * result + quickDials.hashCode()
         result = 31 * result + wallpaper.hashCode()
         result = 31 * result + (wallpaperBytes?.contentHashCode() ?: 0)
+        result = 31 * result + history.hashCode()
         return result
     }
 }
@@ -293,6 +315,31 @@ class WebDavSyncEngine(
                 }
             }
 
+            var nextHistory = local.history
+            if (scope.syncHistory) {
+                val remoteHistoryBytes = client.getBytes(credentials, FILE_HISTORY).getOrThrow()
+                val remoteHistory = if (remoteHistoryBytes != null) {
+                    downloaded++
+                    parseHistoryJson(remoteHistoryBytes.toString(Charsets.UTF_8))
+                } else {
+                    null
+                }
+                nextHistory = if (remoteHistory != null) {
+                    mergeHistory(local.history, remoteHistory)
+                } else {
+                    mergeHistory(local.history, emptyList())
+                }
+                if (remoteHistory == null || nextHistory != remoteHistory) {
+                    client.putBytes(
+                        credentials,
+                        FILE_HISTORY,
+                        serializeHistoryJson(nextHistory).toByteArray(Charsets.UTF_8),
+                        MEDIA_TYPE_JSON,
+                    ).getOrThrow()
+                    uploaded++
+                }
+            }
+
             WebDavSyncOutcome(
                 snapshot = WebDavSyncSnapshot(
                     settings = nextSettings,
@@ -303,6 +350,7 @@ class WebDavSyncEngine(
                     quickDials = nextQuickDials,
                     wallpaper = nextWallpaper,
                     wallpaperBytes = nextWallpaperBytes,
+                    history = nextHistory,
                 ),
                 uploadedCount = uploaded,
                 downloadedCount = downloaded,
@@ -392,6 +440,15 @@ class WebDavSyncEngine(
                     uploaded++
                 }
             }
+            if (scope.syncHistory) {
+                client.putBytes(
+                    credentials,
+                    FILE_HISTORY,
+                    serializeHistoryJson(local.history).toByteArray(Charsets.UTF_8),
+                    MEDIA_TYPE_JSON,
+                ).getOrThrow()
+                uploaded++
+            }
 
             WebDavSyncOutcome(
                 snapshot = local,
@@ -419,6 +476,7 @@ class WebDavSyncEngine(
             var nextQuickDials = local.quickDials
             var nextWallpaper = local.wallpaper
             var nextWallpaperBytes = local.wallpaperBytes
+            var nextHistory = local.history
 
             if (scope.syncSettings) {
                 val bytes = client.getBytes(credentials, FILE_SETTINGS).getOrThrow()
@@ -481,6 +539,14 @@ class WebDavSyncEngine(
                 }
             }
 
+            if (scope.syncHistory) {
+                val historyBytes = client.getBytes(credentials, FILE_HISTORY).getOrThrow()
+                if (historyBytes != null) {
+                    nextHistory = parseHistoryJson(historyBytes.toString(Charsets.UTF_8))
+                    downloaded++
+                }
+            }
+
             WebDavSyncOutcome(
                 snapshot = WebDavSyncSnapshot(
                     settings = nextSettings,
@@ -491,12 +557,94 @@ class WebDavSyncEngine(
                     quickDials = nextQuickDials,
                     wallpaper = nextWallpaper,
                     wallpaperBytes = nextWallpaperBytes,
+                    history = nextHistory,
                 ),
                 uploadedCount = 0,
                 downloadedCount = downloaded,
                 syncedAt = nowMillis,
                 summary = "已从云端恢复 ($downloaded 项)",
             )
+        }
+    }
+
+    suspend fun syncAccountsManifest(
+        credentials: ResolvedWebDavCredentials,
+        local: List<AccountSyncRecord>,
+    ): Result<AccountsManifestSyncResult> {
+        return runSafe {
+            client.ensureRemoteDirectory(credentials).getOrThrow()
+            var uploaded = 0
+            var downloaded = 0
+            val remoteBytes = client.getBytes(credentials, FILE_ACCOUNTS).getOrThrow()
+            val remote = if (remoteBytes != null) {
+                downloaded++
+                parseAccountsJson(remoteBytes.toString(Charsets.UTF_8))
+            } else {
+                null
+            }
+            val merged = if (remote != null) {
+                mergeAccounts(local, remote)
+            } else {
+                mergeAccounts(local, emptyList())
+            }
+            if (remote == null || merged != remote) {
+                client.putBytes(
+                    credentials,
+                    FILE_ACCOUNTS,
+                    serializeAccountsJson(merged).toByteArray(Charsets.UTF_8),
+                    MEDIA_TYPE_JSON,
+                ).getOrThrow()
+                uploaded++
+            }
+            AccountsManifestSyncResult(
+                accounts = merged,
+                uploadedCount = uploaded,
+                downloadedCount = downloaded,
+            )
+        }
+    }
+
+    suspend fun uploadAccountsManifest(
+        credentials: ResolvedWebDavCredentials,
+        local: List<AccountSyncRecord>,
+    ): Result<AccountsManifestSyncResult> {
+        return runSafe {
+            client.ensureRemoteDirectory(credentials).getOrThrow()
+            client.putBytes(
+                credentials,
+                FILE_ACCOUNTS,
+                serializeAccountsJson(local).toByteArray(Charsets.UTF_8),
+                MEDIA_TYPE_JSON,
+            ).getOrThrow()
+            AccountsManifestSyncResult(
+                accounts = local,
+                uploadedCount = 1,
+                downloadedCount = 0,
+            )
+        }
+    }
+
+    suspend fun restoreAccountsManifest(
+        credentials: ResolvedWebDavCredentials,
+        local: List<AccountSyncRecord>,
+    ): Result<AccountsManifestSyncResult> {
+        return runSafe {
+            val remoteBytes = client.getBytes(credentials, FILE_ACCOUNTS).getOrThrow()
+            if (remoteBytes != null) {
+                val parsed = parseAccountsJson(remoteBytes.toString(Charsets.UTF_8))
+                val normalized = parsed.map { if (it.id == DEFAULT_ACCOUNT_ID) it.copy(deletedAt = null) else it }
+                AccountsManifestSyncResult(
+                    accounts = normalized.ifEmpty { local },
+                    uploadedCount = 0,
+                    downloadedCount = 1,
+                )
+            } else {
+                AccountsManifestSyncResult(
+                    accounts = local,
+                    uploadedCount = 0,
+                    downloadedCount = 0,
+                )
+            }
         }
     }
 
@@ -519,6 +667,10 @@ class WebDavSyncEngine(
         const val FILE_QUICK_DIALS = "quick_dials.json"
         const val FILE_WALLPAPER_META = "home_wallpaper.json"
         const val FILE_WALLPAPER = "home_wallpaper.jpg"
+        const val FILE_HISTORY = "history.json"
+        const val FILE_ACCOUNTS = "accounts.json"
+        const val DEFAULT_ACCOUNT_ID = "default"
+        const val MAX_SYNC_HISTORY = 500
 
         private const val MEDIA_TYPE_JSON = "application/json; charset=utf-8"
         private const val MEDIA_TYPE_PNG = "image/png"
@@ -613,6 +765,53 @@ class WebDavSyncEngine(
             remote: HomeWallpaperSyncPayload,
         ): HomeWallpaperSyncPayload {
             return if (remote.updatedAt > local.updatedAt) remote else local
+        }
+
+        fun mergeHistory(
+            local: List<HistoryEntity>,
+            remote: List<HistoryEntity>,
+            maxItems: Int = MAX_SYNC_HISTORY,
+        ): List<HistoryEntity> {
+            val merged = LinkedHashMap<Pair<String, Long>, HistoryEntity>()
+            for (item in local + remote) {
+                if (item.url.isBlank()) continue
+                val key = item.url to item.visitedAt
+                val existing = merged[key]
+                val clean = item.copy(id = 0L, title = item.title.ifBlank { item.url })
+                if (existing == null || (existing.title == existing.url && clean.title != clean.url)) {
+                    merged[key] = clean
+                }
+            }
+            return merged.values
+                .sortedWith(compareByDescending<HistoryEntity> { it.visitedAt }.thenBy { it.url })
+                .take(maxItems)
+        }
+
+        fun mergeAccounts(
+            local: List<AccountSyncRecord>,
+            remote: List<AccountSyncRecord>,
+        ): List<AccountSyncRecord> {
+            val localById = local.associateBy { it.id }
+            val remoteById = remote.associateBy { it.id }
+            val allIds = LinkedHashSet<String>(localById.size + remoteById.size).apply {
+                addAll(localById.keys)
+                addAll(remoteById.keys)
+            }
+            val merged = ArrayList<AccountSyncRecord>(allIds.size)
+            for (id in allIds) {
+                val l = localById[id]
+                val r = remoteById[id]
+                val winner = when {
+                    l == null -> r!!
+                    r == null -> l
+                    r.updatedAt > l.updatedAt -> r
+                    l.updatedAt > r.updatedAt -> l
+                    r.deletedAt != null && l.deletedAt == null -> r
+                    else -> l
+                }
+                merged.add(if (winner.id == DEFAULT_ACCOUNT_ID) winner.copy(deletedAt = null) else winner)
+            }
+            return merged.sortedWith(compareBy<AccountSyncRecord>({ it.position }, { it.createdAt }, { it.id }))
         }
 
         fun mergeUserscripts(
@@ -784,6 +983,85 @@ class WebDavSyncEngine(
                 fileName = obj.optNullableString("fileName"),
                 updatedAt = obj.optLong("updatedAt", 0L),
             )
+        }
+
+        fun serializeHistoryJson(history: List<HistoryEntity>): String {
+            val arr = JSONArray()
+            for (item in history) {
+                arr.put(
+                    JSONObject()
+                        .put("url", item.url)
+                        .put("title", item.title)
+                        .put("visitedAt", item.visitedAt),
+                )
+            }
+            return JSONObject()
+                .put("version", 1)
+                .put("items", arr)
+                .toString(2)
+        }
+
+        fun parseHistoryJson(raw: String): List<HistoryEntity> {
+            val root = JSONObject(raw)
+            val arr = root.optJSONArray("items") ?: return emptyList()
+            val result = ArrayList<HistoryEntity>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val url = obj.optNullableString("url")?.takeIf { it.isNotBlank() } ?: continue
+                result.add(
+                    HistoryEntity(
+                        id = 0L,
+                        url = url,
+                        title = obj.optString("title", url),
+                        visitedAt = obj.optLong("visitedAt", 0L),
+                    ),
+                )
+            }
+            return result
+        }
+
+        fun serializeAccountsJson(accounts: List<AccountSyncRecord>): String {
+            val arr = JSONArray()
+            for (acc in accounts) {
+                arr.put(
+                    JSONObject()
+                        .put("id", acc.id)
+                        .put("nickname", acc.nickname)
+                        .put("bio", acc.bio)
+                        .put("avatarFileName", acc.avatarFileName ?: JSONObject.NULL)
+                        .put("position", acc.position)
+                        .put("createdAt", acc.createdAt)
+                        .put("updatedAt", acc.updatedAt)
+                        .put("deletedAt", acc.deletedAt ?: JSONObject.NULL),
+                )
+            }
+            return JSONObject()
+                .put("version", 1)
+                .put("items", arr)
+                .toString(2)
+        }
+
+        fun parseAccountsJson(raw: String): List<AccountSyncRecord> {
+            val root = JSONObject(raw)
+            val arr = root.optJSONArray("items") ?: return emptyList()
+            val result = ArrayList<AccountSyncRecord>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optNullableString("id") ?: continue
+                result.add(
+                    AccountSyncRecord(
+                        id = id,
+                        nickname = obj.optString("nickname", "Yuuka"),
+                        bio = obj.optString("bio", ""),
+                        avatarFileName = obj.optNullableString("avatarFileName"),
+                        position = obj.optInt("position", 0),
+                        createdAt = obj.optLong("createdAt", 0L),
+                        updatedAt = obj.optLong("updatedAt", 0L),
+                        deletedAt = obj.optNullableLong("deletedAt"),
+                    ),
+                )
+            }
+            return result
         }
 
         fun parseProfileJson(raw: String): UserProfileSyncPayload {

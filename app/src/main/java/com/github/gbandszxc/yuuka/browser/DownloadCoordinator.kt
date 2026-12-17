@@ -50,7 +50,10 @@ class DownloadCoordinator(
 
     suspend fun restore() {
         val loaded = persistenceSink?.loadDownloads().orEmpty()
-        if (loaded.isEmpty()) return
+        if (loaded.isEmpty()) {
+            _downloads.value = emptyList()
+            return
+        }
         val normalized = loaded.map { record ->
             if (record.status == DownloadStatus.Running || record.status == DownloadStatus.Pending) {
                 record.copy(
@@ -65,6 +68,24 @@ class DownloadCoordinator(
             }
         }.sortedByDescending { it.createdAtMs }
         _downloads.value = normalized
+    }
+
+    suspend fun reloadFromPersistence() {
+        val loaded = persistenceSink?.loadDownloads().orEmpty()
+        val inMemoryActive = _downloads.value.filter { activeJobs.containsKey(it.id) }
+        val activeIds = inMemoryActive.map { it.id }.toSet()
+        val persisted = loaded.filterNot { it.id in activeIds }.map { record ->
+            if (record.status == DownloadStatus.Running || record.status == DownloadStatus.Pending) {
+                record.copy(
+                    status = DownloadStatus.Failed,
+                    errorMessage = record.errorMessage ?: "Interrupted",
+                    updatedAtMs = System.currentTimeMillis(),
+                )
+            } else {
+                record
+            }
+        }
+        _downloads.value = (inMemoryActive + persisted).sortedByDescending { it.createdAtMs }
     }
 
     fun enqueueDownload(

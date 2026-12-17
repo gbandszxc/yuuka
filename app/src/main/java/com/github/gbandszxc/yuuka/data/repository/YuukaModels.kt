@@ -180,6 +180,17 @@ data class UserProfile(
     val updatedAt: Long = 0L,
 )
 
+data class UserAccount(
+    val id: String,
+    val nickname: String,
+    val bio: String = "",
+    val avatarFileName: String? = null,
+    val avatarPath: String? = null,
+    val position: Int = 0,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+)
+
 data class WebDavConfigSummary(
     val presetId: String,
     val serverUrl: String,
@@ -191,6 +202,7 @@ data class WebDavConfigSummary(
     val syncProfile: Boolean,
     val syncUserscripts: Boolean,
     val syncHome: Boolean = true,
+    val syncHistory: Boolean = true,
     val lastSyncAt: Long?,
     val lastSyncStatus: String?,
 )
@@ -206,6 +218,7 @@ data class WebDavConfigEditable(
     val syncProfile: Boolean,
     val syncUserscripts: Boolean,
     val syncHome: Boolean = true,
+    val syncHistory: Boolean = true,
     val lastSyncAt: Long?,
     val lastSyncStatus: String?,
 )

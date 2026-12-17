@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import java.util.concurrent.ConcurrentHashMap
 
 @Database(
     entities = [
@@ -21,7 +22,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WebDavConfigEntity::class,
         UserProfileEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class YuukaDatabase : RoomDatabase() {
@@ -38,8 +39,7 @@ abstract class YuukaDatabase : RoomDatabase() {
     abstract fun userProfileDao(): UserProfileDao
 
     companion object {
-        @Volatile
-        private var INSTANCE: YuukaDatabase? = null
+        private val instances = ConcurrentHashMap<String, YuukaDatabase>()
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -49,18 +49,41 @@ abstract class YuukaDatabase : RoomDatabase() {
             }
         }
 
-        fun getInstance(context: Context): YuukaDatabase {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    YuukaDatabase::class.java,
-                    "yuuka.db",
-                )
-                    .addMigrations(MIGRATION_1_2)
-                    .fallbackToDestructiveMigration(false)
-                    .build()
-                    .also { INSTANCE = it }
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE webdav_config ADD COLUMN syncHistory INTEGER NOT NULL DEFAULT 1")
             }
         }
+
+        fun getInstance(context: Context): YuukaDatabase =
+            forAccount(context, AccountIds.DEFAULT)
+
+        fun forAccount(context: Context, accountId: String): YuukaDatabase {
+            require(AccountIds.isValid(accountId)) { "Invalid accountId: $accountId" }
+            instances[accountId]?.let { return it }
+            return synchronized(this) {
+                instances.getOrPut(accountId) {
+                    Room.databaseBuilder(
+                        context.applicationContext,
+                        YuukaDatabase::class.java,
+                        databaseFileName(accountId),
+                    )
+                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                        .fallbackToDestructiveMigration(false)
+                        .build()
+                }
+            }
+        }
+
+        fun closeAndDeleteAccount(context: Context, accountId: String) {
+            if (accountId == AccountIds.DEFAULT || !AccountIds.isValid(accountId)) return
+            synchronized(this) {
+                instances.remove(accountId)?.close()
+                context.applicationContext.deleteDatabase(databaseFileName(accountId))
+            }
+        }
+
+        private fun databaseFileName(accountId: String): String =
+            if (accountId == AccountIds.DEFAULT) "yuuka.db" else "yuuka_acc_$accountId.db"
     }
 }

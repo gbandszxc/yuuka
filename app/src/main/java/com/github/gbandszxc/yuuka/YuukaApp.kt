@@ -22,11 +22,13 @@ import com.github.gbandszxc.yuuka.browser.DownloadStatus
 import com.github.gbandszxc.yuuka.browser.UserscriptWebViewBridge
 import com.github.gbandszxc.yuuka.browser.WebJsDialogRequest
 import com.github.gbandszxc.yuuka.browser.WebLinkContextTarget
+import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.data.db.DownloadEntity
 import com.github.gbandszxc.yuuka.data.db.UserscriptEntity
 import com.github.gbandszxc.yuuka.data.db.UserscriptResourceEntity
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
 import com.github.gbandszxc.yuuka.data.repository.ThemeMode
+import com.github.gbandszxc.yuuka.data.repository.UserAccount
 import com.github.gbandszxc.yuuka.data.repository.UserAgentMode
 import com.github.gbandszxc.yuuka.data.repository.YuukaRepository
 import com.github.gbandszxc.yuuka.plugin.PluginHost
@@ -53,6 +55,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -105,6 +109,10 @@ class YuukaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         repository = YuukaRepository.getInstance(this)
+        val initialAccountId = runBlocking(Dispatchers.IO) {
+            repository.awaitInitialized()
+            repository.activeAccountId.value
+        }
         pluginHost = PluginHost.createFromContext(this)
 
         val downloadSink = object : DownloadPersistenceSink {
@@ -374,6 +382,7 @@ class YuukaApp : Application() {
             callbacks = tabCallbacks,
             pluginHost = pluginHost,
             userscriptBridge = webViewUserscriptBridge,
+            initialAccountId = initialAccountId,
         )
 
         appScope.launch {
@@ -441,6 +450,22 @@ class YuukaApp : Application() {
                         }
                     }
                 }
+        }
+
+        appScope.launch {
+            var lastAccountId = initialAccountId
+            repository.activeAccountId.collect { nextId ->
+                if (nextId != lastAccountId) {
+                    lastAccountId = nextId
+                    withContext(Dispatchers.Main.immediate) {
+                        tabManager.switchAccount(nextId)
+                        tabManager.forEachLiveWebView { tabId, webView ->
+                            userscriptRuntimeBridge.refreshScriptsForWebView(tabId, webView)
+                        }
+                    }
+                    downloadCoordinator.reloadFromPersistence()
+                }
+            }
         }
 
         appScope.launch {
@@ -514,6 +539,45 @@ class YuukaApp : Application() {
         handler: ((ValueCallback<Array<Uri>>?, WebChromeClient.FileChooserParams?) -> Unit)?,
     ) {
         fileChooserHandler = handler
+    }
+
+    suspend fun switchAccount(accountId: String) {
+        val currentId = repository.activeAccountId.value
+        if (currentId == accountId) return
+        if (!repository.switchAccount(accountId)) return
+        val account = repository.getActiveAccount()
+        showToast("已切换至 ${account.nickname}")
+    }
+
+    suspend fun createAndSwitchAccount(
+        nickname: String,
+        bio: String = "",
+        avatarBytes: ByteArray? = null,
+    ): UserAccount {
+        val created = repository.createAccount(nickname = nickname, bio = bio, avatarBytes = avatarBytes)
+        repository.switchAccount(created.id)
+        showToast("已创建并切换至 ${created.nickname}")
+        return created
+    }
+
+    suspend fun deleteAccount(accountId: String): Boolean {
+        if (accountId == AccountIds.DEFAULT) return false
+        val wasActive = repository.activeAccountId.value == accountId
+        if (wasActive) {
+            repository.switchAccount(AccountIds.DEFAULT)
+        }
+        withContext(Dispatchers.Main.immediate) {
+            if (wasActive) {
+                tabManager.switchAccount(AccountIds.DEFAULT)
+            }
+            tabManager.deleteAccountProfile(accountId)
+        }
+        val deleted = repository.deleteAccount(accountId)
+        if (deleted) {
+            downloadCoordinator.reloadFromPersistence()
+            showToast("已删除账号数据")
+        }
+        return deleted
     }
 }
 

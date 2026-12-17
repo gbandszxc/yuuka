@@ -103,6 +103,9 @@ interface HistoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: HistoryEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(entities: List<HistoryEntity>)
+
     @Query("DELETE FROM history WHERE id = :id")
     suspend fun deleteById(id: Long)
 
@@ -111,6 +114,14 @@ interface HistoryDao {
 
     @Query("DELETE FROM history")
     suspend fun clearAll()
+
+    @Transaction
+    suspend fun replaceAll(entities: List<HistoryEntity>) {
+        clearAll()
+        if (entities.isNotEmpty()) {
+            insertAll(entities)
+        }
+    }
 }
 
 @Dao

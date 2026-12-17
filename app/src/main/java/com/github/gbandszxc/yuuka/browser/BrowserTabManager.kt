@@ -28,6 +28,7 @@ import androidx.webkit.ScriptHandler
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.plugin.ConsoleLogEntry
 import com.github.gbandszxc.yuuka.plugin.ExternalSchemeDecision
 import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
@@ -57,6 +58,7 @@ class BrowserTabManager(
     private val pluginHost: PluginHost,
     private val userscriptBridge: UserscriptWebViewBridge? = null,
     private val maxLiveWebViews: Int = 6,
+    initialAccountId: String = AccountIds.DEFAULT,
 ) {
     private data class PooledWebView(
         val tabId: String,
@@ -69,6 +71,13 @@ class BrowserTabManager(
         val state: BrowserTabState,
         val index: Int,
         val savedBundle: Bundle?,
+    )
+
+    private data class AccountTabSession(
+        val tabs: List<BrowserTabState>,
+        val activeTabId: String?,
+        val savedBundles: HashMap<String, Bundle>,
+        val closedTabs: List<ClosedTabEntry>,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -107,9 +116,11 @@ class BrowserTabManager(
     private var defaultDesktopUa: Boolean = false
     private var customUserAgent: String = ""
     private var defaultMobileUserAgent: String? = null
+    private var activeAccountId: String = if (AccountIds.isValid(initialAccountId)) initialAccountId else AccountIds.DEFAULT
     private val liveWebViews = LinkedHashMap<String, PooledWebView>(16, 0.75f, true)
     private val savedWebViewBundles = HashMap<String, Bundle>()
     private val closedTabStack = ArrayDeque<ClosedTabEntry>()
+    private val accountSessions = HashMap<String, AccountTabSession>()
 
     init {
         pluginHost.onAdBlockedListener = { tabId ->
@@ -155,10 +166,11 @@ class BrowserTabManager(
         this.searchEngineUrlTemplate = searchEngineUrlTemplate
 
         runCatching {
-            val cm = CookieManager.getInstance()
+            val cm = activeCookieManager()
             cm.setAcceptCookie(acceptCookies)
             liveWebViews.values.forEach { pooled ->
-                cm.setAcceptThirdPartyCookies(pooled.webView, acceptCookies && !blockThirdPartyCookies)
+                activeCookieManager(pooled.isIncognito)
+                    .setAcceptThirdPartyCookies(pooled.webView, acceptCookies && !blockThirdPartyCookies)
             }
         }
         liveWebViews.forEach { (tabId, pooled) ->
@@ -185,10 +197,10 @@ class BrowserTabManager(
                 }
             }
             if (selection.clearSiteStorage) {
-                android.webkit.WebStorage.getInstance().deleteAllData()
+                activeWebStorage().deleteAllData()
             }
             if (selection.clearCookies) {
-                val cm = CookieManager.getInstance()
+                val cm = activeCookieManager()
                 cm.removeAllCookies(null)
                 cm.flush()
             }
@@ -523,6 +535,76 @@ class BrowserTabManager(
 
     fun getLiveWebView(tabId: String): WebView? = liveWebViews[tabId]?.webView
 
+    fun switchAccount(nextAccountId: String) {
+        val safeAccountId = if (AccountIds.isValid(nextAccountId)) nextAccountId else AccountIds.DEFAULT
+        if (safeAccountId == activeAccountId) {
+            if (_tabs.value.isEmpty()) {
+                createTab(url = null, isIncognito = false, switchTo = true)
+            }
+            return
+        }
+
+        captureActiveThumbnail()
+        val currentActiveId = _activeTabId.value
+        if (currentActiveId != null) {
+            liveWebViews[currentActiveId]?.let { pooled ->
+                callbacks.onDetachWebViewFromTab(currentActiveId, pooled.webView)
+            }
+        }
+
+        liveWebViews.values.toList().forEach { pooled ->
+            if (!pooled.isIncognito) {
+                val bundle = Bundle()
+                pooled.webView.saveState(bundle)
+                savedWebViewBundles[pooled.tabId] = bundle
+            }
+            destroyPooledWebView(pooled)
+        }
+        liveWebViews.clear()
+        _sniffedMediaByTab.value = emptyMap()
+        _devtoolsLogs.value = emptyList()
+
+        accountSessions[activeAccountId] = AccountTabSession(
+            tabs = _tabs.value,
+            activeTabId = currentActiveId,
+            savedBundles = HashMap(savedWebViewBundles),
+            closedTabs = closedTabStack.toList(),
+        )
+        savedWebViewBundles.clear()
+        closedTabStack.clear()
+
+        activeAccountId = safeAccountId
+        val targetSession = accountSessions.remove(safeAccountId)
+        if (targetSession != null && targetSession.tabs.isNotEmpty()) {
+            savedWebViewBundles.putAll(targetSession.savedBundles)
+            closedTabStack.addAll(targetSession.closedTabs)
+            _canReopenClosedTab.value = closedTabStack.isNotEmpty()
+            _tabs.value = targetSession.tabs
+            _activeTabId.value = null
+            selectTab(targetSession.activeTabId ?: targetSession.tabs.first().id)
+        } else {
+            _canReopenClosedTab.value = false
+            _tabs.value = emptyList()
+            _activeTabId.value = null
+            createTab(url = null, isIncognito = false, switchTo = true)
+        }
+    }
+
+    fun deleteAccountProfile(accountId: String) {
+        accountSessions.remove(accountId)
+        if (accountId == AccountIds.DEFAULT || !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            return
+        }
+        runCatching {
+            val store = ProfileStore.getInstance()
+            val profileName = "$ACCOUNT_PROFILE_PREFIX$accountId"
+            val profile = store.getProfile(profileName)
+            profile?.cookieManager?.removeAllCookies(null)
+            profile?.webStorage?.deleteAllData()
+            store.deleteProfile(profileName)
+        }
+    }
+
     fun destroyAll() {
         liveWebViews.values.toList().forEach { pooled ->
             if (_activeTabId.value == pooled.tabId) {
@@ -556,9 +638,10 @@ class BrowserTabManager(
     @SuppressLint("SetJavaScriptEnabled")
     private fun createConfiguredWebView(tabId: String, isIncognito: Boolean): WebView {
         val webView = WebView(context)
-        if (isIncognito && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+        val profileName = targetProfileName(isIncognito)
+        if (profileName != null && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             // Must be applied before any WebView navigation or storage access.
-            runCatching { WebViewCompat.setProfile(webView, INCOGNITO_PROFILE_NAME) }
+            runCatching { WebViewCompat.setProfile(webView, profileName) }
         }
         webView.setLayerType(View.LAYER_TYPE_NONE, null)
 
@@ -580,7 +663,7 @@ class BrowserTabManager(
         settings.allowContentAccess = true
         settings.textZoom = textZoomPercent
         runCatching {
-            val cm = CookieManager.getInstance()
+            val cm = activeCookieManager(isIncognito)
             cm.setAcceptCookie(cookiesEnabled)
             cm.setAcceptThirdPartyCookies(webView, cookiesEnabled && !blockThirdPartyCookies)
         }
@@ -675,7 +758,7 @@ class BrowserTabManager(
                 callbacks.onUserscriptInstallUrlDetected(url)
                 return@setDownloadListener
             }
-            val cookies = runCatching { CookieManager.getInstance().getCookie(url).orEmpty() }.getOrDefault("")
+            val cookies = runCatching { activeCookieManager(isIncognito).getCookie(url).orEmpty() }.getOrDefault("")
             val referer = webView.url.orEmpty()
             callbacks.onRequestDownload(
                 url = url,
@@ -1005,6 +1088,34 @@ class BrowserTabManager(
         }
     }
 
+    private fun targetProfileName(isIncognito: Boolean): String? = when {
+        isIncognito -> INCOGNITO_PROFILE_NAME
+        activeAccountId != AccountIds.DEFAULT -> "$ACCOUNT_PROFILE_PREFIX$activeAccountId"
+        else -> null
+    }
+
+    private fun activeCookieManager(isIncognito: Boolean = false): CookieManager {
+        val profileName = targetProfileName(isIncognito)
+        if (profileName != null && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            val cm = runCatching {
+                ProfileStore.getInstance().getOrCreateProfile(profileName).cookieManager
+            }.getOrNull()
+            if (cm != null) return cm
+        }
+        return CookieManager.getInstance()
+    }
+
+    private fun activeWebStorage(isIncognito: Boolean = false): android.webkit.WebStorage {
+        val profileName = targetProfileName(isIncognito)
+        if (profileName != null && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            val ws = runCatching {
+                ProfileStore.getInstance().getOrCreateProfile(profileName).webStorage
+            }.getOrNull()
+            if (ws != null) return ws
+        }
+        return android.webkit.WebStorage.getInstance()
+    }
+
     private fun applyUserAgent(settings: WebSettings, isDesktop: Boolean) {
         settings.userAgentString = when {
             isDesktop -> DESKTOP_USER_AGENT
@@ -1106,6 +1217,7 @@ class BrowserTabManager(
 
     companion object {
         private const val INCOGNITO_PROFILE_NAME = "yuuka-incognito"
+        private const val ACCOUNT_PROFILE_PREFIX = "yuuka-acc-"
         private const val JS_BRIDGE_NAME = "__YuukaPluginBridge"
         private const val MAX_CLOSED_STACK = 20
         private const val MAX_DEVTOOLS_LOGS = 200

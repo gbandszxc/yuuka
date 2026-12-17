@@ -4,5 +4,6 @@
     <cache-path name="app_updates" path="app-updates/" />
     <files-path name="avatars" path="avatars/" />
     <files-path name="wallpapers" path="wallpapers/" />
+    <files-path name="accounts" path="accounts/" />
     <external-path name="external_downloads" path="Download/Yuuka/" />
 </paths>

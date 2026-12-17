@@ -135,17 +135,16 @@ class PluginHost(
     }
 
     fun restoreStates(saved: List<PluginSavedState>) {
-        if (saved.isEmpty()) return
+        val savedById = saved.associateBy { it.id }
         _states.update { current ->
-            val next = current.toMutableMap()
-            for (entry in saved) {
-                val existing = next[entry.id] ?: continue
-                next[entry.id] = existing.copy(
-                    enabled = entry.enabled,
-                    configJson = entry.configJson.ifBlank { "{}" },
+            plugins.associate { plugin ->
+                val savedEntry = savedById[plugin.id]
+                val existing = current.getValue(plugin.id)
+                plugin.id to existing.copy(
+                    enabled = savedEntry?.enabled ?: plugin.defaultEnabled,
+                    configJson = savedEntry?.configJson?.ifBlank { "{}" } ?: "{}",
                 )
             }
-            next
         }
     }
 

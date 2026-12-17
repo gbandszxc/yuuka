@@ -3,11 +3,15 @@ package com.github.gbandszxc.yuuka.data.repository
 import android.content.Context
 import com.github.gbandszxc.yuuka.data.bookmark.BookmarkHtmlCodec
 import com.github.gbandszxc.yuuka.data.crypto.SecretCrypto
+import com.github.gbandszxc.yuuka.data.db.AccountEntity
+import com.github.gbandszxc.yuuka.data.db.AccountIds
+import com.github.gbandszxc.yuuka.data.db.AccountRegistryDatabase
 import com.github.gbandszxc.yuuka.data.db.BookmarkEntity
 import com.github.gbandszxc.yuuka.data.db.DownloadEntity
 import com.github.gbandszxc.yuuka.data.db.HistoryEntity
 import com.github.gbandszxc.yuuka.data.db.PluginStateEntity
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
+import com.github.gbandszxc.yuuka.data.db.RegistryMetaEntity
 import com.github.gbandszxc.yuuka.data.db.SettingEntity
 import com.github.gbandszxc.yuuka.data.db.UserProfileEntity
 import com.github.gbandszxc.yuuka.data.db.UserscriptEntity
@@ -15,6 +19,8 @@ import com.github.gbandszxc.yuuka.data.db.UserscriptResourceEntity
 import com.github.gbandszxc.yuuka.data.db.UserscriptValueEntity
 import com.github.gbandszxc.yuuka.data.db.WebDavConfigEntity
 import com.github.gbandszxc.yuuka.data.db.YuukaDatabase
+import com.github.gbandszxc.yuuka.data.sync.AccountSyncRecord
+import com.github.gbandszxc.yuuka.data.sync.AccountsManifestSyncResult
 import com.github.gbandszxc.yuuka.data.sync.HomeWallpaperSyncPayload
 import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.data.sync.SyncedSetting
@@ -26,12 +32,19 @@ import com.github.gbandszxc.yuuka.data.sync.WebDavSyncScope
 import com.github.gbandszxc.yuuka.data.sync.WebDavSyncSnapshot
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -39,61 +52,177 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class YuukaRepository(context: Context) {
     private val appContext = context.applicationContext
-    private val db = YuukaDatabase.getInstance(appContext)
-    private val avatarDir = File(appContext.filesDir, AVATARS_DIR).apply { mkdirs() }
-    private val wallpapersDir = File(appContext.filesDir, WALLPAPERS_DIR).apply { mkdirs() }
+    private val registryDb = AccountRegistryDatabase.getInstance(appContext)
+    private val legacyAvatarDir = File(appContext.filesDir, AVATARS_DIR).apply { mkdirs() }
+    private val legacyWallpaperDir = File(appContext.filesDir, WALLPAPERS_DIR).apply { mkdirs() }
+    private val accountsRootDir = File(appContext.filesDir, ACCOUNTS_DIR).apply { mkdirs() }
     private val webDavClient = WebDavClient()
     private val webDavSyncEngine = WebDavSyncEngine(webDavClient)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val initMutex = Mutex()
     private val seedMutex = Mutex()
     private val settingsMutex = Mutex()
     private val syncMutex = Mutex()
 
     @Volatile
-    private var seeded = false
+    private var registryInitialized = false
+    private val _initializedFlow = MutableStateFlow(false)
+    private val seededAccounts = ConcurrentHashMap.newKeySet<String>()
+
+    private val _activeAccountId = MutableStateFlow(AccountIds.DEFAULT)
+    val activeAccountId: StateFlow<String> = _activeAccountId.asStateFlow()
 
     val settings: StateFlow<BrowserSettings> = observeSettings()
         .stateIn(scope, SharingStarted.Eagerly, BrowserSettings())
 
     init {
         scope.launch {
-            ensureSeeded()
+            ensureInitialized()
         }
     }
 
-    fun observeSettings(): Flow<BrowserSettings> {
-        return db.settingDao().observeAll().map(::mapEntitiesToSettings)
+    suspend fun awaitInitialized() {
+        ensureInitialized()
+        _initializedFlow.first { it }
     }
 
-    suspend fun getCurrentSettings(): BrowserSettings {
-        return mapEntitiesToSettings(db.settingDao().getAll())
+    fun observeAccounts(): Flow<List<UserAccount>> {
+        return registryDb.accountDao().observeActive().map { list ->
+            list.map(::mapAccountEntity)
+        }
+    }
+
+    fun observeActiveAccount(): Flow<UserAccount> {
+        return combine(
+            registryDb.accountDao().observeActive(),
+            activeAccountId,
+        ) { list, currentId ->
+            list.firstOrNull { it.id == currentId }
+                ?: list.firstOrNull { it.id == AccountIds.DEFAULT }
+                ?: list.firstOrNull()
+        }.map { entity ->
+            entity?.let(::mapAccountEntity) ?: UserAccount(id = AccountIds.DEFAULT, nickname = "Yuuka")
+        }
+    }
+
+    suspend fun getActiveAccount(): UserAccount {
+        ensureInitialized()
+        val currentId = _activeAccountId.value
+        val entity = registryDb.accountDao().getById(currentId)?.takeIf { it.deletedAt == null }
+            ?: registryDb.accountDao().getById(AccountIds.DEFAULT)
+        return entity?.let(::mapAccountEntity) ?: UserAccount(id = AccountIds.DEFAULT, nickname = "Yuuka")
+    }
+
+    suspend fun createAccount(
+        nickname: String,
+        bio: String = "",
+        avatarBytes: ByteArray? = null,
+    ): UserAccount {
+        ensureInitialized()
+        val now = System.currentTimeMillis()
+        val accountId = "acc_${UUID.randomUUID().toString().replace("-", "").take(10)}"
+        val existing = registryDb.accountDao().getActive()
+        val nextPos = (existing.maxOfOrNull { it.position } ?: 0) + 1
+        val cleanName = nickname.trim().ifEmpty { "账号 ${existing.size + 1}" }
+        val cleanBio = bio.trim()
+        val avatarName = if (avatarBytes != null) {
+            withContext(Dispatchers.IO) {
+                resolveSafeAvatarFile(DEFAULT_AVATAR_NAME, accountId).writeBytes(avatarBytes)
+            }
+            DEFAULT_AVATAR_NAME
+        } else {
+            null
+        }
+        val entity = AccountEntity(
+            id = accountId,
+            nickname = cleanName,
+            bio = cleanBio,
+            avatarFileName = avatarName,
+            position = nextPos,
+            createdAt = now,
+            updatedAt = now,
+            deletedAt = null,
+        )
+        registryDb.accountDao().upsert(entity)
+        dbFor(accountId).userProfileDao().upsert(
+            UserProfileEntity(
+                id = 1,
+                nickname = cleanName,
+                bio = cleanBio,
+                avatarFileName = avatarName,
+                updatedAt = now,
+            ),
+        )
+        ensureAccountSeeded(accountId)
+        return mapAccountEntity(entity)
+    }
+
+    suspend fun switchAccount(accountId: String): Boolean {
+        ensureInitialized()
+        if (!AccountIds.isValid(accountId)) return false
+        val target = registryDb.accountDao().getById(accountId)
+        if (target == null || target.deletedAt != null) return false
+        ensureAccountSeeded(accountId)
+        registryDb.metaDao().upsert(RegistryMetaEntity(META_ACTIVE_ACCOUNT, accountId))
+        _activeAccountId.value = accountId
+        return true
+    }
+
+    suspend fun deleteAccount(accountId: String): Boolean {
+        ensureInitialized()
+        if (accountId == AccountIds.DEFAULT || !AccountIds.isValid(accountId)) return false
+        registryDb.accountDao().getById(accountId) ?: return false
+        if (_activeAccountId.value == accountId) {
+            switchAccount(AccountIds.DEFAULT)
+        }
+        val now = System.currentTimeMillis()
+        registryDb.accountDao().markDeleted(accountId, deletedAt = now, updatedAt = now)
+        cleanupAccountStorage(accountId)
+        return true
+    }
+
+    fun observeSettings(): Flow<BrowserSettings> {
+        return activeAccountId.flatMapLatest { accountId ->
+            dbFor(accountId).settingDao().observeAll().map(::mapEntitiesToSettings)
+        }
+    }
+
+    suspend fun getCurrentSettings(accountId: String = _activeAccountId.value): BrowserSettings {
+        return mapEntitiesToSettings(dbFor(accountId).settingDao().getAll())
     }
 
     suspend fun updateSettings(transform: (BrowserSettings) -> BrowserSettings) {
+        val accountId = _activeAccountId.value
         settingsMutex.withLock {
-            val current = getCurrentSettings()
+            val current = getCurrentSettings(accountId)
             val updated = transform(current)
-            persistSettingsDiff(current, updated, System.currentTimeMillis())
+            persistSettingsDiff(accountId, current, updated, System.currentTimeMillis())
         }
     }
 
     suspend fun saveSettings(settings: BrowserSettings) {
+        val accountId = _activeAccountId.value
         settingsMutex.withLock {
-            val current = getCurrentSettings()
+            val current = getCurrentSettings(accountId)
             val timestamp = if (settings.updatedAt > 0L) settings.updatedAt else System.currentTimeMillis()
-            persistSettingsDiff(current, settings, timestamp)
+            persistSettingsDiff(accountId, current, settings, timestamp)
         }
     }
 
     fun observeActiveBookmarks(): Flow<List<BookmarkEntity>> {
-        return db.bookmarkDao().observeActive()
+        return activeAccountId.flatMapLatest { accountId ->
+            dbFor(accountId).bookmarkDao().observeActive()
+        }
     }
 
     fun observeAllBookmarks(): Flow<List<BookmarkEntity>> {
-        return db.bookmarkDao().observeAll()
+        return activeAccountId.flatMapLatest { accountId ->
+            dbFor(accountId).bookmarkDao().observeAll()
+        }
     }
 
     suspend fun addBookmark(
@@ -102,8 +231,9 @@ class YuukaRepository(context: Context) {
         parentId: String? = null,
         faviconUrl: String? = null,
     ): BookmarkEntity {
+        val dao = dbFor().bookmarkDao()
         val now = System.currentTimeMillis()
-        val siblings = db.bookmarkDao().getActiveByParent(parentId)
+        val siblings = dao.getActiveByParent(parentId)
         val nextPos = (siblings.maxOfOrNull { it.position } ?: -1) + 1
         val entity = BookmarkEntity(
             id = UUID.randomUUID().toString(),
@@ -117,13 +247,14 @@ class YuukaRepository(context: Context) {
             updatedAt = now,
             deletedAt = null,
         )
-        db.bookmarkDao().upsert(entity)
+        dao.upsert(entity)
         return entity
     }
 
     suspend fun addFolder(title: String, parentId: String? = null): BookmarkEntity {
+        val dao = dbFor().bookmarkDao()
         val now = System.currentTimeMillis()
-        val siblings = db.bookmarkDao().getActiveByParent(parentId)
+        val siblings = dao.getActiveByParent(parentId)
         val nextPos = (siblings.maxOfOrNull { it.position } ?: -1) + 1
         val entity = BookmarkEntity(
             id = UUID.randomUUID().toString(),
@@ -137,7 +268,7 @@ class YuukaRepository(context: Context) {
             updatedAt = now,
             deletedAt = null,
         )
-        db.bookmarkDao().upsert(entity)
+        dao.upsert(entity)
         return entity
     }
 
@@ -147,9 +278,10 @@ class YuukaRepository(context: Context) {
         url: String?,
         parentId: String?,
     ) {
-        val existing = db.bookmarkDao().getById(id) ?: return
+        val dao = dbFor().bookmarkDao()
+        val existing = dao.getById(id) ?: return
         val now = System.currentTimeMillis()
-        db.bookmarkDao().upsert(
+        dao.upsert(
             existing.copy(
                 title = title.trim().ifEmpty { existing.title },
                 url = if (existing.isFolder) null else url?.trim(),
@@ -160,7 +292,8 @@ class YuukaRepository(context: Context) {
     }
 
     suspend fun deleteBookmark(id: String) {
-        val all = db.bookmarkDao().getAll()
+        val dao = dbFor().bookmarkDao()
+        val all = dao.getAll()
         val byParent = all.groupBy { it.parentId }
         val targetIds = LinkedHashSet<String>()
         val queue = ArrayDeque<String>()
@@ -180,14 +313,14 @@ class YuukaRepository(context: Context) {
             )
         }
         if (tombstones.isNotEmpty()) {
-            db.bookmarkDao().upsertAll(tombstones)
+            dao.upsertAll(tombstones)
         }
     }
 
     suspend fun isBookmarked(url: String): Boolean {
         val trimmed = url.trim()
         if (trimmed.isEmpty()) return false
-        return db.bookmarkDao().getActiveByUrl(trimmed).isNotEmpty()
+        return dbFor().bookmarkDao().getActiveByUrl(trimmed).isNotEmpty()
     }
 
     suspend fun toggleBookmark(
@@ -197,10 +330,11 @@ class YuukaRepository(context: Context) {
     ): Boolean {
         val trimmed = url.trim()
         if (trimmed.isEmpty()) return false
-        val existing = db.bookmarkDao().getActiveByUrl(trimmed)
+        val dao = dbFor().bookmarkDao()
+        val existing = dao.getActiveByUrl(trimmed)
         return if (existing.isNotEmpty()) {
             val now = System.currentTimeMillis()
-            db.bookmarkDao().upsertAll(
+            dao.upsertAll(
                 existing.map { it.copy(deletedAt = now, updatedAt = now) },
             )
             false
@@ -213,13 +347,14 @@ class YuukaRepository(context: Context) {
     suspend fun importBookmarksHtml(html: String, targetParentId: String? = null): Int {
         val parsed = BookmarkHtmlCodec.parse(html)
         if (parsed.isEmpty()) return 0
+        val dao = dbFor().bookmarkDao()
         val now = System.currentTimeMillis()
         val rawEntities = BookmarkHtmlCodec.flattenToEntities(
             nodes = parsed,
             parentId = targetParentId,
             nowMillis = now,
         )
-        val existingRootOffset = (db.bookmarkDao().getActiveByParent(targetParentId)
+        val existingRootOffset = (dao.getActiveByParent(targetParentId)
             .maxOfOrNull { it.position } ?: -1) + 1
         val adjusted = rawEntities.map { entity ->
             if (entity.parentId == targetParentId) {
@@ -228,22 +363,27 @@ class YuukaRepository(context: Context) {
                 entity
             }
         }
-        db.bookmarkDao().upsertAll(adjusted)
+        dao.upsertAll(adjusted)
         return adjusted.size
     }
 
     suspend fun exportBookmarksHtml(): String {
-        val active = db.bookmarkDao().getActive()
+        val active = dbFor().bookmarkDao().getActive()
         val tree = BookmarkHtmlCodec.buildTreeFromEntities(active)
         return BookmarkHtmlCodec.serialize(tree)
     }
 
     fun observeHistory(limit: Int = 500): Flow<List<HistoryEntity>> {
-        return db.historyDao().observeRecent(limit)
+        return activeAccountId.flatMapLatest { accountId ->
+            dbFor(accountId).historyDao().observeRecent(limit)
+        }
     }
 
     fun searchHistory(query: String, limit: Int = 100): Flow<List<HistoryEntity>> {
-        return db.historyDao().search(query.trim(), limit)
+        val trimmed = query.trim()
+        return activeAccountId.flatMapLatest { accountId ->
+            dbFor(accountId).historyDao().search(trimmed, limit)
+        }
     }
 
     suspend fun recordHistory(url: String, title: String) {
@@ -255,16 +395,17 @@ class YuukaRepository(context: Context) {
         ) {
             return
         }
+        val dao = dbFor().historyDao()
         val cleanTitle = title.trim().ifEmpty { cleanUrl }
         val now = System.currentTimeMillis()
-        val latest = db.historyDao().getLatest()
+        val latest = dao.getLatest()
         if (latest != null && latest.url == cleanUrl && now - latest.visitedAt <= 5_000L) {
             if (latest.title != cleanTitle) {
-                db.historyDao().insert(latest.copy(title = cleanTitle, visitedAt = now))
+                dao.insert(latest.copy(title = cleanTitle, visitedAt = now))
             }
             return
         }
-        db.historyDao().insert(
+        dao.insert(
             HistoryEntity(
                 url = cleanUrl,
                 title = cleanTitle,
@@ -274,21 +415,25 @@ class YuukaRepository(context: Context) {
     }
 
     suspend fun deleteHistoryItem(id: Long) {
-        db.historyDao().deleteById(id)
+        dbFor().historyDao().deleteById(id)
     }
 
     suspend fun clearHistory() {
-        db.historyDao().clearAll()
+        dbFor().historyDao().clearAll()
     }
 
     fun observeQuickDials(): Flow<List<QuickDialEntity>> {
-        return db.quickDialDao().observeActive()
+        return activeAccountId.flatMapLatest { accountId ->
+            dbFor(accountId).quickDialDao().observeActive()
+        }
     }
 
     suspend fun addQuickDial(title: String, url: String): QuickDialEntity {
-        ensureSeeded()
+        val accountId = _activeAccountId.value
+        ensureAccountSeeded(accountId)
+        val dao = dbFor(accountId).quickDialDao()
         val now = System.currentTimeMillis()
-        val current = db.quickDialDao().getActive()
+        val current = dao.getActive()
         val nextPos = (current.maxOfOrNull { it.position } ?: -1) + 1
         val item = QuickDialEntity(
             id = UUID.randomUUID().toString(),
@@ -298,15 +443,17 @@ class YuukaRepository(context: Context) {
             updatedAt = now,
             deletedAt = null,
         )
-        db.quickDialDao().upsert(item)
+        dao.upsert(item)
         return item
     }
 
     suspend fun updateQuickDial(id: String, title: String, url: String) {
-        ensureSeeded()
+        val accountId = _activeAccountId.value
+        ensureAccountSeeded(accountId)
+        val dao = dbFor(accountId).quickDialDao()
         val now = System.currentTimeMillis()
-        val existing = db.quickDialDao().getById(id) ?: return
-        db.quickDialDao().upsert(
+        val existing = dao.getById(id) ?: return
+        dao.upsert(
             existing.copy(
                 title = title.trim().ifEmpty { url.trim() },
                 url = url.trim(),
@@ -317,15 +464,18 @@ class YuukaRepository(context: Context) {
     }
 
     suspend fun deleteQuickDial(id: String) {
-        ensureSeeded()
+        val accountId = _activeAccountId.value
+        ensureAccountSeeded(accountId)
         val now = System.currentTimeMillis()
-        db.quickDialDao().markDeleted(id, deletedAt = now, updatedAt = now)
+        dbFor(accountId).quickDialDao().markDeleted(id, deletedAt = now, updatedAt = now)
     }
 
     suspend fun reorderQuickDials(orderedIds: List<String>) {
-        ensureSeeded()
+        val accountId = _activeAccountId.value
+        ensureAccountSeeded(accountId)
+        val dao = dbFor(accountId).quickDialDao()
         val now = System.currentTimeMillis()
-        val existingById = db.quickDialDao().getActive().associateBy { it.id }
+        val existingById = dao.getActive().associateBy { it.id }
         val orderedSet = orderedIds.toHashSet()
         val reordered = orderedIds.mapIndexedNotNull { idx, id ->
             existingById[id]?.copy(position = idx, updatedAt = now)
@@ -333,62 +483,69 @@ class YuukaRepository(context: Context) {
         val remaining = existingById.values
             .filter { it.id !in orderedSet }
             .mapIndexed { idx, item -> item.copy(position = reordered.size + idx, updatedAt = now) }
-        db.quickDialDao().upsertAll(reordered + remaining)
+        dao.upsertAll(reordered + remaining)
     }
 
     fun observeUserscripts(): Flow<List<UserscriptEntity>> {
-        return db.userscriptDao().observeAll()
+        return activeAccountId.flatMapLatest { accountId ->
+            dbFor(accountId).userscriptDao().observeAll()
+        }
     }
 
     fun observeEnabledUserscripts(): Flow<List<UserscriptEntity>> {
-        return db.userscriptDao().observeEnabled()
+        return activeAccountId.flatMapLatest { accountId ->
+            dbFor(accountId).userscriptDao().observeEnabled()
+        }
     }
 
     suspend fun getUserscripts(): List<UserscriptEntity> {
-        return db.userscriptDao().getAll()
+        return dbFor().userscriptDao().getAll()
     }
 
     suspend fun getEnabledUserscripts(): List<UserscriptEntity> {
-        return db.userscriptDao().getEnabled()
+        return dbFor().userscriptDao().getEnabled()
     }
 
     suspend fun getUserscript(id: String): UserscriptEntity? {
-        return db.userscriptDao().getById(id)
+        return dbFor().userscriptDao().getById(id)
     }
 
     suspend fun findUserscript(name: String, namespace: String): UserscriptEntity? {
-        return db.userscriptDao().findByNameAndNamespace(name, namespace)
+        return dbFor().userscriptDao().findByNameAndNamespace(name, namespace)
     }
 
     suspend fun saveUserscript(script: UserscriptEntity) {
-        db.userscriptDao().upsert(script)
+        dbFor().userscriptDao().upsert(script)
     }
 
     suspend fun setUserscriptEnabled(id: String, enabled: Boolean) {
-        db.userscriptDao().setEnabled(id, enabled, System.currentTimeMillis())
+        dbFor().userscriptDao().setEnabled(id, enabled, System.currentTimeMillis())
     }
 
     suspend fun deleteUserscript(id: String) {
+        val db = dbFor()
         db.userscriptDao().deleteById(id)
         db.userscriptValueDao().deleteByScript(id)
         db.userscriptResourceDao().deleteByScript(id)
     }
 
     fun observeUserscriptValues(scriptId: String): Flow<List<UserscriptValueEntity>> {
-        return db.userscriptValueDao().observeByScript(scriptId)
+        return activeAccountId.flatMapLatest { accountId ->
+            dbFor(accountId).userscriptValueDao().observeByScript(scriptId)
+        }
     }
 
     suspend fun getUserscriptValues(scriptId: String): Map<String, String> {
-        return db.userscriptValueDao().getByScript(scriptId)
+        return dbFor().userscriptValueDao().getByScript(scriptId)
             .associate { it.key to it.valueJson }
     }
 
     suspend fun getUserscriptValue(scriptId: String, key: String): String? {
-        return db.userscriptValueDao().getValue(scriptId, key)?.valueJson
+        return dbFor().userscriptValueDao().getValue(scriptId, key)?.valueJson
     }
 
     suspend fun setUserscriptValue(scriptId: String, key: String, valueJson: String) {
-        db.userscriptValueDao().upsert(
+        dbFor().userscriptValueDao().upsert(
             UserscriptValueEntity(
                 scriptId = scriptId,
                 key = key,
@@ -398,67 +555,75 @@ class YuukaRepository(context: Context) {
     }
 
     suspend fun deleteUserscriptValue(scriptId: String, key: String) {
-        db.userscriptValueDao().deleteValue(scriptId, key)
+        dbFor().userscriptValueDao().deleteValue(scriptId, key)
     }
 
     suspend fun clearUserscriptValues(scriptId: String) {
-        db.userscriptValueDao().deleteByScript(scriptId)
+        dbFor().userscriptValueDao().deleteByScript(scriptId)
     }
 
     fun observeUserscriptResources(scriptId: String): Flow<List<UserscriptResourceEntity>> {
-        return db.userscriptResourceDao().observeByScript(scriptId)
+        return activeAccountId.flatMapLatest { accountId ->
+            dbFor(accountId).userscriptResourceDao().observeByScript(scriptId)
+        }
     }
 
     suspend fun getUserscriptResources(scriptId: String): List<UserscriptResourceEntity> {
-        return db.userscriptResourceDao().getByScript(scriptId)
+        return dbFor().userscriptResourceDao().getByScript(scriptId)
     }
 
     suspend fun saveUserscriptResources(resources: List<UserscriptResourceEntity>) {
         if (resources.isNotEmpty()) {
-            db.userscriptResourceDao().upsertAll(resources)
+            dbFor().userscriptResourceDao().upsertAll(resources)
         }
     }
 
     suspend fun replaceUserscriptResources(scriptId: String, resources: List<UserscriptResourceEntity>) {
-        db.userscriptResourceDao().replaceByScript(scriptId, resources)
+        dbFor().userscriptResourceDao().replaceByScript(scriptId, resources)
     }
 
     fun observeDownloads(): Flow<List<DownloadEntity>> {
-        return db.downloadDao().observeAll()
+        return activeAccountId.flatMapLatest { accountId ->
+            dbFor(accountId).downloadDao().observeAll()
+        }
     }
 
     suspend fun upsertDownload(download: DownloadEntity) {
-        db.downloadDao().upsert(download)
+        dbFor().downloadDao().upsert(download)
     }
 
     suspend fun getDownload(id: String): DownloadEntity? {
-        return db.downloadDao().getById(id)
+        return dbFor().downloadDao().getById(id)
     }
 
     suspend fun deleteDownload(id: String) {
-        db.downloadDao().deleteById(id)
+        dbFor().downloadDao().deleteById(id)
     }
 
     suspend fun clearDownloads() {
-        db.downloadDao().clearAll()
+        dbFor().downloadDao().clearAll()
     }
 
     fun observePluginStates(): Flow<List<PluginStateEntity>> {
-        return db.pluginStateDao().observeAll()
+        return activeAccountId.flatMapLatest { accountId ->
+            dbFor(accountId).pluginStateDao().observeAll()
+        }
     }
 
     fun observePluginEnabled(pluginId: String): Flow<Boolean> {
-        return db.pluginStateDao().observeAll().map { states ->
-            states.firstOrNull { it.pluginId == pluginId }?.enabled ?: false
+        return activeAccountId.flatMapLatest { accountId ->
+            dbFor(accountId).pluginStateDao().observeAll().map { states ->
+                states.firstOrNull { it.pluginId == pluginId }?.enabled ?: false
+            }
         }
     }
 
     suspend fun isPluginEnabled(pluginId: String): Boolean {
-        return db.pluginStateDao().getById(pluginId)?.enabled ?: false
+        return dbFor().pluginStateDao().getById(pluginId)?.enabled ?: false
     }
 
     suspend fun getPluginState(pluginId: String): PluginStateEntity {
-        return db.pluginStateDao().getById(pluginId) ?: PluginStateEntity(
+        return dbFor().pluginStateDao().getById(pluginId) ?: PluginStateEntity(
             pluginId = pluginId,
             enabled = false,
             configJson = "{}",
@@ -466,54 +631,92 @@ class YuukaRepository(context: Context) {
     }
 
     suspend fun setPluginEnabled(pluginId: String, enabled: Boolean) {
-        val current = getPluginState(pluginId)
-        db.pluginStateDao().upsert(current.copy(enabled = enabled))
+        val dao = dbFor().pluginStateDao()
+        val current = dao.getById(pluginId) ?: PluginStateEntity(pluginId, false, "{}")
+        dao.upsert(current.copy(enabled = enabled))
     }
 
     suspend fun updatePluginConfig(pluginId: String, configJson: String) {
-        val current = getPluginState(pluginId)
-        db.pluginStateDao().upsert(current.copy(configJson = configJson))
+        val dao = dbFor().pluginStateDao()
+        val current = dao.getById(pluginId) ?: PluginStateEntity(pluginId, false, "{}")
+        dao.upsert(current.copy(configJson = configJson))
     }
 
     fun observeUserProfile(): Flow<UserProfile> {
-        return db.userProfileDao().observe().map { entity -> mapEntityToProfile(entity) }
+        return activeAccountId.flatMapLatest { accountId ->
+            dbFor(accountId).userProfileDao().observe().map { entity -> mapEntityToProfile(entity, accountId) }
+        }
     }
 
-    suspend fun getUserProfile(): UserProfile {
-        return mapEntityToProfile(db.userProfileDao().get())
+    suspend fun getUserProfile(accountId: String = _activeAccountId.value): UserProfile {
+        return mapEntityToProfile(dbFor(accountId).userProfileDao().get(), accountId)
     }
 
     suspend fun updateUserProfile(nickname: String, bio: String) {
-        val existing = db.userProfileDao().get()
+        ensureInitialized()
+        val accountId = _activeAccountId.value
+        val existing = dbFor(accountId).userProfileDao().get()
         val now = System.currentTimeMillis()
-        db.userProfileDao().upsert(
+        val cleanNickname = nickname.trim().ifEmpty { "Yuuka" }
+        val cleanBio = bio.trim()
+        dbFor(accountId).userProfileDao().upsert(
             UserProfileEntity(
                 id = 1,
-                nickname = nickname.trim().ifEmpty { "Yuuka" },
-                bio = bio.trim(),
+                nickname = cleanNickname,
+                bio = cleanBio,
                 avatarFileName = existing?.avatarFileName,
                 updatedAt = now,
+            ),
+        )
+        val regAcc = registryDb.accountDao().getById(accountId)
+        registryDb.accountDao().upsert(
+            AccountEntity(
+                id = accountId,
+                nickname = cleanNickname,
+                bio = cleanBio,
+                avatarFileName = existing?.avatarFileName,
+                position = regAcc?.position ?: 0,
+                createdAt = regAcc?.createdAt ?: now,
+                updatedAt = now,
+                deletedAt = null,
             ),
         )
     }
 
     suspend fun saveAvatarBytes(bytes: ByteArray, fileName: String = DEFAULT_AVATAR_NAME): String {
+        ensureInitialized()
+        val accountId = _activeAccountId.value
         return withContext(Dispatchers.IO) {
             val safeName = sanitizeAvatarFileName(fileName)
-            val target = resolveSafeAvatarFile(safeName)
-            val existing = db.userProfileDao().get()
+            val target = resolveSafeAvatarFile(safeName, accountId)
+            val existing = dbFor(accountId).userProfileDao().get()
             if (existing?.avatarFileName != null && existing.avatarFileName != safeName) {
-                runCatching { resolveSafeAvatarFile(existing.avatarFileName).delete() }
+                runCatching { resolveSafeAvatarFile(existing.avatarFileName, accountId).delete() }
             }
             target.writeBytes(bytes)
             val now = System.currentTimeMillis()
-            db.userProfileDao().upsert(
+            val cleanNickname = existing?.nickname ?: "Yuuka"
+            val cleanBio = existing?.bio ?: ""
+            dbFor(accountId).userProfileDao().upsert(
                 UserProfileEntity(
                     id = 1,
-                    nickname = existing?.nickname ?: "Yuuka",
-                    bio = existing?.bio ?: "",
+                    nickname = cleanNickname,
+                    bio = cleanBio,
                     avatarFileName = safeName,
                     updatedAt = now,
+                ),
+            )
+            val regAcc = registryDb.accountDao().getById(accountId)
+            registryDb.accountDao().upsert(
+                AccountEntity(
+                    id = accountId,
+                    nickname = cleanNickname,
+                    bio = cleanBio,
+                    avatarFileName = safeName,
+                    position = regAcc?.position ?: 0,
+                    createdAt = regAcc?.createdAt ?: now,
+                    updatedAt = now,
+                    deletedAt = null,
                 ),
             )
             safeName
@@ -521,33 +724,56 @@ class YuukaRepository(context: Context) {
     }
 
     suspend fun clearAvatar() {
+        ensureInitialized()
+        val accountId = _activeAccountId.value
         withContext(Dispatchers.IO) {
-            val existing = db.userProfileDao().get()
+            val existing = dbFor(accountId).userProfileDao().get()
             if (existing?.avatarFileName != null) {
-                runCatching { resolveSafeAvatarFile(existing.avatarFileName).delete() }
+                runCatching { resolveSafeAvatarFile(existing.avatarFileName, accountId).delete() }
             }
             val now = System.currentTimeMillis()
-            db.userProfileDao().upsert(
+            val cleanNickname = existing?.nickname ?: "Yuuka"
+            val cleanBio = existing?.bio ?: ""
+            dbFor(accountId).userProfileDao().upsert(
                 UserProfileEntity(
                     id = 1,
-                    nickname = existing?.nickname ?: "Yuuka",
-                    bio = existing?.bio ?: "",
+                    nickname = cleanNickname,
+                    bio = cleanBio,
                     avatarFileName = null,
                     updatedAt = now,
+                ),
+            )
+            val regAcc = registryDb.accountDao().getById(accountId)
+            registryDb.accountDao().upsert(
+                AccountEntity(
+                    id = accountId,
+                    nickname = cleanNickname,
+                    bio = cleanBio,
+                    avatarFileName = null,
+                    position = regAcc?.position ?: 0,
+                    createdAt = regAcc?.createdAt ?: now,
+                    updatedAt = now,
+                    deletedAt = null,
                 ),
             )
         }
     }
 
-    fun getAvatarFile(fileName: String? = null): File? {
+    fun getAvatarFile(
+        fileName: String? = null,
+        accountId: String = _activeAccountId.value,
+    ): File? {
         val name = fileName?.takeIf { it.isNotBlank() } ?: return null
-        val file = resolveSafeAvatarFile(sanitizeFileName(name, DEFAULT_AVATAR_NAME))
+        val file = resolveSafeAvatarFile(sanitizeFileName(name, DEFAULT_AVATAR_NAME), accountId)
         return file.takeIf { it.exists() && it.isFile }
     }
 
-    fun getWallpaperFile(fileName: String? = null): File? {
+    fun getWallpaperFile(
+        fileName: String? = null,
+        accountId: String = _activeAccountId.value,
+    ): File? {
         val name = fileName?.takeIf { it.isNotBlank() } ?: return null
-        val file = resolveSafeWallpaperFile(sanitizeFileName(name, DEFAULT_WALLPAPER_NAME))
+        val file = resolveSafeWallpaperFile(sanitizeFileName(name, DEFAULT_WALLPAPER_NAME), accountId)
         return file.takeIf { it.exists() && it.isFile }
     }
 
@@ -555,13 +781,14 @@ class YuukaRepository(context: Context) {
         bytes: ByteArray,
         fileName: String = DEFAULT_WALLPAPER_NAME,
     ): String {
+        val accountId = _activeAccountId.value
         return withContext(Dispatchers.IO) {
             val safeName = sanitizeFileName(fileName, DEFAULT_WALLPAPER_NAME)
-            val currentName = getCurrentSettings().homeWallpaperFileName
+            val currentName = getCurrentSettings(accountId).homeWallpaperFileName
             if (currentName != null && currentName != safeName) {
-                runCatching { resolveSafeWallpaperFile(currentName).delete() }
+                runCatching { resolveSafeWallpaperFile(currentName, accountId).delete() }
             }
-            resolveSafeWallpaperFile(safeName).writeBytes(bytes)
+            resolveSafeWallpaperFile(safeName, accountId).writeBytes(bytes)
             val now = System.currentTimeMillis()
             updateSettings {
                 it.copy(
@@ -574,10 +801,11 @@ class YuukaRepository(context: Context) {
     }
 
     suspend fun clearWallpaper() {
+        val accountId = _activeAccountId.value
         withContext(Dispatchers.IO) {
-            val currentName = getCurrentSettings().homeWallpaperFileName
+            val currentName = getCurrentSettings(accountId).homeWallpaperFileName
             if (currentName != null) {
-                runCatching { resolveSafeWallpaperFile(currentName).delete() }
+                runCatching { resolveSafeWallpaperFile(currentName, accountId).delete() }
             }
             val now = System.currentTimeMillis()
             updateSettings {
@@ -590,7 +818,7 @@ class YuukaRepository(context: Context) {
     }
 
     fun observeWebDavConfig(): Flow<WebDavConfigSummary?> {
-        return db.webDavConfigDao().observe().map { entity ->
+        return globalDb().webDavConfigDao().observe().map { entity ->
             entity?.let {
                 WebDavConfigSummary(
                     presetId = it.presetId,
@@ -603,6 +831,7 @@ class YuukaRepository(context: Context) {
                     syncProfile = it.syncProfile,
                     syncUserscripts = it.syncUserscripts,
                     syncHome = it.syncHome,
+                    syncHistory = it.syncHistory,
                     lastSyncAt = it.lastSyncAt,
                     lastSyncStatus = it.lastSyncStatus,
                 )
@@ -611,7 +840,7 @@ class YuukaRepository(context: Context) {
     }
 
     suspend fun getDecryptedWebDavConfig(): WebDavConfigEditable? {
-        val entity = db.webDavConfigDao().get() ?: return null
+        val entity = globalDb().webDavConfigDao().get() ?: return null
         return WebDavConfigEditable(
             presetId = entity.presetId,
             serverUrl = entity.serverUrl,
@@ -623,13 +852,14 @@ class YuukaRepository(context: Context) {
             syncProfile = entity.syncProfile,
             syncUserscripts = entity.syncUserscripts,
             syncHome = entity.syncHome,
+            syncHistory = entity.syncHistory,
             lastSyncAt = entity.lastSyncAt,
             lastSyncStatus = entity.lastSyncStatus,
         )
     }
 
     suspend fun getResolvedWebDavCredentials(): ResolvedWebDavCredentials? {
-        val entity = db.webDavConfigDao().get() ?: return null
+        val entity = globalDb().webDavConfigDao().get() ?: return null
         if (entity.serverUrl.isBlank()) return null
         return ResolvedWebDavCredentials(
             serverUrl = entity.serverUrl,
@@ -650,14 +880,16 @@ class YuukaRepository(context: Context) {
         syncProfile: Boolean,
         syncUserscripts: Boolean,
         syncHome: Boolean = true,
+        syncHistory: Boolean = true,
     ) {
-        val existing = db.webDavConfigDao().get()
+        val dao = globalDb().webDavConfigDao()
+        val existing = dao.get()
         val encryptedPassword = when {
             password == null -> existing?.encryptedPassword.orEmpty()
             password.isEmpty() -> ""
             else -> SecretCrypto.encrypt(password)
         }
-        db.webDavConfigDao().upsert(
+        dao.upsert(
             WebDavConfigEntity(
                 id = 1,
                 presetId = presetId,
@@ -670,6 +902,7 @@ class YuukaRepository(context: Context) {
                 syncProfile = syncProfile,
                 syncUserscripts = syncUserscripts,
                 syncHome = syncHome,
+                syncHistory = syncHistory,
                 lastSyncAt = existing?.lastSyncAt,
                 lastSyncStatus = existing?.lastSyncStatus,
             ),
@@ -677,7 +910,7 @@ class YuukaRepository(context: Context) {
     }
 
     suspend fun clearWebDavConfig() {
-        db.webDavConfigDao().clear()
+        globalDb().webDavConfigDao().clear()
     }
 
     suspend fun testWebDav(credentials: ResolvedWebDavCredentials? = null): SyncResult {
@@ -691,38 +924,53 @@ class YuukaRepository(context: Context) {
     }
 
     suspend fun syncNow(): SyncResult {
-        return executeSync { credentials, scope, snapshot ->
-            webDavSyncEngine.syncBidirectional(credentials, scope, snapshot)
-        }
+        return executeSync(
+            manifestOp = { creds, local -> webDavSyncEngine.syncAccountsManifest(creds, local) },
+            accountOp = { creds, syncScope, snapshot ->
+                webDavSyncEngine.syncBidirectional(creds, syncScope, snapshot)
+            },
+        )
     }
 
     suspend fun uploadToWebDav(): SyncResult {
-        return executeSync { credentials, scope, snapshot ->
-            webDavSyncEngine.uploadBackup(credentials, scope, snapshot)
-        }
+        return executeSync(
+            manifestOp = { creds, local -> webDavSyncEngine.uploadAccountsManifest(creds, local) },
+            accountOp = { creds, syncScope, snapshot ->
+                webDavSyncEngine.uploadBackup(creds, syncScope, snapshot)
+            },
+        )
     }
 
     suspend fun restoreFromWebDav(): SyncResult {
-        return executeSync { credentials, scope, snapshot ->
-            webDavSyncEngine.restoreBackup(credentials, scope, snapshot)
-        }
+        return executeSync(
+            manifestOp = { creds, local -> webDavSyncEngine.restoreAccountsManifest(creds, local) },
+            accountOp = { creds, syncScope, snapshot ->
+                webDavSyncEngine.restoreBackup(creds, syncScope, snapshot)
+            },
+        )
     }
 
     private suspend fun executeSync(
-        operation: suspend (
+        manifestOp: suspend (
+            ResolvedWebDavCredentials,
+            List<AccountSyncRecord>,
+        ) -> Result<AccountsManifestSyncResult>,
+        accountOp: suspend (
             ResolvedWebDavCredentials,
             WebDavSyncScope,
             WebDavSyncSnapshot,
         ) -> Result<WebDavSyncOutcome>,
     ): SyncResult {
+        ensureInitialized()
         return syncMutex.withLock {
-            val config = db.webDavConfigDao().get()
+            val configDao = globalDb().webDavConfigDao()
+            val config = configDao.get()
                 ?: return@withLock SyncResult(success = false, message = "请先配置 WebDAV 服务器")
             if (config.serverUrl.isBlank()) {
                 return@withLock SyncResult(success = false, message = "WebDAV 服务器地址为空")
             }
 
-            val credentials = ResolvedWebDavCredentials(
+            val rootCredentials = ResolvedWebDavCredentials(
                 serverUrl = config.serverUrl,
                 remotePath = config.remotePath,
                 username = config.username,
@@ -734,51 +982,113 @@ class YuukaRepository(context: Context) {
                 syncProfile = config.syncProfile,
                 syncUserscripts = config.syncUserscripts,
                 syncHome = config.syncHome,
+                syncHistory = config.syncHistory,
             )
 
-            val localSnapshot = buildLocalSnapshot()
-            val outcomeResult = operation(credentials, syncScope, localSnapshot)
-            outcomeResult.fold(
-                onSuccess = { outcome ->
-                    applySyncedSnapshot(outcome.snapshot, syncScope)
-                    db.webDavConfigDao().upsert(
-                        config.copy(
-                            lastSyncAt = outcome.syncedAt,
-                            lastSyncStatus = outcome.summary,
-                        ),
+            val localAccounts = registryDb.accountDao().getAll().map { entity ->
+                AccountSyncRecord(
+                    id = entity.id,
+                    nickname = entity.nickname,
+                    bio = entity.bio,
+                    avatarFileName = entity.avatarFileName,
+                    position = entity.position,
+                    createdAt = entity.createdAt,
+                    updatedAt = entity.updatedAt,
+                    deletedAt = entity.deletedAt,
+                )
+            }
+            val manifestResult = manifestOp(rootCredentials, localAccounts).getOrElse { error ->
+                val message = error.message ?: "WebDAV 同步失败"
+                configDao.upsert(config.copy(lastSyncStatus = message))
+                return@withLock SyncResult(success = false, message = message)
+            }
+
+            reconcileSyncedAccounts(manifestResult.accounts)
+
+            val activeAccounts = registryDb.accountDao().getActive()
+            var totalUploaded = manifestResult.uploadedCount
+            var totalDownloaded = manifestResult.downloadedCount
+            var latestSyncedAt = System.currentTimeMillis()
+
+            for (account in activeAccounts) {
+                if (!AccountIds.isValid(account.id)) continue
+                val accountCreds = if (account.id == AccountIds.DEFAULT) {
+                    rootCredentials
+                } else {
+                    val base = rootCredentials.remotePath.trim().trimEnd('/')
+                    rootCredentials.copy(
+                        remotePath = if (base.isEmpty()) "accounts/${account.id}" else "$base/accounts/${account.id}",
                     )
-                    SyncResult(
-                        success = true,
-                        message = outcome.summary,
-                        syncedAt = outcome.syncedAt,
-                        uploadedCount = outcome.uploadedCount,
-                        downloadedCount = outcome.downloadedCount,
-                    )
-                },
-                onFailure = { error ->
+                }
+                val localSnapshot = buildLocalSnapshot(account.id)
+                val outcome = accountOp(accountCreds, syncScope, localSnapshot).getOrElse { error ->
                     val message = error.message ?: "WebDAV 同步失败"
-                    db.webDavConfigDao().upsert(
-                        config.copy(
-                            lastSyncStatus = message,
-                        ),
-                    )
-                    SyncResult(
-                        success = false,
-                        message = message,
-                    )
-                },
+                    configDao.upsert(config.copy(lastSyncStatus = message))
+                    return@withLock SyncResult(success = false, message = message)
+                }
+                applySyncedSnapshot(account.id, outcome.snapshot, syncScope)
+                totalUploaded += outcome.uploadedCount
+                totalDownloaded += outcome.downloadedCount
+                latestSyncedAt = outcome.syncedAt
+            }
+
+            val summary = if (activeAccounts.size > 1) {
+                "同步完成 (${activeAccounts.size} 个账号，上传 $totalUploaded 项，下载 $totalDownloaded 项)"
+            } else {
+                "同步完成 (上传 $totalUploaded 项，下载 $totalDownloaded 项)"
+            }
+            configDao.upsert(
+                config.copy(
+                    lastSyncAt = latestSyncedAt,
+                    lastSyncStatus = summary,
+                ),
+            )
+            SyncResult(
+                success = true,
+                message = summary,
+                syncedAt = latestSyncedAt,
+                uploadedCount = totalUploaded,
+                downloadedCount = totalDownloaded,
             )
         }
     }
 
-    private suspend fun buildLocalSnapshot(): WebDavSyncSnapshot {
+    private suspend fun reconcileSyncedAccounts(records: List<AccountSyncRecord>) {
+        val currentActive = _activeAccountId.value
+        for (record in records) {
+            if (!AccountIds.isValid(record.id)) continue
+            val isDeleted = record.id != AccountIds.DEFAULT && record.deletedAt != null
+            if (isDeleted && currentActive == record.id) {
+                switchAccount(AccountIds.DEFAULT)
+            }
+            val entity = AccountEntity(
+                id = record.id,
+                nickname = record.nickname.ifBlank { "Yuuka" },
+                bio = record.bio,
+                avatarFileName = record.avatarFileName,
+                position = record.position,
+                createdAt = record.createdAt,
+                updatedAt = record.updatedAt,
+                deletedAt = if (record.id == AccountIds.DEFAULT) null else record.deletedAt,
+            )
+            registryDb.accountDao().upsert(entity)
+            if (isDeleted) {
+                cleanupAccountStorage(record.id)
+            } else {
+                ensureAccountSeeded(record.id, entity.nickname, entity.bio)
+            }
+        }
+    }
+
+    private suspend fun buildLocalSnapshot(accountId: String): WebDavSyncSnapshot {
+        val db = dbFor(accountId)
         val settingEntities = db.settingDao().getAll()
         val settingsMap = mapEntitiesToSyncedSettings(settingEntities)
         val bookmarks = db.bookmarkDao().getAll()
         val profileEntity = db.userProfileDao().get()
         val avatarBytes = withContext(Dispatchers.IO) {
             profileEntity?.avatarFileName?.let { fileName ->
-                getAvatarFile(fileName)?.takeIf { it.exists() }?.readBytes()
+                getAvatarFile(fileName, accountId)?.takeIf { it.exists() }?.readBytes()
             }
         }
         val profilePayload = UserProfileSyncPayload(
@@ -791,7 +1101,7 @@ class YuukaRepository(context: Context) {
         val currentSettings = mapEntitiesToSettings(settingEntities)
         val quickDials = db.quickDialDao().getAll()
         val wallpaperFile = currentSettings.homeWallpaperFileName?.let { fileName ->
-            getWallpaperFile(fileName)
+            getWallpaperFile(fileName, accountId)
         }
         val wallpaperBytes = withContext(Dispatchers.IO) {
             wallpaperFile?.takeIf { it.exists() }?.readBytes()
@@ -800,6 +1110,7 @@ class YuukaRepository(context: Context) {
             fileName = if (wallpaperBytes != null) wallpaperFile?.name else null,
             updatedAt = currentSettings.homeWallpaperUpdatedAt,
         )
+        val history = db.historyDao().getAll()
         return WebDavSyncSnapshot(
             settings = settingsMap,
             bookmarks = bookmarks,
@@ -809,10 +1120,16 @@ class YuukaRepository(context: Context) {
             quickDials = quickDials,
             wallpaper = wallpaperPayload,
             wallpaperBytes = wallpaperBytes,
+            history = history,
         )
     }
 
-    private suspend fun applySyncedSnapshot(snapshot: WebDavSyncSnapshot, syncScope: WebDavSyncScope) {
+    private suspend fun applySyncedSnapshot(
+        accountId: String,
+        snapshot: WebDavSyncSnapshot,
+        syncScope: WebDavSyncScope,
+    ) {
+        val db = dbFor(accountId)
         if (syncScope.syncSettings) {
             settingsMutex.withLock {
                 val upserts = mutableListOf<SettingEntity>()
@@ -833,27 +1150,41 @@ class YuukaRepository(context: Context) {
             val safeAvatarName = if (snapshot.profile.avatarFileName != null && snapshot.avatarBytes != null) {
                 val name = sanitizeFileName(snapshot.profile.avatarFileName, DEFAULT_AVATAR_NAME)
                 withContext(Dispatchers.IO) {
-                    resolveSafeAvatarFile(name).writeBytes(snapshot.avatarBytes)
+                    resolveSafeAvatarFile(name, accountId).writeBytes(snapshot.avatarBytes)
                 }
                 name
             } else if (snapshot.profile.avatarFileName == null) {
                 val existing = db.userProfileDao().get()
                 if (existing?.avatarFileName != null) {
                     withContext(Dispatchers.IO) {
-                        runCatching { resolveSafeAvatarFile(existing.avatarFileName).delete() }
+                        runCatching { resolveSafeAvatarFile(existing.avatarFileName, accountId).delete() }
                     }
                 }
                 null
             } else {
                 sanitizeFileName(snapshot.profile.avatarFileName, DEFAULT_AVATAR_NAME)
             }
+            val cleanNickname = snapshot.profile.nickname.ifBlank { "Yuuka" }
             db.userProfileDao().upsert(
                 UserProfileEntity(
                     id = 1,
-                    nickname = snapshot.profile.nickname.ifBlank { "Yuuka" },
+                    nickname = cleanNickname,
                     bio = snapshot.profile.bio,
                     avatarFileName = safeAvatarName,
                     updatedAt = snapshot.profile.updatedAt,
+                ),
+            )
+            val regAcc = registryDb.accountDao().getById(accountId)
+            registryDb.accountDao().upsert(
+                AccountEntity(
+                    id = accountId,
+                    nickname = cleanNickname,
+                    bio = snapshot.profile.bio,
+                    avatarFileName = safeAvatarName,
+                    position = regAcc?.position ?: 0,
+                    createdAt = regAcc?.createdAt ?: snapshot.profile.updatedAt,
+                    updatedAt = snapshot.profile.updatedAt,
+                    deletedAt = null,
                 ),
             )
         }
@@ -867,14 +1198,14 @@ class YuukaRepository(context: Context) {
             val targetWallName = if (snapshot.wallpaper.fileName != null && snapshot.wallpaperBytes != null) {
                 val name = sanitizeFileName(snapshot.wallpaper.fileName, DEFAULT_WALLPAPER_NAME)
                 withContext(Dispatchers.IO) {
-                    resolveSafeWallpaperFile(name).writeBytes(snapshot.wallpaperBytes)
+                    resolveSafeWallpaperFile(name, accountId).writeBytes(snapshot.wallpaperBytes)
                 }
                 name
             } else if (snapshot.wallpaper.fileName == null) {
-                val existingName = getCurrentSettings().homeWallpaperFileName
+                val existingName = getCurrentSettings(accountId).homeWallpaperFileName
                 if (existingName != null) {
                     withContext(Dispatchers.IO) {
-                        runCatching { resolveSafeWallpaperFile(existingName).delete() }
+                        runCatching { resolveSafeWallpaperFile(existingName, accountId).delete() }
                     }
                 }
                 null
@@ -894,12 +1225,61 @@ class YuukaRepository(context: Context) {
                 )
             }
         }
+        if (syncScope.syncHistory) {
+            db.historyDao().replaceAll(snapshot.history)
+        }
     }
 
-    private suspend fun ensureSeeded() {
-        if (seeded) return
+    private suspend fun ensureInitialized() {
+        if (registryInitialized) return
+        initMutex.withLock {
+            if (registryInitialized) return
+            val existingDefault = registryDb.accountDao().getById(AccountIds.DEFAULT)
+            if (existingDefault == null) {
+                val legacyProfile = globalDb().userProfileDao().get()
+                val now = System.currentTimeMillis()
+                registryDb.accountDao().upsert(
+                    AccountEntity(
+                        id = AccountIds.DEFAULT,
+                        nickname = legacyProfile?.nickname?.ifBlank { "Yuuka" } ?: "Yuuka",
+                        bio = legacyProfile?.bio ?: "",
+                        avatarFileName = legacyProfile?.avatarFileName,
+                        position = 0,
+                        createdAt = legacyProfile?.updatedAt?.takeIf { it > 0L } ?: now,
+                        updatedAt = legacyProfile?.updatedAt ?: 0L,
+                        deletedAt = null,
+                    ),
+                )
+            } else if (existingDefault.deletedAt != null) {
+                registryDb.accountDao().upsert(existingDefault.copy(deletedAt = null))
+            }
+
+            val savedId = registryDb.metaDao().getValue(META_ACTIVE_ACCOUNT)
+            val resolvedId = if (savedId != null && AccountIds.isValid(savedId)) {
+                val found = registryDb.accountDao().getById(savedId)
+                if (found != null && found.deletedAt == null) savedId else AccountIds.DEFAULT
+            } else {
+                AccountIds.DEFAULT
+            }
+            if (savedId != resolvedId) {
+                registryDb.metaDao().upsert(RegistryMetaEntity(META_ACTIVE_ACCOUNT, resolvedId))
+            }
+            _activeAccountId.value = resolvedId
+            ensureAccountSeeded(resolvedId)
+            registryInitialized = true
+            _initializedFlow.value = true
+        }
+    }
+
+    private suspend fun ensureAccountSeeded(
+        accountId: String,
+        fallbackNickname: String = "Yuuka",
+        fallbackBio: String = "",
+    ) {
+        if (accountId in seededAccounts) return
         seedMutex.withLock {
-            if (seeded) return
+            if (accountId in seededAccounts) return
+            val db = dbFor(accountId)
             val marker = db.settingDao().getByKey(KEY_QUICK_DIAL_SEEDED)
             if (marker == null) {
                 if (db.quickDialDao().count() == 0) {
@@ -911,25 +1291,62 @@ class YuukaRepository(context: Context) {
                 db.userProfileDao().upsert(
                     UserProfileEntity(
                         id = 1,
-                        nickname = "Yuuka",
-                        bio = "",
+                        nickname = fallbackNickname.ifBlank { "Yuuka" },
+                        bio = fallbackBio,
                         avatarFileName = null,
                         updatedAt = 0L,
                     ),
                 )
             }
-            seeded = true
+            seededAccounts.add(accountId)
         }
     }
 
+    private suspend fun cleanupAccountStorage(accountId: String) {
+        if (accountId == AccountIds.DEFAULT || !AccountIds.isValid(accountId)) return
+        seededAccounts.remove(accountId)
+        withContext(Dispatchers.IO) {
+            YuukaDatabase.closeAndDeleteAccount(appContext, accountId)
+            val accountDir = File(accountsRootDir, accountId)
+            runCatching {
+                val rootCanonical = accountsRootDir.canonicalFile
+                if (accountDir.canonicalFile.parentFile == rootCanonical) {
+                    accountDir.deleteRecursively()
+                }
+            }
+        }
+    }
+
+    private fun dbFor(accountId: String = _activeAccountId.value): YuukaDatabase =
+        YuukaDatabase.forAccount(appContext, accountId)
+
+    private fun globalDb(): YuukaDatabase =
+        YuukaDatabase.forAccount(appContext, AccountIds.DEFAULT)
+
+    private fun mapAccountEntity(entity: AccountEntity): UserAccount {
+        val avatarPath = getAvatarFile(entity.avatarFileName, entity.id)?.absolutePath
+        return UserAccount(
+            id = entity.id,
+            nickname = entity.nickname.ifBlank { "Yuuka" },
+            bio = entity.bio,
+            avatarFileName = if (avatarPath != null) entity.avatarFileName else null,
+            avatarPath = avatarPath,
+            position = entity.position,
+            createdAt = entity.createdAt,
+            updatedAt = entity.updatedAt,
+        )
+    }
+
     private suspend fun persistSettingsDiff(
+        accountId: String,
         previous: BrowserSettings,
         next: BrowserSettings,
         timestamp: Long,
     ) {
+        val dao = dbFor(accountId).settingDao()
         val prevValues = settingsToValueMap(previous)
         val nextValues = settingsToValueMap(next)
-        val existingRaw = db.settingDao().getAll().associate { it.key to it.value }
+        val existingRaw = dao.getAll().associate { it.key to it.value }
         val toUpsert = mutableListOf<SettingEntity>()
         for ((key, value) in nextValues) {
             if (existingRaw[key] != value || prevValues[key] != value || !existingRaw.containsKey(key)) {
@@ -941,7 +1358,7 @@ class YuukaRepository(context: Context) {
             }
         }
         if (toUpsert.isNotEmpty()) {
-            db.settingDao().upsertAll(toUpsert)
+            dao.upsertAll(toUpsert)
         }
     }
 
@@ -1019,9 +1436,9 @@ class YuukaRepository(context: Context) {
         return synced
     }
 
-    private fun mapEntityToProfile(entity: UserProfileEntity?): UserProfile {
+    private fun mapEntityToProfile(entity: UserProfileEntity?, accountId: String): UserProfile {
         val fileName = entity?.avatarFileName
-        val avatarPath = getAvatarFile(fileName)?.absolutePath
+        val avatarPath = getAvatarFile(fileName, accountId)?.absolutePath
         return UserProfile(
             nickname = entity?.nickname ?: "Yuuka",
             bio = entity?.bio ?: "",
@@ -1029,6 +1446,24 @@ class YuukaRepository(context: Context) {
             avatarPath = avatarPath,
             updatedAt = entity?.updatedAt ?: 0L,
         )
+    }
+
+    private fun avatarDirFor(accountId: String): File {
+        return if (accountId == AccountIds.DEFAULT) {
+            legacyAvatarDir
+        } else {
+            val accountDir = resolveSafeFile(accountsRootDir, sanitizeFileName(accountId, AccountIds.DEFAULT))
+            File(accountDir, AVATARS_DIR).apply { mkdirs() }
+        }
+    }
+
+    private fun wallpaperDirFor(accountId: String): File {
+        return if (accountId == AccountIds.DEFAULT) {
+            legacyWallpaperDir
+        } else {
+            val accountDir = resolveSafeFile(accountsRootDir, sanitizeFileName(accountId, AccountIds.DEFAULT))
+            File(accountDir, WALLPAPERS_DIR).apply { mkdirs() }
+        }
     }
 
     private fun sanitizeFileName(raw: String?, fallback: String): String {
@@ -1047,11 +1482,15 @@ class YuukaRepository(context: Context) {
     private fun sanitizeAvatarFileName(raw: String?): String =
         sanitizeFileName(raw, DEFAULT_AVATAR_NAME)
 
-    private fun resolveSafeAvatarFile(safeName: String): File =
-        resolveSafeFile(avatarDir, safeName)
+    private fun resolveSafeAvatarFile(
+        safeName: String,
+        accountId: String = _activeAccountId.value,
+    ): File = resolveSafeFile(avatarDirFor(accountId), safeName)
 
-    private fun resolveSafeWallpaperFile(safeName: String): File =
-        resolveSafeFile(wallpapersDir, safeName)
+    private fun resolveSafeWallpaperFile(
+        safeName: String,
+        accountId: String = _activeAccountId.value,
+    ): File = resolveSafeFile(wallpaperDirFor(accountId), safeName)
 
     private inline fun <reified T : Enum<T>> enumOrDefault(raw: String?, default: T): T {
         if (raw.isNullOrBlank()) return default
@@ -1061,8 +1500,10 @@ class YuukaRepository(context: Context) {
     companion object {
         private const val AVATARS_DIR = "avatars"
         private const val WALLPAPERS_DIR = "wallpapers"
+        private const val ACCOUNTS_DIR = "accounts"
         private const val DEFAULT_AVATAR_NAME = "avatar.png"
         private const val DEFAULT_WALLPAPER_NAME = "home_wallpaper.jpg"
+        private const val META_ACTIVE_ACCOUNT = "active_account_id"
         private const val KEY_QUICK_DIAL_SEEDED = "internal.quick_dial_seeded"
         private const val SETTING_TS_PREFIX = "settings_ts."
 

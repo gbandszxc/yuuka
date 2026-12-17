@@ -1,7 +1,9 @@
 package com.github.gbandszxc.yuuka.data
 
 import com.github.gbandszxc.yuuka.data.db.BookmarkEntity
+import com.github.gbandszxc.yuuka.data.db.HistoryEntity
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
+import com.github.gbandszxc.yuuka.data.sync.AccountSyncRecord
 import com.github.gbandszxc.yuuka.data.sync.HomeWallpaperSyncPayload
 import com.github.gbandszxc.yuuka.data.sync.SyncedSetting
 import com.github.gbandszxc.yuuka.data.sync.UserProfileSyncPayload
@@ -177,6 +179,51 @@ class WebDavMergeTest {
             WebDavSyncEngine.serializeWallpaperMetaJson(wall),
         )
         assertEquals(wall, parsedWall)
+    }
+
+    @Test
+    fun mergeAccountsAndHistoryRoundTrip() {
+        val localAccounts = listOf(
+            AccountSyncRecord("default", "Local Default", "", null, 0, 100L, 150L, deletedAt = 999L),
+            AccountSyncRecord("acc_work", "Work Local", "bio", "avatar.png", 1, 200L, 300L),
+            AccountSyncRecord("acc_old", "Old", "", null, 2, 200L, 400L, deletedAt = 400L),
+        )
+        val remoteAccounts = listOf(
+            AccountSyncRecord("default", "Remote Default", "", null, 0, 100L, 250L, deletedAt = 250L),
+            AccountSyncRecord("acc_work", "Work Remote", "", null, 1, 200L, 200L),
+            AccountSyncRecord("acc_old", "Old Active", "", null, 2, 200L, 350L, deletedAt = null),
+            AccountSyncRecord("acc_alt", "Alt", "hello", null, 3, 210L, 210L),
+        )
+
+        val mergedAccounts = WebDavSyncEngine.mergeAccounts(localAccounts, remoteAccounts).associateBy { it.id }
+        assertEquals(4, mergedAccounts.size)
+        assertNull(mergedAccounts.getValue("default").deletedAt)
+        assertEquals("Remote Default", mergedAccounts.getValue("default").nickname)
+        assertEquals("Work Local", mergedAccounts.getValue("acc_work").nickname)
+        assertEquals(400L, mergedAccounts.getValue("acc_old").deletedAt)
+        assertEquals("Alt", mergedAccounts.getValue("acc_alt").nickname)
+
+        val roundTrippedAccounts = WebDavSyncEngine.parseAccountsJson(
+            WebDavSyncEngine.serializeAccountsJson(mergedAccounts.values.toList()),
+        )
+        assertEquals(mergedAccounts.values.toList(), roundTrippedAccounts)
+
+        val localHistory = listOf(
+            HistoryEntity(1, "https://a.test", "", 1000L),
+            HistoryEntity(2, "https://b.test", "Page B", 900L),
+        )
+        val remoteHistory = listOf(
+            HistoryEntity(9, "https://a.test", "Page A", 1000L),
+            HistoryEntity(10, "https://c.test", "Page C", 1200L),
+        )
+        val mergedHistory = WebDavSyncEngine.mergeHistory(localHistory, remoteHistory)
+        assertEquals(listOf("https://c.test", "https://a.test", "https://b.test"), mergedHistory.map { it.url })
+        assertEquals("Page A", mergedHistory[1].title)
+
+        val roundTrippedHistory = WebDavSyncEngine.parseHistoryJson(
+            WebDavSyncEngine.serializeHistoryJson(mergedHistory),
+        )
+        assertEquals(mergedHistory, roundTrippedHistory)
     }
 
     private fun bookmark(

@@ -141,6 +141,7 @@ data class WebDavConfigEntity(
     val syncProfile: Boolean,
     val syncUserscripts: Boolean,
     val syncHome: Boolean = true,
+    val syncHistory: Boolean = true,
     val lastSyncAt: Long?,
     val lastSyncStatus: String?,
 )
