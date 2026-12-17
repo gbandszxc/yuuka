@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -369,25 +370,31 @@ fun BrowserMenuSheet(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Box(contentAlignment = Alignment.TopEnd) {
+                        Box(
+                            modifier = Modifier
+                                .width(44.dp)
+                                .height(24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Icon(
                                 imageVector = dest.icon,
                                 contentDescription = dest.label,
                                 tint = colors.textPrimary,
-                                modifier = Modifier
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    .size(20.dp),
+                                modifier = Modifier.size(20.dp),
                             )
                             if (dest.badgeCount > 0) {
                                 Box(
                                     modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(y = (-3).dp)
                                         .clip(YuukaShapes.pill)
-                                        .background(colors.accentSoft)
-                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                        .background(colors.accent)
+                                        .border(1.dp, colors.surfaceElevated, YuukaShapes.pill)
+                                        .padding(horizontal = 5.dp, vertical = 1.dp),
                                 ) {
                                     Text(
                                         text = "${dest.badgeCount}",
-                                        color = colors.accent,
+                                        color = colors.onAccent,
                                         style = YuukaType.caption,
                                     )
                                 }
