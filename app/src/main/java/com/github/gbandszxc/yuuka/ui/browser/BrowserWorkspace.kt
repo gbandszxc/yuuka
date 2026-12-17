@@ -624,6 +624,11 @@ private fun PhoneTopAddressBar(
     }
 }
 
+private fun BrowserWorkspaceState.hasBackTarget(): Boolean {
+    val tab = activeTab ?: return false
+    return tab.canGoBack || (tab.openerTabId != null && tabs.any { it.id == tab.openerTabId })
+}
+
 @Composable
 private fun PhoneBottomDock(
     state: BrowserWorkspaceState,
@@ -659,7 +664,7 @@ private fun PhoneBottomDock(
                 DockIconButton(
                     icon = YuukaIcons.Back,
                     contentDescription = "后退",
-                    enabled = tab?.canGoBack == true,
+                    enabled = state.hasBackTarget(),
                     onClick = actions.onGoBack,
                     iconSize = 22.dp,
                 )
@@ -819,7 +824,7 @@ private fun TabletTopChrome(
                     DockIconButton(
                         icon = YuukaIcons.Back,
                         contentDescription = "后退",
-                        enabled = activeTab?.canGoBack == true,
+                        enabled = state.hasBackTarget(),
                         onClick = actions.onGoBack,
                     )
                     DockIconButton(

@@ -328,8 +328,11 @@ private fun YuukaRootHost(
     val enabledUserscripts = remember(allUserscripts) {
         allUserscripts.filter { it.enabled }
     }
-    val menuCommands = remember(menuCommandsByTab, activeTab?.id) {
-        activeTab?.id?.let { menuCommandsByTab[it] }.orEmpty()
+    val menuCommands = remember(menuCommandsByTab, activeTab?.id, activeTab?.isHome, enabledUserscripts) {
+        if (activeTab == null || activeTab.isHome) emptyList()
+        else menuCommandsByTab[activeTab.id].orEmpty().filter { command ->
+            enabledUserscripts.any { it.id == command.scriptId }
+        }
     }
     val sniffedMedia = remember(sniffedMediaByTab, activeTab?.id) {
         activeTab?.id?.let { sniffedMediaByTab[it] }.orEmpty()

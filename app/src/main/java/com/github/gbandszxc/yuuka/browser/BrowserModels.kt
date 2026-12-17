@@ -16,6 +16,7 @@ data class BrowserTabState(
     val progress: Int = 0,
     val isLoading: Boolean = false,
     val canGoBack: Boolean = false,
+    val openerTabId: String? = null,
     val canGoForward: Boolean = false,
     val isDesktopUa: Boolean = false,
     val favicon: Bitmap? = null,

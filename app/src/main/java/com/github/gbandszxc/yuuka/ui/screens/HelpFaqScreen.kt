@@ -89,7 +89,7 @@ private val FAQ_ENTRIES = listOf(
         id = "userscript_install",
         category = "油猴脚本",
         question = "如何从 GreasyFork 或本地安装油猴脚本？",
-        answer = "1. 在浏览器中直接访问 GreasyFork、SleazyFork 或任意以 .user.js 结尾的脚本链接，点击安装链接时 Yuuka 会自动拦截并弹出脚本权限与匹配域名预览窗口。\n" +
+        answer = "1. 在 GreasyFork 或 SleazyFork 点击「安装此脚本」，或在地址栏输入脚本详情页地址或 .user.js 直链。核对匹配域名和权限后再点「安装」。\n" +
             "2. 你也可以在「设置 -> 油猴脚本」右上角点击「+」，输入脚本链接 / GreasyFork 脚本页地址，或选择本地 .user.js 文件导入。\n" +
             "3. 已安装脚本可在列表右侧点击编辑按钮修改源码，保存后会即时重新编译注入所有打开的标签页。",
     ),
@@ -101,7 +101,7 @@ private val FAQ_ENTRIES = listOf(
             "• 存储接口：GM_getValue / GM_setValue / GM_deleteValue / GM_listValues 及 GM_addValueChangeListener。\n" +
             "• 跨域与下载：GM_xmlhttpRequest（含进度、Cookie 同步、二进制 ArrayBuffer/Blob）与 GM_download。\n" +
             "• 界面与样式：GM_addStyle、GM_addElement、GM_setClipboard、GM_openInTab、GM_notification。\n" +
-            "• 菜单命令：脚本通过 GM_registerMenuCommand 注册的功能入口会出现在网页工具栏菜单的「脚本菜单」中，点击即可触发执行。",
+            "• 菜单命令：脚本通过 GM_registerMenuCommand 注册的功能入口会出现在网页工具栏菜单的「脚本菜单」中。先选择脚本名，再点击要执行的命令。",
     ),
     FaqEntry(
         id = "webdav_jianguoyun",

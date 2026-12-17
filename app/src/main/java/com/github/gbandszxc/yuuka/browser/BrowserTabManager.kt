@@ -365,10 +365,16 @@ class BrowserTabManager(
 
     fun goBack(tabId: String): Boolean {
         val wv = liveWebViews[tabId]?.webView ?: return false
-        if (activeTab?.id == tabId && activeTab?.isHome == true && !wv.url.isNullOrBlank()) {
+        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return false
+        if (tab.isHome && !wv.url.isNullOrBlank()) {
             updateTab(tabId) {
-                it.copy(isHome = false, url = wv.url.orEmpty(), title = wv.title.orEmpty(),
-                    canGoBack = wv.canGoBack(), canGoForward = wv.canGoForward())
+                it.copy(
+                    isHome = false,
+                    url = wv.url.orEmpty(),
+                    title = wv.title.orEmpty(),
+                    canGoBack = wv.canGoBack(),
+                    canGoForward = wv.canGoForward(),
+                )
             }
             return true
         }
@@ -376,7 +382,10 @@ class BrowserTabManager(
             wv.goBack()
             return true
         }
-        return false
+        val opener = tab.openerTabId ?: return false
+        if (_tabs.value.none { it.id == opener }) return false
+        selectTab(opener)
+        return true
     }
 
     fun goForward(tabId: String): Boolean {
@@ -935,7 +944,7 @@ class BrowserTabManager(
                 isIncognito = parentTab?.isIncognito == true,
                 switchTo = true,
             )
-            updateTab(newTabId) { it.copy(isHome = false, isLoading = true) }
+            updateTab(newTabId) { it.copy(isHome = false, isLoading = true, openerTabId = tabId) }
             val newWebView = getOrCreateWebView(newTabId, parentTab?.isIncognito == true)
             transport.webView = newWebView
             resultMsg.sendToTarget()
@@ -1276,7 +1285,7 @@ class BrowserTabManager(
                     down = event;
                     menu = null;
                     button = event.composedPath().some(node =>
-                        node.matches?.('button, [role="button"], input, select, textarea'));
+                        node.matches?.('button, [role="button"], input[type="button"], input[type="submit"]'));
                 }, true);
                 window.addEventListener('contextmenu', event => {
                     menu = event;
