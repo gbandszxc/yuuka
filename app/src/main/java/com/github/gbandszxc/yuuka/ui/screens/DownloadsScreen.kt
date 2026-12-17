@@ -2,6 +2,8 @@ package com.github.gbandszxc.yuuka.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -138,7 +140,6 @@ fun DownloadsScreen(
                             onCancelDownload = onCancelDownload,
                             onRetryDownload = onRetryDownload,
                             onRequestDelete = { pendingDeleteTarget = it },
-                            onDeleteRecordOnly = { onDeleteDownload(it, false) },
                             onShowToast = onShowToast,
                         )
                     }
@@ -153,7 +154,6 @@ fun DownloadsScreen(
                             onCancelDownload = onCancelDownload,
                             onRetryDownload = onRetryDownload,
                             onRequestDelete = { pendingDeleteTarget = it },
-                            onDeleteRecordOnly = { onDeleteDownload(it, false) },
                             onShowToast = onShowToast,
                         )
                     }
@@ -171,7 +171,8 @@ fun DownloadsScreen(
         onDismissRequest = { pendingDeleteTarget = null },
     ) {
         if (targetDelete != null) {
-            Text("删除下载项", color = colors.textPrimary, style = YuukaType.headline)
+            var deleteFile by remember(targetDelete.id) { mutableStateOf(false) }
+            Text("删除下载记录？", color = colors.textPrimary, style = YuukaType.headline)
             Spacer(Modifier.height(YuukaSpacing.sm))
             Text(
                 text = targetDelete.filename,
@@ -180,28 +181,35 @@ fun DownloadsScreen(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(YuukaSpacing.xl))
+            if (targetDelete.status == DownloadStatus.Completed && !targetDelete.contentUri.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                        .toggleable(deleteFile, role = androidx.compose.ui.semantics.Role.Checkbox) { deleteFile = it },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                ) {
+                    Checkbox(checked = deleteFile, onCheckedChange = null)
+                    Text("同时删除磁盘文件", color = colors.textPrimary, style = YuukaType.bodyMedium)
+                }
+            }
+            Spacer(Modifier.height(YuukaSpacing.md))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
             ) {
                 GlassButton(
-                    text = "仅移除记录",
+                    text = "取消",
                     tone = GlassButtonTone.Tonal,
-                    onClick = {
-                        val id = targetDelete.id
-                        pendingDeleteTarget = null
-                        onDeleteDownload(id, false)
-                    },
+                    onClick = { pendingDeleteTarget = null },
                     modifier = Modifier.weight(1f),
                 )
                 GlassButton(
-                    text = "删除文件",
+                    text = "删除",
                     tone = GlassButtonTone.Danger,
                     onClick = {
                         val id = targetDelete.id
                         pendingDeleteTarget = null
-                        onDeleteDownload(id, true)
+                        onDeleteDownload(id, deleteFile)
                     },
                     modifier = Modifier.weight(1f),
                 )
@@ -252,7 +260,7 @@ private fun DownloadGroupedListSection(
     onCancelDownload: (String) -> Unit,
     onRetryDownload: (String) -> Boolean,
     onRequestDelete: (DownloadRecord) -> Unit,
-    onDeleteRecordOnly: (String) -> Unit,
+
     onShowToast: (String) -> Unit,
 ) {
     val colors = LocalYuukaColors.current
@@ -284,13 +292,7 @@ private fun DownloadGroupedListSection(
                             onShowToast("该任务不支持重试")
                         }
                     },
-                    onDelete = {
-                        if (record.status == DownloadStatus.Completed && !record.contentUri.isNullOrBlank()) {
-                            onRequestDelete(record)
-                        } else {
-                            onDeleteRecordOnly(record.id)
-                        }
-                    },
+                    onDelete = { onRequestDelete(record) },
                 )
                 if (index < records.lastIndex) {
                     HorizontalDivider(
