@@ -166,8 +166,7 @@ fun BrowserWorkspace(
 
     BackHandler(
         enabled = state.fullscreenVideoView != null ||
-            findBarVisible ||
-            (!anyModalOpen && activeTab?.canGoBack == true),
+            findBarVisible,
     ) {
         when {
             state.fullscreenVideoView != null -> actions.onExitFullscreenVideo()
@@ -176,7 +175,6 @@ fun BrowserWorkspace(
                 findBarVisible = false
                 findQuery = ""
             }
-            activeTab?.canGoBack == true -> actions.onGoBack()
         }
     }
 

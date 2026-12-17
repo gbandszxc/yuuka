@@ -320,9 +320,12 @@ class BrowserTabManager(
     }
 
     fun goHome(tabId: String) {
-        liveWebViews[tabId]?.webView?.stopLoading()
+        val view = liveWebViews[tabId]?.webView
+        view?.stopLoading()
         updateTab(tabId) {
             it.copy(
+                canGoBack = !view?.url.isNullOrBlank(),
+                canGoForward = false,
                 url = "",
                 title = "",
                 isHome = true,
@@ -352,6 +355,13 @@ class BrowserTabManager(
 
     fun goBack(tabId: String): Boolean {
         val wv = liveWebViews[tabId]?.webView ?: return false
+        if (activeTab?.id == tabId && activeTab?.isHome == true && !wv.url.isNullOrBlank()) {
+            updateTab(tabId) {
+                it.copy(isHome = false, url = wv.url.orEmpty(), title = wv.title.orEmpty(),
+                    canGoBack = wv.canGoBack(), canGoForward = wv.canGoForward())
+            }
+            return true
+        }
         if (wv.canGoBack()) {
             wv.goBack()
             return true
@@ -803,6 +813,16 @@ class BrowserTabManager(
             return true
         }
 
+        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            updateTab(tabId) {
+                if (it.isHome) it else it.copy(
+                    url = url?.takeIf(String::isNotBlank) ?: it.url,
+                    canGoBack = view.canGoBack(),
+                    canGoForward = view.canGoForward(),
+                )
+            }
+        }
+
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             val currentUrl = url.orEmpty()
             val isRealPage = currentUrl.isNotBlank() && currentUrl != "about:blank"
@@ -830,6 +850,7 @@ class BrowserTabManager(
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
+            if (_tabs.value.firstOrNull { it.id == tabId }?.isHome == true) return
             val finishedUrl = url ?: view.url.orEmpty()
             val finishedTitle = view.title.orEmpty()
             val isRealPage = finishedUrl.isNotBlank() && finishedUrl != "about:blank"
@@ -858,7 +879,7 @@ class BrowserTabManager(
     private fun createWebChromeClient(tabId: String): WebChromeClient = object : WebChromeClient() {
         override fun onProgressChanged(view: WebView, newProgress: Int) {
             updateTab(tabId) {
-                it.copy(
+                if (it.isHome) it else it.copy(
                     progress = newProgress,
                     isLoading = newProgress < 100,
                     canGoBack = view.canGoBack(),
@@ -1117,11 +1138,15 @@ class BrowserTabManager(
     }
 
     private fun applyUserAgent(settings: WebSettings, isDesktop: Boolean) {
-        settings.userAgentString = when {
-            isDesktop -> DESKTOP_USER_AGENT
-            customUserAgent.isNotEmpty() -> customUserAgent
-            else -> defaultMobileUserAgent ?: settings.userAgentString
+        val systemUa = defaultMobileUserAgent ?: settings.userAgentString
+        val chromeVersion = CHROME_MAJOR.find(systemUa)?.value
+        val ua = when {
+            isDesktop && chromeVersion != null ->
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) $chromeVersion.0.0.0 Safari/537.36"
+            !isDesktop && customUserAgent.isNotEmpty() -> customUserAgent
+            else -> systemUa.replace("; wv)", ")").replace(" Version/4.0", "")
         }
+        if (settings.userAgentString != ua) settings.userAgentString = ua
     }
 
     private fun captureThumbnail(tabId: String, webView: WebView) {
@@ -1222,8 +1247,7 @@ class BrowserTabManager(
         private const val MAX_CLOSED_STACK = 20
         private const val MAX_DEVTOOLS_LOGS = 200
         private const val MAX_SNIFFED_MEDIA_PER_TAB = 100
-        private const val DESKTOP_USER_AGENT =
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+        private val CHROME_MAJOR = Regex("Chrome/[0-9]+")
 
         private val ALL_ORIGINS = setOf("*")
         private val INTERNAL_WEB_SCHEMES = setOf("http", "https", "about", "data", "blob", "javascript", "file")

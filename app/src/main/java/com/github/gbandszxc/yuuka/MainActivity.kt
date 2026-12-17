@@ -359,12 +359,9 @@ private fun YuukaRootHost(
         app.exitFullscreenVideo()
     }
 
-    BackHandler(
-        enabled = routeStack.size == 1 &&
-            fullscreenVideoView == null &&
-            activeTab?.canGoBack == true,
-    ) {
-        activeTab?.id?.let { app.tabManager.goBack(it) }
+    BackHandler(enabled = routeStack.size == 1 && fullscreenVideoView == null) {
+        val handled = app.tabManager.activeTab?.let { app.tabManager.goBack(it.id) } == true
+        if (!handled) (context as? android.app.Activity)?.moveTaskToBack(true)
     }
 
     YuukaTheme(
