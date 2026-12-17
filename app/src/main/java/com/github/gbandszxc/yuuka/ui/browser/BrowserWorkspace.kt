@@ -82,6 +82,7 @@ import com.github.gbandszxc.yuuka.browser.WebJsDialogRequest
 import com.github.gbandszxc.yuuka.browser.WebJsDialogType
 import com.github.gbandszxc.yuuka.browser.WebLinkContextTarget
 import com.github.gbandszxc.yuuka.plugin.ReaderArticle
+import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.ClearBrowsingDataDialog
@@ -139,6 +140,7 @@ fun BrowserWorkspace(
     var devToolsInitialTab by remember { mutableIntStateOf(0) }
     var homeCustomizeVisible by remember { mutableStateOf(false) }
     var clearDataVisible by remember { mutableStateOf(false) }
+    var accountSwitcherVisible by remember { mutableStateOf(false) }
 
     LaunchedEffect(activeTab?.id, isHome) {
         if (findBarVisible) {
@@ -158,6 +160,7 @@ fun BrowserWorkspace(
         devToolsVisible ||
         homeCustomizeVisible ||
         clearDataVisible ||
+        accountSwitcherVisible ||
         state.pendingLinkContext != null ||
         state.pendingJsDialog != null
 
@@ -233,6 +236,7 @@ fun BrowserWorkspace(
                     state = state,
                     onOpenOmnibox = { omniboxVisible = true },
                     onOpenHomeCustomize = { homeCustomizeVisible = true },
+                    onOpenAccountSwitcher = { accountSwitcherVisible = true },
                     actions = actions,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -312,6 +316,7 @@ fun BrowserWorkspace(
                             tabSwitcherVisible = true
                         },
                         onOpenMenu = { menuSheetVisible = true },
+                        onOpenAccountSwitcher = { accountSwitcherVisible = true },
                     )
                 }
 
@@ -404,6 +409,18 @@ fun BrowserWorkspace(
             },
             onOpenHomeCustomize = { homeCustomizeVisible = true },
             onOpenClearData = { clearDataVisible = true },
+            onOpenAccountSwitcher = { accountSwitcherVisible = true },
+        )
+
+        AccountSwitcherSheet(
+            visible = accountSwitcherVisible,
+            accounts = state.accounts,
+            activeAccount = state.activeAccount,
+            isCompactWidth = state.isCompactWidth,
+            onSelectAccount = actions.onSwitchAccount,
+            onCreateAccount = actions.onCreateAccount,
+            onManageAccounts = { actions.onOpenRoute(AppRoute.ProfileSync) },
+            onDismiss = { accountSwitcherVisible = false },
         )
 
         ReaderOverlay(
@@ -723,6 +740,7 @@ private fun TabletTopChrome(
     onOpenOmnibox: () -> Unit,
     onOpenTabSwitcher: () -> Unit,
     onOpenMenu: () -> Unit,
+    onOpenAccountSwitcher: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     val motion = LocalYuukaMotion.current
@@ -772,6 +790,16 @@ private fun TabletTopChrome(
                 tint = barTint,
                 shadowElevation = 8.dp,
             )
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onOpenAccountSwitcher),
+            ) {
+                AccountAvatarBadge(
+                    account = state.activeAccount,
+                    size = 34.dp,
+                )
+            }
         }
 
         GlassCapsule(

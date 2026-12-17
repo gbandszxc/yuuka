@@ -87,6 +87,7 @@ fun BrowserMenuSheet(
     onOpenDevTools: (initialTab: Int) -> Unit,
     onOpenHomeCustomize: () -> Unit,
     onOpenClearData: () -> Unit,
+    onOpenAccountSwitcher: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     val context = LocalContext.current
@@ -274,7 +275,62 @@ fun BrowserMenuSheet(
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
             ) {
                 Row(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .clip(YuukaShapes.pill)
+                        .background(colors.surfaceElevated)
+                        .border(0.75.dp, colors.divider, YuukaShapes.pill)
+                        .clickable(role = Role.Button) {
+                            onDismiss()
+                            onOpenAccountSwitcher()
+                        }
+                        .padding(start = 5.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                ) {
+                    AccountAvatarBadge(account = state.activeAccount, size = 26.dp)
+                    Text(
+                        text = state.activeAccount.nickname,
+                        color = colors.textPrimary,
+                        style = YuukaType.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 128.dp),
+                    )
+                    Icon(
+                        imageVector = YuukaIcons.SwitchAccount,
+                        contentDescription = "切换账号",
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                GlassCircleButton(
+                    icon = YuukaIcons.Sliders,
+                    contentDescription = "编辑菜单",
+                    size = 36.dp,
+                    tint = colors.surfaceElevated,
+                    onClick = {
+                        onDismiss()
+                        showCustomizeDialog = true
+                    },
+                )
+                GlassCircleButton(
+                    icon = YuukaIcons.Settings,
+                    contentDescription = "设置",
+                    size = 36.dp,
+                    tint = colors.surfaceElevated,
+                    onClick = {
+                        onDismiss()
+                        actions.onOpenRoute(AppRoute.Settings)
+                    },
+                )
+            }
+
+            if (blockedCount > 0 || isIncognito || isDesktopUa) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
                 ) {
@@ -314,35 +370,7 @@ fun BrowserMenuSheet(
                             textColor = colors.accent,
                         )
                     }
-                    if (blockedCount == 0 && !isIncognito && !isDesktopUa) {
-                        Text(
-                            text = "菜单",
-                            color = colors.textPrimary,
-                            style = YuukaType.title,
-                        )
-                    }
                 }
-
-                GlassCircleButton(
-                    icon = YuukaIcons.Sliders,
-                    contentDescription = "编辑菜单",
-                    size = 36.dp,
-                    tint = colors.surfaceElevated,
-                    onClick = {
-                        onDismiss()
-                        showCustomizeDialog = true
-                    },
-                )
-                GlassCircleButton(
-                    icon = YuukaIcons.Settings,
-                    contentDescription = "设置",
-                    size = 36.dp,
-                    tint = colors.surfaceElevated,
-                    onClick = {
-                        onDismiss()
-                        actions.onOpenRoute(AppRoute.Settings)
-                    },
-                )
             }
 
             Row(

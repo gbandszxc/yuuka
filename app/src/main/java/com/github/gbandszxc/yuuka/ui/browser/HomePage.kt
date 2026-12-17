@@ -121,6 +121,7 @@ fun HomePage(
     state: BrowserWorkspaceState,
     onOpenOmnibox: () -> Unit,
     onOpenHomeCustomize: () -> Unit,
+    onOpenAccountSwitcher: () -> Unit,
     actions: BrowserWorkspaceActions,
     modifier: Modifier = Modifier,
 ) {
@@ -359,6 +360,20 @@ fun HomePage(
                 }
             } else {
                 contentColumn(true)
+            }
+
+            if (state.isCompactWidth) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onOpenAccountSwitcher),
+                ) {
+                    AccountAvatarBadge(
+                        account = state.activeAccount,
+                        size = 34.dp,
+                    )
+                }
             }
         }
     }

@@ -45,7 +45,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.gbandszxc.yuuka.browser.WebViewInspector
+import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.data.repository.ThemeMode
+import com.github.gbandszxc.yuuka.data.repository.UserAccount
 import com.github.gbandszxc.yuuka.data.repository.UserProfile
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
@@ -246,6 +248,10 @@ private fun YuukaRootHost(
     val fullscreenVideoView by app.fullscreenVideoView.collectAsStateWithLifecycle()
     val pendingUserscriptInstallUrl by app.pendingUserscriptInstallUrl.collectAsStateWithLifecycle()
     val downloads by app.downloadCoordinator.downloads.collectAsStateWithLifecycle()
+    val accounts by app.repository.observeAccounts().collectAsStateWithLifecycle(emptyList())
+    val activeAccount by app.repository.observeActiveAccount().collectAsStateWithLifecycle(
+        UserAccount(id = AccountIds.DEFAULT, nickname = "Yuuka"),
+    )
     val profile by app.repository.observeUserProfile().collectAsStateWithLifecycle(UserProfile())
     val webDavSummary by app.repository.observeWebDavConfig().collectAsStateWithLifecycle(null)
     val toastMessage by app.toastMessage.collectAsStateWithLifecycle()
@@ -368,8 +374,12 @@ private fun YuukaRootHost(
         val motion = LocalYuukaMotion.current
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isCompactWidth = maxWidth < 600.dp
-            val wallpaperPath = remember(settings.homeWallpaperFileName, settings.homeWallpaperUpdatedAt) {
-                app.repository.getWallpaperFile(settings.homeWallpaperFileName)?.absolutePath
+            val wallpaperPath = remember(
+                activeAccount.id,
+                settings.homeWallpaperFileName,
+                settings.homeWallpaperUpdatedAt,
+            ) {
+                app.repository.getWallpaperFile(settings.homeWallpaperFileName, activeAccount.id)?.absolutePath
             }
 
             val workspaceState = BrowserWorkspaceState(
@@ -377,6 +387,8 @@ private fun YuukaRootHost(
                 activeTab = activeTab,
                 activeWebView = activeWebView,
                 settings = settings,
+                accounts = accounts,
+                activeAccount = activeAccount,
                 homeWallpaperPath = wallpaperPath,
                 quickDials = quickDials,
                 bookmarks = bookmarks,
@@ -466,6 +478,12 @@ private fun YuukaRootHost(
                         scope.launch {
                             app.repository.updateSettings { it.copy(searchEngine = engine) }
                         }
+                    },
+                    onSwitchAccount = { accountId ->
+                        scope.launch { app.switchAccount(accountId) }
+                    },
+                    onCreateAccount = { nickname, bio, avatarBytes ->
+                        scope.launch { app.createAndSwitchAccount(nickname, bio, avatarBytes) }
                     },
                     onFindInPage = { query ->
                         app.tabManager.activeTab?.id?.let { app.tabManager.findInPage(it, query) }
@@ -645,6 +663,8 @@ private fun YuukaRootHost(
 
                             AppRoute.Settings -> SettingsHubScreen(
                                 settings = settings,
+                                accounts = accounts,
+                                activeAccount = activeAccount,
                                 profile = profile,
                                 webDavSummary = webDavSummary,
                                 webViewDiagnostics = webViewDiagnostics,
@@ -652,6 +672,11 @@ private fun YuukaRootHost(
                                 enabledPluginsCount = pluginStates.values.count { it.enabled },
                                 hasHomeWallpaper = !wallpaperPath.isNullOrBlank(),
                                 isCompactWidth = isCompactWidth,
+                                onSwitchAccount = { accountId -> scope.launch { app.switchAccount(accountId) } },
+                                onCreateAccount = { nick, bio, avatar ->
+                                    app.createAndSwitchAccount(nick, bio, avatar)
+                                },
+                                onDeleteAccount = { accountId -> app.deleteAccount(accountId) },
                                 onUpdateSettings = { transform -> app.repository.updateSettings(transform) },
                                 onSaveHomeWallpaper = { bytes -> app.repository.saveWallpaperBytes(bytes) },
                                 onClearHomeWallpaper = { app.repository.clearWallpaper() },
@@ -677,7 +702,7 @@ private fun YuukaRootHost(
                                     app.repository.saveAvatarBytes(bytes, name)
                                 },
                                 onClearAvatar = { app.repository.clearAvatar() },
-                                onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome ->
+                                onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory ->
                                     app.repository.saveWebDavConfig(
                                         presetId = presetId,
                                         serverUrl = serverUrl,
@@ -689,6 +714,7 @@ private fun YuukaRootHost(
                                         syncProfile = syncProfile,
                                         syncUserscripts = syncUserscripts,
                                         syncHome = syncHome,
+                                        syncHistory = syncHistory,
                                     )
                                 },
                                 onClearWebDavConfig = { app.repository.clearWebDavConfig() },
@@ -712,15 +738,22 @@ private fun YuukaRootHost(
                             )
 
                             AppRoute.ProfileSync -> ProfileSyncScreen(
+                                accounts = accounts,
+                                activeAccount = activeAccount,
                                 profile = profile,
                                 webDavSummary = webDavSummary,
+                                onSwitchAccount = { accountId -> scope.launch { app.switchAccount(accountId) } },
+                                onCreateAccount = { nick, bio, avatar ->
+                                    app.createAndSwitchAccount(nick, bio, avatar)
+                                },
+                                onDeleteAccount = { accountId -> app.deleteAccount(accountId) },
                                 onLoadEditableConfig = { app.repository.getDecryptedWebDavConfig() },
                                 onSaveProfile = { nick, bio -> app.repository.updateUserProfile(nick, bio) },
                                 onSaveAvatarBytes = { bytes, name ->
                                     app.repository.saveAvatarBytes(bytes, name)
                                 },
                                 onClearAvatar = { app.repository.clearAvatar() },
-                                onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome ->
+                                onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory ->
                                     app.repository.saveWebDavConfig(
                                         presetId = presetId,
                                         serverUrl = serverUrl,
@@ -732,6 +765,7 @@ private fun YuukaRootHost(
                                         syncProfile = syncProfile,
                                         syncUserscripts = syncUserscripts,
                                         syncHome = syncHome,
+                                        syncHistory = syncHistory,
                                     )
                                 },
                                 onClearWebDavConfig = { app.repository.clearWebDavConfig() },

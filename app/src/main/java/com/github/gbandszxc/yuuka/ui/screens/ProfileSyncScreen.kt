@@ -55,15 +55,20 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.data.repository.SyncResult
+import com.github.gbandszxc.yuuka.data.repository.UserAccount
 import com.github.gbandszxc.yuuka.data.repository.UserProfile
 import com.github.gbandszxc.yuuka.data.repository.WebDavConfigEditable
 import com.github.gbandszxc.yuuka.data.repository.WebDavConfigSummary
 import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.data.sync.WebDavPresets
+import com.github.gbandszxc.yuuka.ui.browser.AccountAvatarBadge
+import com.github.gbandszxc.yuuka.ui.browser.CreateAccountDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCard
+import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
 import com.github.gbandszxc.yuuka.ui.components.SettingSwitchRow
@@ -85,8 +90,13 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun ProfileSyncScreen(
+    accounts: List<UserAccount>,
+    activeAccount: UserAccount,
     profile: UserProfile,
     webDavSummary: WebDavConfigSummary?,
+    onSwitchAccount: (String) -> Unit,
+    onCreateAccount: suspend (nickname: String, bio: String, avatarBytes: ByteArray?) -> Unit,
+    onDeleteAccount: suspend (String) -> Unit,
     onLoadEditableConfig: suspend () -> WebDavConfigEditable?,
     onSaveProfile: suspend (nickname: String, bio: String) -> Unit,
     onSaveAvatarBytes: suspend (ByteArray, String) -> Unit,
@@ -102,6 +112,7 @@ fun ProfileSyncScreen(
         syncProfile: Boolean,
         syncUserscripts: Boolean,
         syncHome: Boolean,
+        syncHistory: Boolean,
     ) -> Unit,
     onClearWebDavConfig: suspend () -> Unit,
     onTestWebDav: suspend (ResolvedWebDavCredentials?) -> SyncResult,
@@ -118,12 +129,17 @@ fun ProfileSyncScreen(
             .yuukaCanvasBackdrop(),
     ) {
         GlassTopBar(
-            title = "个人资料与同步",
+            title = "账号与同步",
             onBack = onBack,
         )
         ProfileSyncContent(
+            accounts = accounts,
+            activeAccount = activeAccount,
             profile = profile,
             webDavSummary = webDavSummary,
+            onSwitchAccount = onSwitchAccount,
+            onCreateAccount = onCreateAccount,
+            onDeleteAccount = onDeleteAccount,
             onLoadEditableConfig = onLoadEditableConfig,
             onSaveProfile = onSaveProfile,
             onSaveAvatarBytes = onSaveAvatarBytes,
@@ -143,8 +159,13 @@ fun ProfileSyncScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileSyncContent(
+    accounts: List<UserAccount>,
+    activeAccount: UserAccount,
     profile: UserProfile,
     webDavSummary: WebDavConfigSummary?,
+    onSwitchAccount: (String) -> Unit,
+    onCreateAccount: suspend (nickname: String, bio: String, avatarBytes: ByteArray?) -> Unit,
+    onDeleteAccount: suspend (String) -> Unit,
     onLoadEditableConfig: suspend () -> WebDavConfigEditable?,
     onSaveProfile: suspend (nickname: String, bio: String) -> Unit,
     onSaveAvatarBytes: suspend (ByteArray, String) -> Unit,
@@ -160,6 +181,7 @@ fun ProfileSyncContent(
         syncProfile: Boolean,
         syncUserscripts: Boolean,
         syncHome: Boolean,
+        syncHistory: Boolean,
     ) -> Unit,
     onClearWebDavConfig: suspend () -> Unit,
     onTestWebDav: suspend (ResolvedWebDavCredentials?) -> SyncResult,
@@ -173,9 +195,12 @@ fun ProfileSyncContent(
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
 
-    var nickname by remember { mutableStateOf(profile.nickname) }
-    var bio by remember { mutableStateOf(profile.bio) }
-    LaunchedEffect(profile.nickname, profile.bio, profile.updatedAt) {
+    var showCreateAccountDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+
+    var nickname by remember(activeAccount.id) { mutableStateOf(profile.nickname) }
+    var bio by remember(activeAccount.id) { mutableStateOf(profile.bio) }
+    LaunchedEffect(activeAccount.id, profile.nickname, profile.bio, profile.updatedAt) {
         nickname = profile.nickname
         bio = profile.bio
     }
@@ -195,6 +220,7 @@ fun ProfileSyncContent(
     var syncProfile by remember { mutableStateOf(true) }
     var syncUserscripts by remember { mutableStateOf(true) }
     var syncHome by remember { mutableStateOf(true) }
+    var syncHistory by remember { mutableStateOf(true) }
     var isBusy by remember { mutableStateOf(false) }
     var liveResult by remember { mutableStateOf<SyncResult?>(null) }
 
@@ -212,6 +238,7 @@ fun ProfileSyncContent(
             syncProfile = editable.syncProfile
             syncUserscripts = editable.syncUserscripts
             syncHome = editable.syncHome
+            syncHistory = editable.syncHistory
         }
     }
 
@@ -229,6 +256,7 @@ fun ProfileSyncContent(
         syncProfile,
         syncUserscripts,
         syncHome,
+        syncHistory,
     ) {
         val base = savedSnapshot
         if (base == null) {
@@ -241,7 +269,8 @@ fun ProfileSyncContent(
                 !syncBookmarks ||
                 !syncProfile ||
                 !syncUserscripts ||
-                !syncHome
+                !syncHome ||
+                !syncHistory
         } else {
             base.presetId != presetId ||
                 base.serverUrl.trim() != serverUrl.trim() ||
@@ -252,7 +281,8 @@ fun ProfileSyncContent(
                 base.syncBookmarks != syncBookmarks ||
                 base.syncProfile != syncProfile ||
                 base.syncUserscripts != syncUserscripts ||
-                base.syncHome != syncHome
+                base.syncHome != syncHome ||
+                base.syncHistory != syncHistory
         }
     }
 
@@ -292,6 +322,75 @@ fun ProfileSyncContent(
             .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
         verticalArrangement = Arrangement.spacedBy(YuukaSpacing.lg),
     ) {
+        Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = YuukaSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = YuukaIcons.Users,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(YuukaSpacing.sm))
+                Text(
+                    text = "账号空间",
+                    color = colors.textPrimary,
+                    style = YuukaType.title,
+                    modifier = Modifier.weight(1f),
+                )
+                ValueChip(
+                    text = "新建账号",
+                    tint = colors.accentSoft,
+                    textColor = colors.accent,
+                    modifier = Modifier
+                        .clip(YuukaShapes.pill)
+                        .clickable { showCreateAccountDialog = true },
+                )
+            }
+
+            GlassCard(contentPadding = PaddingValues(YuukaSpacing.md)) {
+                val displayedAccounts = accounts.ifEmpty { listOf(activeAccount) }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                ) {
+                    displayedAccounts.forEach { acc ->
+                        val selected = acc.id == activeAccount.id
+                        Row(
+                            modifier = Modifier
+                                .clip(YuukaShapes.pill)
+                                .background(if (selected) colors.accent else colors.surfaceElevated)
+                                .border(
+                                    0.75.dp,
+                                    if (selected) colors.accent else colors.divider,
+                                    YuukaShapes.pill,
+                                )
+                                .clickable {
+                                    if (!selected) {
+                                        onSwitchAccount(acc.id)
+                                    }
+                                }
+                                .padding(start = 5.dp, end = YuukaSpacing.md, top = 5.dp, bottom = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            AccountAvatarBadge(account = acc, size = 24.dp)
+                            Text(
+                                text = acc.nickname,
+                                color = if (selected) colors.onAccent else colors.textPrimary,
+                                style = YuukaType.label,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -300,27 +399,21 @@ fun ProfileSyncContent(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(64.dp)
                         .clip(CircleShape)
-                        .background(colors.surfaceElevated)
-                        .border(1.dp, colors.outline, CircleShape)
                         .clickable {
                             avatarPicker.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                             )
                         },
-                    contentAlignment = Alignment.Center,
                 ) {
-                    if (avatarBitmap != null) {
-                        Image(
-                            bitmap = avatarBitmap,
-                            contentDescription = "头像",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        YuukaLogo(modifier = Modifier.size(46.dp))
-                    }
+                    AccountAvatarBadge(
+                        account = activeAccount.copy(
+                            nickname = profile.nickname,
+                            avatarPath = profile.avatarPath,
+                            updatedAt = profile.updatedAt,
+                        ),
+                        size = 64.dp,
+                    )
                 }
                 Column(
                     modifier = Modifier.weight(1f),
@@ -333,7 +426,10 @@ fun ProfileSyncContent(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                    ) {
                         ValueChip(
                             text = "更换头像",
                             tint = colors.accentSoft,
@@ -359,6 +455,16 @@ fun ProfileSyncContent(
                                             onShowToast("已清除头像")
                                         }
                                     },
+                            )
+                        }
+                        if (activeAccount.id != AccountIds.DEFAULT) {
+                            ValueChip(
+                                text = "删除账号",
+                                tint = colors.dangerSoft,
+                                textColor = colors.danger,
+                                modifier = Modifier
+                                    .clip(YuukaShapes.pill)
+                                    .clickable { showDeleteAccountDialog = true },
                             )
                         }
                     }
@@ -424,6 +530,14 @@ fun ProfileSyncContent(
                     style = YuukaType.title,
                     modifier = Modifier.weight(1f),
                 )
+                if (accounts.size > 1) {
+                    ValueChip(
+                        text = "${accounts.size} 账号",
+                        tint = colors.surfaceElevated,
+                        textColor = colors.textSecondary,
+                    )
+                    Spacer(Modifier.width(YuukaSpacing.xs))
+                }
                 val statusLabel = when {
                     liveResult != null -> if (liveResult!!.success) "同步正常" else "同步异常"
                     webDavSummary?.lastSyncAt != null -> formatSyncTime(webDavSummary.lastSyncAt)
@@ -720,6 +834,7 @@ fun ProfileSyncContent(
                                     syncProfile,
                                     syncUserscripts,
                                     syncHome,
+                                    syncHistory,
                                 )
                                 savedSnapshot = onLoadEditableConfig()
                                 draftUrlsByPreset.clear()
@@ -752,6 +867,13 @@ fun ProfileSyncContent(
                     title = "书签",
                     checked = syncBookmarks,
                     onCheckedChange = { syncBookmarks = it },
+                )
+                HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+                SettingSwitchRow(
+                    icon = YuukaIcons.History,
+                    title = "浏览历史",
+                    checked = syncHistory,
+                    onCheckedChange = { syncHistory = it },
                 )
                 HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
                 SettingSwitchRow(
@@ -797,6 +919,7 @@ fun ProfileSyncContent(
                         syncProfile = true
                         syncUserscripts = true
                         syncHome = true
+                        syncHistory = true
                         liveResult = null
                         onShowToast("已清除 WebDAV 配置")
                     }
@@ -806,6 +929,54 @@ fun ProfileSyncContent(
         }
 
         Spacer(Modifier.navigationBarsPadding())
+    }
+
+    CreateAccountDialog(
+        visible = showCreateAccountDialog,
+        onDismiss = { showCreateAccountDialog = false },
+        onCreate = { newName, newBio, avatar ->
+            showCreateAccountDialog = false
+            scope.launch {
+                onCreateAccount(newName, newBio, avatar)
+            }
+        },
+    )
+
+    GlassDialog(
+        visible = showDeleteAccountDialog,
+        onDismissRequest = { showDeleteAccountDialog = false },
+    ) {
+        Text("删除当前账号", color = colors.textPrimary, style = YuukaType.headline)
+        Spacer(Modifier.height(YuukaSpacing.md))
+        Text(
+            text = "将清除账号「${activeAccount.nickname}」的本地书签、历史、脚本与登录状态",
+            color = colors.textSecondary,
+            style = YuukaType.body,
+        )
+        Spacer(Modifier.height(YuukaSpacing.xl))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+        ) {
+            GlassButton(
+                text = "取消",
+                tone = GlassButtonTone.Tonal,
+                onClick = { showDeleteAccountDialog = false },
+                modifier = Modifier.weight(1f),
+            )
+            GlassButton(
+                text = "删除",
+                tone = GlassButtonTone.Danger,
+                onClick = {
+                    val targetId = activeAccount.id
+                    showDeleteAccountDialog = false
+                    scope.launch {
+                        onDeleteAccount(targetId)
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -871,7 +1042,7 @@ private fun formatSyncTime(millis: Long): String {
     return Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(formatter)
 }
 
-private fun decodeAndScaleAvatarPng(rawBytes: ByteArray): ByteArray? {
+internal fun decodeAndScaleAvatarPng(rawBytes: ByteArray): ByteArray? {
     val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return null
     val maxDim = 512
     val scaled = if (decoded.width > maxDim || decoded.height > maxDim) {

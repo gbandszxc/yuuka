@@ -62,12 +62,14 @@ import com.github.gbandszxc.yuuka.data.repository.MotionSpeedPreset
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
 import com.github.gbandszxc.yuuka.data.repository.SyncResult
 import com.github.gbandszxc.yuuka.data.repository.ThemeMode
+import com.github.gbandszxc.yuuka.data.repository.UserAccount
 import com.github.gbandszxc.yuuka.data.repository.UserAgentMode
 import com.github.gbandszxc.yuuka.data.repository.UserProfile
 import com.github.gbandszxc.yuuka.data.repository.WebDavConfigEditable
 import com.github.gbandszxc.yuuka.data.repository.WebDavConfigSummary
 import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.ui.AppRoute
+import com.github.gbandszxc.yuuka.ui.browser.AccountAvatarBadge
 import com.github.gbandszxc.yuuka.ui.browser.MenuCustomizeDialog
 import com.github.gbandszxc.yuuka.ui.browser.decodeAndScaleWallpaperJpeg
 import com.github.gbandszxc.yuuka.ui.components.ClearBrowsingDataDialog
@@ -108,6 +110,8 @@ private enum class SettingsTabletCategory(
 @Composable
 fun SettingsHubScreen(
     settings: BrowserSettings,
+    accounts: List<UserAccount>,
+    activeAccount: UserAccount,
     profile: UserProfile,
     webDavSummary: WebDavConfigSummary?,
     webViewDiagnostics: WebViewDiagnostics,
@@ -115,6 +119,9 @@ fun SettingsHubScreen(
     enabledPluginsCount: Int,
     hasHomeWallpaper: Boolean,
     isCompactWidth: Boolean,
+    onSwitchAccount: (String) -> Unit,
+    onCreateAccount: suspend (String, String, ByteArray?) -> Unit,
+    onDeleteAccount: suspend (String) -> Unit,
     onUpdateSettings: suspend ((BrowserSettings) -> BrowserSettings) -> Unit,
     onSaveHomeWallpaper: suspend (ByteArray) -> Unit,
     onClearHomeWallpaper: suspend () -> Unit,
@@ -132,6 +139,7 @@ fun SettingsHubScreen(
         String,
         String,
         String?,
+        Boolean,
         Boolean,
         Boolean,
         Boolean,
@@ -201,7 +209,12 @@ fun SettingsHubScreen(
                 verticalArrangement = Arrangement.spacedBy(YuukaSpacing.lg),
             ) {
                 ProfileHeaderCard(
-                    profile = profile,
+                    activeAccount = activeAccount.copy(
+                        nickname = profile.nickname.ifBlank { activeAccount.nickname },
+                        avatarPath = profile.avatarPath ?: activeAccount.avatarPath,
+                        updatedAt = maxOf(profile.updatedAt, activeAccount.updatedAt),
+                    ),
+                    accountsCount = accounts.size,
                     webDavSummary = webDavSummary,
                     onClick = { onOpenRoute(AppRoute.ProfileSync) },
                 )
@@ -312,8 +325,13 @@ fun SettingsHubScreen(
                     when (selectedTabletCategory) {
                         SettingsTabletCategory.ProfileSync -> {
                             ProfileSyncContent(
+                                accounts = accounts,
+                                activeAccount = activeAccount,
                                 profile = profile,
                                 webDavSummary = webDavSummary,
+                                onSwitchAccount = onSwitchAccount,
+                                onCreateAccount = onCreateAccount,
+                                onDeleteAccount = onDeleteAccount,
                                 onLoadEditableConfig = onLoadEditableWebDav,
                                 onSaveProfile = onSaveProfile,
                                 onSaveAvatarBytes = onSaveAvatarBytes,
@@ -740,16 +758,12 @@ private fun HomeCustomizationCard(
 
 @Composable
 private fun ProfileHeaderCard(
-    profile: UserProfile,
+    activeAccount: UserAccount,
+    accountsCount: Int,
     webDavSummary: WebDavConfigSummary?,
     onClick: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
-    val avatarBitmap = remember(profile.avatarPath, profile.updatedAt) {
-        profile.avatarPath?.let { path ->
-            runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
-        }
-    }
     GlassCard(
         onClick = onClick,
         contentPadding = PaddingValues(YuukaSpacing.lg),
@@ -758,34 +772,24 @@ private fun ProfileHeaderCard(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(50.dp)
-                    .clip(CircleShape)
-                    .background(colors.surfaceElevated)
-                    .border(0.75.dp, colors.outline, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (avatarBitmap != null) {
-                    Image(
-                        bitmap = avatarBitmap,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    YuukaLogo(modifier = Modifier.size(38.dp))
-                }
-            }
+            AccountAvatarBadge(account = activeAccount, size = 50.dp)
             Spacer(Modifier.width(YuukaSpacing.md))
             Text(
-                text = profile.nickname.ifBlank { "Yuuka" },
+                text = activeAccount.nickname.ifBlank { "Yuuka" },
                 color = colors.textPrimary,
                 style = YuukaType.title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (accountsCount > 1) {
+                ValueChip(
+                    text = "${accountsCount} 账号",
+                    tint = colors.surfaceElevated,
+                    textColor = colors.textSecondary,
+                )
+                Spacer(Modifier.width(YuukaSpacing.xs))
+            }
             val syncChipText = when {
                 webDavSummary == null -> "未配置同步"
                 webDavSummary.lastSyncAt != null -> "已同步"
