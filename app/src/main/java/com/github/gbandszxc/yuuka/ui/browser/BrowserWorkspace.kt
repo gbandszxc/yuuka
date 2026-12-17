@@ -163,7 +163,14 @@ fun BrowserWorkspace(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    val colors = LocalYuukaColors.current
+    val tabletTopClearance by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (!state.isCompactWidth && state.toolbarVisible && !isHome) 108.dp else 0.dp,
+        animationSpec = motion.spatialSpring(),
+        label = "tablet-top-clearance",
+    )
+
+    Box(modifier = modifier.fillMaxSize().background(colors.canvas)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -189,7 +196,11 @@ fun BrowserWorkspace(
                         container.visibility = if (isHome) View.INVISIBLE else View.VISIBLE
                     }
                 },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(top = tabletTopClearance),
             )
 
             if (isHome) {

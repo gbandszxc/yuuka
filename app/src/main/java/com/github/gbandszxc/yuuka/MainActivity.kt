@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -476,6 +477,8 @@ private fun YuukaRootHost(
                 modifier = Modifier.fillMaxSize(),
             )
 
+            val saveableStateHolder = rememberSaveableStateHolder()
+
             AnimatedContent(
                 targetState = currentRoute,
                 transitionSpec = {
@@ -498,17 +501,18 @@ private fun YuukaRootHost(
                 modifier = Modifier.fillMaxSize(),
             ) { route ->
                 if (route != AppRoute.Browser) {
-                    val backScale = 1f - predictiveBackProgress * 0.06f
-                    val backAlpha = 1f - predictiveBackProgress * 0.14f
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = backScale
-                                scaleY = backScale
-                                alpha = backAlpha
-                            },
-                    ) {
+                    saveableStateHolder.SaveableStateProvider(route::class.qualifiedName ?: route.toString()) {
+                        val backScale = 1f - predictiveBackProgress * 0.06f
+                        val backAlpha = 1f - predictiveBackProgress * 0.14f
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = backScale
+                                    scaleY = backScale
+                                    alpha = backAlpha
+                                },
+                        ) {
                         when (route) {
                             AppRoute.Browser -> Unit
 
@@ -683,6 +687,7 @@ private fun YuukaRootHost(
                                 onBack = { popRoute() },
                             )
                         }
+                    }
                     }
                 }
             }

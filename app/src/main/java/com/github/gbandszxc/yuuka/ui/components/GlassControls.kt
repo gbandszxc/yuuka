@@ -161,8 +161,8 @@ fun <T> GlassSegmentedPill(
             .height(42.dp)
             .yuukaLiquidGlass(
                 shape = YuukaShapes.pill,
-                tint = colors.glassTint,
-                shadowElevation = 8.dp,
+                tint = colors.surfaceSunken.copy(alpha = if (colors.isDark) 0.9f else 0.78f),
+                shadowElevation = 2.dp,
                 opticalSheen = false,
             )
             .padding(4.dp),
@@ -183,7 +183,7 @@ fun <T> GlassSegmentedPill(
                 .yuukaLiquidGlass(
                     shape = YuukaShapes.pill,
                     tint = colors.glassSelected,
-                    shadowElevation = 4.dp,
+                    shadowElevation = 5.dp,
                     opticalSheen = false,
                 ),
         )

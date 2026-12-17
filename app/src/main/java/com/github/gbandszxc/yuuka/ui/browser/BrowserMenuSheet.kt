@@ -269,44 +269,37 @@ fun BrowserMenuSheet(
                 }
             }
 
-            HorizontalDivider(color = colors.divider, thickness = 0.75.dp)
+            if (state.menuCommands.isNotEmpty()) {
+                HorizontalDivider(color = colors.divider, thickness = 0.75.dp)
 
-            Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(YuukaShapes.control)
-                        .clickable {
-                            onDismiss()
-                            actions.onOpenRoute(AppRoute.Userscripts)
-                        }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = YuukaIcons.Script,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(YuukaSpacing.sm))
-                    Text(
-                        text = "油猴脚本",
-                        color = colors.textPrimary,
-                        style = YuukaType.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    ValueChip(text = "${state.enabledUserscripts.size} 已启用")
-                    Spacer(Modifier.width(YuukaSpacing.xs))
-                    Icon(
-                        imageVector = YuukaIcons.ChevronRight,
-                        contentDescription = null,
-                        tint = colors.textMuted,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
+                Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(YuukaShapes.control)
+                            .clickable {
+                                onDismiss()
+                                actions.onOpenRoute(AppRoute.Userscripts)
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = YuukaIcons.Script,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(YuukaSpacing.sm))
+                        Text(
+                            text = "脚本菜单",
+                            color = colors.textPrimary,
+                            style = YuukaType.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ValueChip(text = "${state.menuCommands.size}")
+                    }
 
-                if (state.menuCommands.isNotEmpty()) {
                     GlassCard(
                         backgroundColor = colors.surfaceElevated,
                         shape = YuukaShapes.control,
@@ -432,8 +425,13 @@ fun BrowserMenuSheet(
                                         tint = colors.textPrimary,
                                         modifier = Modifier.size(19.dp),
                                     )
+                                    val displayLabel = if (route is AppRoute.Userscripts && state.enabledUserscripts.isNotEmpty()) {
+                                        "$label (${state.enabledUserscripts.size})"
+                                    } else {
+                                        label
+                                    }
                                     Text(
-                                        text = label,
+                                        text = displayLabel,
                                         color = colors.textPrimary,
                                         style = YuukaType.caption,
                                         maxLines = 1,
