@@ -1,23 +1,710 @@
 package com.github.gbandszxc.yuuka
 
+import android.annotation.SuppressLint
+import android.app.UiModeManager
+import android.content.Intent
+import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Bundle
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.github.gbandszxc.yuuka.browser.WebViewInspector
+import com.github.gbandszxc.yuuka.data.repository.ThemeMode
+import com.github.gbandszxc.yuuka.data.repository.UserProfile
+import com.github.gbandszxc.yuuka.ui.AppRoute
+import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
+import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
+import com.github.gbandszxc.yuuka.ui.browser.BrowserWorkspace
+import com.github.gbandszxc.yuuka.ui.components.GlassToastPill
+import com.github.gbandszxc.yuuka.ui.screens.BookmarksScreen
+import com.github.gbandszxc.yuuka.ui.screens.DownloadsScreen
+import com.github.gbandszxc.yuuka.ui.screens.HelpFaqScreen
+import com.github.gbandszxc.yuuka.ui.screens.HistoryScreen
+import com.github.gbandszxc.yuuka.ui.screens.PluginsScreen
+import com.github.gbandszxc.yuuka.ui.screens.ProfileSyncScreen
+import com.github.gbandszxc.yuuka.ui.screens.SettingsHubScreen
+import com.github.gbandszxc.yuuka.ui.screens.UserscriptInstallDialog
+import com.github.gbandszxc.yuuka.ui.screens.UserscriptsScreen
+import com.github.gbandszxc.yuuka.ui.screens.WebViewManagerScreen
+import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaMotion
+import com.github.gbandszxc.yuuka.ui.theme.YuukaTheme
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val app: YuukaApp
+        get() = application as YuukaApp
+
+    private var pendingFileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private var navigateToBrowserTrigger by mutableStateOf(0)
+
+    private val fileChooserLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val callback = pendingFileChooserCallback
+        pendingFileChooserCallback = null
+        if (callback == null) return@registerForActivityResult
+        val parsed = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+            ?: if (result.resultCode == RESULT_OK) extractClipDataUris(result.data) else null
+        callback.onReceiveValue(parsed)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Yuuka")
+
+        app.bindFileChooserHandler { callback, params ->
+            pendingFileChooserCallback?.onReceiveValue(null)
+            pendingFileChooserCallback = callback
+            val intent = runCatching { params?.createIntent() }.getOrNull()
+                ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+            runCatching {
+                fileChooserLauncher.launch(intent)
+            }.onFailure {
+                pendingFileChooserCallback = null
+                callback?.onReceiveValue(null)
+                app.showToast("无法打开文件选择器")
             }
+        }
+
+        if (savedInstanceState == null) {
+            val launchUrl = extractLaunchUrl(intent)
+            if (launchUrl != null) {
+                app.tabManager.createTab(url = launchUrl, isIncognito = false, switchTo = true)
+            } else if (app.tabManager.tabs.value.isEmpty()) {
+                app.tabManager.createTab(url = null, isIncognito = false, switchTo = true)
+            }
+        } else if (app.tabManager.tabs.value.isEmpty()) {
+            app.tabManager.createTab(url = null, isIncognito = false, switchTo = true)
+        }
+
+        setContent {
+            YuukaRootHost(
+                app = app,
+                navigateToBrowserTrigger = navigateToBrowserTrigger,
+                onThemeModeChanged = { themeMode, useDark ->
+                    syncSystemTheme(themeMode, useDark)
+                },
+                onShareUrl = { title, url ->
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, title)
+                        putExtra(Intent.EXTRA_TEXT, url)
+                    }
+                    runCatching {
+                        startActivity(Intent.createChooser(shareIntent, "分享网页"))
+                    }
+                },
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val launchUrl = extractLaunchUrl(intent) ?: return
+        app.tabManager.createTab(url = launchUrl, isIncognito = false, switchTo = true)
+        navigateToBrowserTrigger++
+    }
+
+    override fun onDestroy() {
+        app.bindFileChooserHandler(null)
+        pendingFileChooserCallback?.onReceiveValue(null)
+        pendingFileChooserCallback = null
+        super.onDestroy()
+    }
+
+    private fun syncSystemTheme(themeMode: ThemeMode, useDark: Boolean) {
+        val uiModeManager = getSystemService(UiModeManager::class.java)
+        val targetNightMode = when (themeMode) {
+            ThemeMode.System -> UiModeManager.MODE_NIGHT_AUTO
+            ThemeMode.Light -> UiModeManager.MODE_NIGHT_NO
+            ThemeMode.Dark -> UiModeManager.MODE_NIGHT_YES
+        }
+        runCatching { uiModeManager?.setApplicationNightMode(targetNightMode) }
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(
+                AndroidColor.TRANSPARENT,
+                AndroidColor.TRANSPARENT,
+            ) { useDark },
+            navigationBarStyle = SystemBarStyle.auto(
+                AndroidColor.TRANSPARENT,
+                AndroidColor.TRANSPARENT,
+            ) { useDark },
+        )
+    }
+
+    private fun extractLaunchUrl(intent: Intent?): String? {
+        if (intent == null) return null
+        return when (intent.action) {
+            Intent.ACTION_VIEW -> {
+                val uri = intent.data ?: return null
+                val scheme = uri.scheme?.lowercase()
+                if (scheme == "http" || scheme == "https") uri.toString() else null
+            }
+
+            Intent.ACTION_SEND -> {
+                if (intent.type != "text/plain") return null
+                val raw = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: return null
+                URL_EXTRACT_REGEX.find(raw)?.value ?: raw
+            }
+
+            else -> null
+        }
+    }
+
+    private fun extractClipDataUris(data: Intent?): Array<Uri>? {
+        val clip = data?.clipData ?: return null
+        if (clip.itemCount <= 0) return null
+        return Array(clip.itemCount) { index -> clip.getItemAt(index).uri }
+            .filterNotNull()
+            .toTypedArray()
+            .takeIf { it.isNotEmpty() }
+    }
+
+    companion object {
+        private val URL_EXTRACT_REGEX = Regex("https?://[^\\s<>\"'\\]\\)]+", RegexOption.IGNORE_CASE)
+    }
+}
+
+@SuppressLint("UnusedBoxWithConstraintsScope")
+@Composable
+private fun YuukaRootHost(
+    app: YuukaApp,
+    navigateToBrowserTrigger: Int,
+    onThemeModeChanged: (ThemeMode, Boolean) -> Unit,
+    onShareUrl: (title: String, url: String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val settings by app.repository.settings.collectAsStateWithLifecycle()
+    val tabs by app.tabManager.tabs.collectAsStateWithLifecycle()
+    val activeTabId by app.tabManager.activeTabId.collectAsStateWithLifecycle()
+    val activeWebView by app.activeWebView.collectAsStateWithLifecycle()
+    val quickDials by app.repository.observeQuickDials().collectAsStateWithLifecycle(emptyList())
+    val bookmarks by app.repository.observeActiveBookmarks().collectAsStateWithLifecycle(emptyList())
+    val history by app.repository.observeHistory().collectAsStateWithLifecycle(emptyList())
+    val allUserscripts by remember(app.repository) {
+        app.repository.observeUserscripts().map { list -> list.map { it.toInstalledUserscript() } }
+    }.collectAsStateWithLifecycle(emptyList())
+    val menuCommandsByTab by app.userscriptRuntimeBridge.menuCommandsByTab.collectAsStateWithLifecycle()
+    val pluginStates by app.pluginHost.states.collectAsStateWithLifecycle()
+    val sniffedMediaByTab by app.tabManager.sniffedMediaByTab.collectAsStateWithLifecycle()
+    val devToolsLogs by app.tabManager.devtoolsLogs.collectAsStateWithLifecycle()
+    val canReopenClosedTab by app.tabManager.canReopenClosedTab.collectAsStateWithLifecycle()
+    val toolbarVisible by app.toolbarVisible.collectAsStateWithLifecycle()
+    val pendingLinkContext by app.pendingLinkContext.collectAsStateWithLifecycle()
+    val pendingJsDialog by app.pendingJsDialog.collectAsStateWithLifecycle()
+    val fullscreenVideoView by app.fullscreenVideoView.collectAsStateWithLifecycle()
+    val pendingUserscriptInstallUrl by app.pendingUserscriptInstallUrl.collectAsStateWithLifecycle()
+    val downloads by app.downloadCoordinator.downloads.collectAsStateWithLifecycle()
+    val profile by app.repository.observeUserProfile().collectAsStateWithLifecycle(UserProfile())
+    val webDavSummary by app.repository.observeWebDavConfig().collectAsStateWithLifecycle(null)
+    val toastMessage by app.toastMessage.collectAsStateWithLifecycle()
+
+    val systemDark = isSystemInDarkTheme()
+    val useDark = when (settings.themeMode) {
+        ThemeMode.System -> systemDark
+        ThemeMode.Light -> false
+        ThemeMode.Dark -> true
+    }
+
+    LaunchedEffect(settings.themeMode, useDark) {
+        onThemeModeChanged(settings.themeMode, useDark)
+    }
+
+    var routeStack by remember { mutableStateOf<List<AppRoute>>(listOf(AppRoute.Browser)) }
+    LaunchedEffect(navigateToBrowserTrigger) {
+        if (navigateToBrowserTrigger > 0) {
+            routeStack = listOf(AppRoute.Browser)
+        }
+    }
+
+    val currentRoute = routeStack.lastOrNull() ?: AppRoute.Browser
+    val context = LocalContext.current
+    var webViewDiagnostics by remember {
+        mutableStateOf(WebViewInspector.inspectSystemWebView(context))
+    }
+
+    LaunchedEffect(currentRoute) {
+        if (currentRoute is AppRoute.Settings || currentRoute is AppRoute.WebViewManager) {
+            webViewDiagnostics = WebViewInspector.inspectSystemWebView(context)
+        }
+    }
+
+    fun pushRoute(route: AppRoute) {
+        routeStack = when {
+            route == AppRoute.Browser -> listOf(AppRoute.Browser)
+            routeStack.lastOrNull() == route -> routeStack
+            else -> routeStack + route
+        }
+    }
+
+    fun popRoute() {
+        if (routeStack.size > 1) {
+            routeStack = routeStack.dropLast(1)
+        }
+    }
+
+    fun openUrlInBrowser(url: String, newTab: Boolean = false) {
+        routeStack = listOf(AppRoute.Browser)
+        if (newTab) {
+            val isIncognito = app.tabManager.activeTab?.isIncognito == true
+            app.tabManager.createTab(url = url, isIncognito = isIncognito, switchTo = true)
+        } else {
+            app.tabManager.openUrlInActiveOrNewTab(url)
+        }
+    }
+
+    val activeTab = remember(tabs, activeTabId) {
+        tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull()
+    }
+    val enabledUserscripts = remember(allUserscripts) {
+        allUserscripts.filter { it.enabled }
+    }
+    val menuCommands = remember(menuCommandsByTab, activeTab?.id) {
+        activeTab?.id?.let { menuCommandsByTab[it] }.orEmpty()
+    }
+    val sniffedMedia = remember(sniffedMediaByTab, activeTab?.id) {
+        activeTab?.id?.let { sniffedMediaByTab[it] }.orEmpty()
+    }
+    val isCurrentPageBookmarked = remember(activeTab?.url, activeTab?.isHome, bookmarks) {
+        val url = activeTab?.url?.trim().orEmpty()
+        activeTab != null && !activeTab.isHome && url.isNotEmpty() &&
+            bookmarks.any { !it.isFolder && it.url == url }
+    }
+
+    var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
+
+    PredictiveBackHandler(enabled = routeStack.size > 1) { progress: Flow<BackEventCompat> ->
+        try {
+            progress.collect { event ->
+                predictiveBackProgress = event.progress
+            }
+            predictiveBackProgress = 0f
+            popRoute()
+        } catch (ce: CancellationException) {
+            predictiveBackProgress = 0f
+            throw ce
+        }
+    }
+
+    BackHandler(enabled = routeStack.size == 1 && fullscreenVideoView != null) {
+        app.exitFullscreenVideo()
+    }
+
+    BackHandler(
+        enabled = routeStack.size == 1 &&
+            fullscreenVideoView == null &&
+            activeTab?.canGoBack == true,
+    ) {
+        activeTab?.id?.let { app.tabManager.goBack(it) }
+    }
+
+    YuukaTheme(
+        themeMode = settings.themeMode,
+        motionPreset = settings.motionPreset,
+    ) {
+        val motion = LocalYuukaMotion.current
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isCompactWidth = maxWidth < 600.dp
+
+            val workspaceState = BrowserWorkspaceState(
+                tabs = tabs,
+                activeTab = activeTab,
+                activeWebView = activeWebView,
+                settings = settings,
+                quickDials = quickDials,
+                bookmarks = bookmarks,
+                history = history,
+                enabledUserscripts = enabledUserscripts,
+                menuCommands = menuCommands,
+                pluginStates = pluginStates,
+                sniffedMedia = sniffedMedia,
+                devToolsLogs = devToolsLogs,
+                canReopenClosedTab = canReopenClosedTab,
+                isCurrentPageBookmarked = isCurrentPageBookmarked,
+                isCompactWidth = isCompactWidth,
+                toolbarVisible = toolbarVisible,
+                pendingLinkContext = pendingLinkContext,
+                pendingJsDialog = pendingJsDialog,
+                fullscreenVideoView = fullscreenVideoView,
+            )
+
+            val workspaceActions = remember(app) {
+                BrowserWorkspaceActions(
+                    onNavigateInput = { input ->
+                        val tabId = app.tabManager.activeTab?.id
+                        if (tabId != null) {
+                            app.tabManager.navigate(tabId, input)
+                        } else {
+                            app.tabManager.createTab(url = input, isIncognito = false, switchTo = true)
+                        }
+                    },
+                    onGoBack = { app.tabManager.activeTab?.id?.let { app.tabManager.goBack(it) } },
+                    onGoForward = { app.tabManager.activeTab?.id?.let { app.tabManager.goForward(it) } },
+                    onReload = { app.tabManager.activeTab?.id?.let { app.tabManager.reload(it) } },
+                    onStopLoading = { app.tabManager.activeTab?.id?.let { app.tabManager.stopLoading(it) } },
+                    onGoHome = { app.tabManager.activeTab?.id?.let { app.tabManager.goHome(it) } },
+                    onCreateTab = { url, isIncognito ->
+                        app.tabManager.createTab(url = url, isIncognito = isIncognito, switchTo = true)
+                    },
+                    onSelectTab = { tabId -> app.tabManager.selectTab(tabId) },
+                    onCloseTab = { tabId -> app.tabManager.closeTab(tabId) },
+                    onReopenClosedTab = { app.tabManager.reopenLastClosedTab() },
+                    onCloseAllIncognito = { app.tabManager.closeAllIncognitoTabs() },
+                    onToggleDesktopUa = { app.tabManager.activeTab?.id?.let { app.tabManager.toggleDesktopUa(it) } },
+                    onToggleBookmark = {
+                        val tab = app.tabManager.activeTab
+                        if (tab != null && !tab.isHome && tab.url.isNotBlank()) {
+                            scope.launch {
+                                val added = app.repository.toggleBookmark(
+                                    title = tab.title.ifBlank { tab.url },
+                                    url = tab.url,
+                                )
+                                app.showToast(if (added) "已加入书签" else "已移除书签")
+                            }
+                        }
+                    },
+                    onAddQuickDial = { title, url ->
+                        scope.launch { app.repository.addQuickDial(title, url) }
+                    },
+                    onUpdateQuickDial = { id, title, url ->
+                        scope.launch { app.repository.updateQuickDial(id, title, url) }
+                    },
+                    onDeleteQuickDial = { id ->
+                        scope.launch { app.repository.deleteQuickDial(id) }
+                    },
+                    onSwitchSearchEngine = { engine ->
+                        scope.launch {
+                            app.repository.updateSettings { it.copy(searchEngine = engine) }
+                        }
+                    },
+                    onFindInPage = { query ->
+                        app.tabManager.activeTab?.id?.let { app.tabManager.findInPage(it, query) }
+                    },
+                    onFindNext = { forward ->
+                        app.tabManager.activeTab?.id?.let { app.tabManager.findNext(it, forward) }
+                    },
+                    onClearFindInPage = {
+                        app.tabManager.activeTab?.id?.let { app.tabManager.clearFindInPage(it) }
+                    },
+                    onInvokeMenuCommand = { commandId ->
+                        val wv = app.activeWebView.value
+                        if (wv != null) {
+                            app.userscriptRuntimeBridge.invokeMenuCommand(wv, commandId)
+                        }
+                    },
+                    onExtractReaderArticle = { onResult ->
+                        val tabId = app.tabManager.activeTab?.id
+                        if (tabId != null) {
+                            app.tabManager.extractReaderArticle(tabId, onResult)
+                        } else {
+                            onResult(null)
+                        }
+                    },
+                    onEvaluateJavascript = { script, onResult ->
+                        val tabId = app.tabManager.activeTab?.id
+                        if (tabId != null) {
+                            app.tabManager.evaluateJavascript(tabId, script, onResult)
+                        } else {
+                            onResult(null)
+                        }
+                    },
+                    onClearDevToolsLogs = { app.tabManager.clearDevToolsLogs() },
+                    onDownloadMedia = { url, title ->
+                        app.downloadCoordinator.enqueueDownload(
+                            url = url,
+                            suggestedFilename = title.takeIf { it.isNotBlank() },
+                        )
+                        app.showToast("已加入下载队列")
+                    },
+                    onShareUrl = onShareUrl,
+                    onDismissLinkContext = { app.dismissLinkContext() },
+                    onDismissJsDialog = { app.dismissJsDialog() },
+                    onExitFullscreenVideo = { app.exitFullscreenVideo() },
+                    onCaptureThumbnail = { app.tabManager.captureActiveThumbnail() },
+                    onOpenRoute = { route -> pushRoute(route) },
+                    onShowToast = { msg -> app.showToast(msg) },
+                    onToggleToolbar = { visible -> app.setToolbarVisible(visible) },
+                )
+            }
+
+            BrowserWorkspace(
+                state = workspaceState,
+                actions = workspaceActions,
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            AnimatedContent(
+                targetState = currentRoute,
+                transitionSpec = {
+                    if (targetState == AppRoute.Browser) {
+                        fadeIn(motion.effectsTween(150)) togetherWith
+                            (fadeOut(motion.effectsTween(150)) + scaleOut(
+                                animationSpec = motion.spatialSpring(),
+                                targetScale = 0.94f,
+                                transformOrigin = TransformOrigin.Center,
+                            ))
+                    } else {
+                        (fadeIn(motion.effectsTween(180)) + scaleIn(
+                            animationSpec = motion.spatialSpring(),
+                            initialScale = 0.95f,
+                            transformOrigin = TransformOrigin.Center,
+                        )) togetherWith fadeOut(motion.effectsTween(140))
+                    }
+                },
+                label = "route-overlay",
+                modifier = Modifier.fillMaxSize(),
+            ) { route ->
+                if (route != AppRoute.Browser) {
+                    val backScale = 1f - predictiveBackProgress * 0.06f
+                    val backAlpha = 1f - predictiveBackProgress * 0.14f
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = backScale
+                                scaleY = backScale
+                                alpha = backAlpha
+                            },
+                    ) {
+                        when (route) {
+                            AppRoute.Browser -> Unit
+
+                            is AppRoute.Bookmarks -> BookmarksScreen(
+                                bookmarks = bookmarks,
+                                initialFolderId = route.folderId,
+                                onOpenUrl = { url -> openUrlInBrowser(url) },
+                                onAddBookmark = { title, url, parentId ->
+                                    app.repository.addBookmark(title, url, parentId)
+                                },
+                                onAddFolder = { title, parentId ->
+                                    app.repository.addFolder(title, parentId)
+                                },
+                                onUpdateBookmark = { id, title, url, parentId ->
+                                    app.repository.updateBookmark(id, title, url, parentId)
+                                },
+                                onDeleteBookmark = { id ->
+                                    app.repository.deleteBookmark(id)
+                                },
+                                onImportHtml = { html, targetParentId ->
+                                    app.repository.importBookmarksHtml(html, targetParentId)
+                                },
+                                onExportHtml = {
+                                    app.repository.exportBookmarksHtml()
+                                },
+                                onShowToast = { app.showToast(it) },
+                                onBack = { popRoute() },
+                            )
+
+                            AppRoute.History -> HistoryScreen(
+                                history = history,
+                                onOpenUrl = { url -> openUrlInBrowser(url) },
+                                onDeleteItem = { id -> app.repository.deleteHistoryItem(id) },
+                                onClearAll = { app.repository.clearHistory() },
+                                onShowToast = { app.showToast(it) },
+                                onBack = { popRoute() },
+                            )
+
+                            AppRoute.Downloads -> DownloadsScreen(
+                                downloads = downloads,
+                                onOpenFile = { record ->
+                                    app.downloadCoordinator.openDownloadedFile(context, record)
+                                },
+                                onCancelDownload = { id ->
+                                    app.downloadCoordinator.cancelDownload(id)
+                                },
+                                onRetryDownload = { id ->
+                                    app.downloadCoordinator.retryDownload(id)
+                                },
+                                onDeleteDownload = { id, deleteFile ->
+                                    app.downloadCoordinator.deleteDownload(id, deleteFile)
+                                },
+                                onClearCompleted = {
+                                    app.downloadCoordinator.downloads.value.forEach { record ->
+                                        app.downloadCoordinator.deleteDownload(record.id, deleteMediaStoreFile = false)
+                                    }
+                                },
+                                onShowToast = { app.showToast(it) },
+                                onBack = { popRoute() },
+                            )
+
+                            AppRoute.Userscripts -> UserscriptsScreen(
+                                scripts = allUserscripts,
+                                installer = app.userscriptInstaller,
+                                onToggleEnabled = { scriptId, enabled ->
+                                    app.repository.setUserscriptEnabled(scriptId, enabled)
+                                },
+                                onDeleteScript = { scriptId ->
+                                    app.repository.deleteUserscript(scriptId)
+                                },
+                                onShowToast = { app.showToast(it) },
+                                onBack = { popRoute() },
+                            )
+
+                            AppRoute.Plugins -> PluginsScreen(
+                                plugins = app.pluginHost.plugins.mapNotNull { pluginStates[it.id] },
+                                onTogglePlugin = { id, enabled ->
+                                    app.setPluginEnabled(id, enabled)
+                                },
+                                onUpdatePluginConfig = { id, configJson ->
+                                    app.updatePluginConfig(id, configJson)
+                                },
+                                onShowToast = { app.showToast(it) },
+                                onBack = { popRoute() },
+                            )
+
+                            AppRoute.Settings -> SettingsHubScreen(
+                                settings = settings,
+                                profile = profile,
+                                webDavSummary = webDavSummary,
+                                webViewDiagnostics = webViewDiagnostics,
+                                enabledUserscriptsCount = enabledUserscripts.size,
+                                enabledPluginsCount = pluginStates.values.count { it.enabled },
+                                isCompactWidth = isCompactWidth,
+                                onUpdateSettings = { transform -> app.repository.updateSettings(transform) },
+                                onClearBrowsingData = { app.tabManager.clearAllWebViewData() },
+                                onOpenRoute = { next -> pushRoute(next) },
+                                onOpenUrl = { url -> openUrlInBrowser(url, newTab = true) },
+                                onRefreshWebViewDiagnostics = {
+                                    webViewDiagnostics = WebViewInspector.inspectSystemWebView(context)
+                                },
+                                onLoadEditableWebDav = { app.repository.getDecryptedWebDavConfig() },
+                                onSaveProfile = { nick, bio -> app.repository.updateUserProfile(nick, bio) },
+                                onSaveAvatarBytes = { bytes, name ->
+                                    app.repository.saveAvatarBytes(bytes, name)
+                                },
+                                onClearAvatar = { app.repository.clearAvatar() },
+                                onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts ->
+                                    app.repository.saveWebDavConfig(
+                                        presetId = presetId,
+                                        serverUrl = serverUrl,
+                                        remotePath = remotePath,
+                                        username = username,
+                                        password = password,
+                                        syncSettings = syncSettings,
+                                        syncBookmarks = syncBookmarks,
+                                        syncProfile = syncProfile,
+                                        syncUserscripts = syncUserscripts,
+                                    )
+                                },
+                                onClearWebDavConfig = { app.repository.clearWebDavConfig() },
+                                onTestWebDav = { creds -> app.repository.testWebDav(creds) },
+                                onSyncBidirectional = { app.repository.syncNow() },
+                                onUploadBackup = { app.repository.uploadToWebDav() },
+                                onRestoreBackup = { app.repository.restoreFromWebDav() },
+                                onShowToast = { app.showToast(it) },
+                                onBack = { popRoute() },
+                            )
+
+                            AppRoute.WebViewManager -> WebViewManagerScreen(
+                                diagnostics = webViewDiagnostics,
+                                onRefreshDiagnostics = {
+                                    webViewDiagnostics = WebViewInspector.inspectSystemWebView(context)
+                                },
+                                onOpenUrl = { url -> openUrlInBrowser(url, newTab = true) },
+                                onShowToast = { app.showToast(it) },
+                                onBack = { popRoute() },
+                            )
+
+                            AppRoute.ProfileSync -> ProfileSyncScreen(
+                                profile = profile,
+                                webDavSummary = webDavSummary,
+                                onLoadEditableConfig = { app.repository.getDecryptedWebDavConfig() },
+                                onSaveProfile = { nick, bio -> app.repository.updateUserProfile(nick, bio) },
+                                onSaveAvatarBytes = { bytes, name ->
+                                    app.repository.saveAvatarBytes(bytes, name)
+                                },
+                                onClearAvatar = { app.repository.clearAvatar() },
+                                onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts ->
+                                    app.repository.saveWebDavConfig(
+                                        presetId = presetId,
+                                        serverUrl = serverUrl,
+                                        remotePath = remotePath,
+                                        username = username,
+                                        password = password,
+                                        syncSettings = syncSettings,
+                                        syncBookmarks = syncBookmarks,
+                                        syncProfile = syncProfile,
+                                        syncUserscripts = syncUserscripts,
+                                    )
+                                },
+                                onClearWebDavConfig = { app.repository.clearWebDavConfig() },
+                                onTestWebDav = { creds -> app.repository.testWebDav(creds) },
+                                onSyncBidirectional = { app.repository.syncNow() },
+                                onUploadBackup = { app.repository.uploadToWebDav() },
+                                onRestoreBackup = { app.repository.restoreFromWebDav() },
+                                onShowToast = { app.showToast(it) },
+                                onBack = { popRoute() },
+                            )
+
+                            AppRoute.HelpFaq -> HelpFaqScreen(
+                                onBack = { popRoute() },
+                            )
+                        }
+                    }
+                }
+            }
+
+            UserscriptInstallDialog(
+                url = pendingUserscriptInstallUrl,
+                installer = app.userscriptInstaller,
+                onDismiss = { app.dismissUserscriptInstall() },
+                onInstalled = { installed ->
+                    app.dismissUserscriptInstall()
+                    app.showToast("已安装 ${installed.metadata.displayName()}")
+                },
+                onShowToast = { app.showToast(it) },
+            )
+
+            GlassToastPill(
+                message = toastMessage,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 78.dp),
+            )
         }
     }
 }

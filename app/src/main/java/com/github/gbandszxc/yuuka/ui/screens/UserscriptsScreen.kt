@@ -1,0 +1,795 @@
+package com.github.gbandszxc.yuuka.ui.screens
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.github.gbandszxc.yuuka.ui.components.GlassButton
+import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
+import com.github.gbandszxc.yuuka.ui.components.GlassCard
+import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
+import com.github.gbandszxc.yuuka.ui.components.GlassDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassSwitch
+import com.github.gbandszxc.yuuka.ui.components.GlassTextField
+import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
+import com.github.gbandszxc.yuuka.ui.components.ValueChip
+import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
+import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
+import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
+import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
+import com.github.gbandszxc.yuuka.ui.theme.YuukaType
+import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
+import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
+import com.github.gbandszxc.yuuka.userscript.InstalledUserscript
+import com.github.gbandszxc.yuuka.userscript.UserscriptInstaller
+import com.github.gbandszxc.yuuka.userscript.UserscriptMetadataParser
+import com.github.gbandszxc.yuuka.userscript.UserscriptPreview
+import com.github.gbandszxc.yuuka.userscript.UserscriptUpdateResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun UserscriptsScreen(
+    scripts: List<InstalledUserscript>,
+    installer: UserscriptInstaller,
+    onToggleEnabled: suspend (scriptId: String, enabled: Boolean) -> Unit,
+    onDeleteScript: suspend (scriptId: String) -> Unit,
+    onShowToast: (String) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val colors = LocalYuukaColors.current
+    val scope = rememberCoroutineScope()
+
+    var showAddDialog by remember { mutableStateOf(false) }
+    var installDialogUrl by remember { mutableStateOf<String?>(null) }
+    var localInstallPreview by remember { mutableStateOf<UserscriptPreview?>(null) }
+    var editingScript by remember { mutableStateOf<InstalledUserscript?>(null) }
+    var isCheckingAll by remember { mutableStateOf(false) }
+    var updatingScriptId by remember { mutableStateOf<String?>(null) }
+
+    val localFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val source = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    }.getOrNull()
+                }
+                if (source.isNullOrBlank()) {
+                    onShowToast("无法读取脚本文件")
+                    return@launch
+                }
+                val meta = UserscriptMetadataParser.parse(source)
+                if (meta == null) {
+                    onShowToast("缺少 ==UserScript== 元数据头")
+                    return@launch
+                }
+                showAddDialog = false
+                localInstallPreview = UserscriptPreview(
+                    metadata = meta,
+                    sourceCode = source,
+                    resolvedDownloadUrl = meta.downloadUrl.orEmpty(),
+                )
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .yuukaCanvasBackdrop(),
+    ) {
+        GlassTopBar(
+            title = "油猴脚本",
+            onBack = onBack,
+            actions = {
+                Box(
+                    modifier = Modifier
+                        .clip(YuukaShapes.pill)
+                        .background(colors.surfaceElevated)
+                        .border(0.75.dp, colors.divider, YuukaShapes.pill)
+                        .clickable(enabled = !isCheckingAll && scripts.isNotEmpty()) {
+                            scope.launch {
+                                isCheckingAll = true
+                                var updated = 0
+                                var upToDate = 0
+                                var failed = 0
+                                for (script in scripts) {
+                                    if (script.metadata.updateUrl.isNullOrBlank() &&
+                                        script.metadata.downloadUrl.isNullOrBlank()
+                                    ) {
+                                        continue
+                                    }
+                                    val res = installer.checkAndApplyUpdate(script)
+                                    res.fold(
+                                        onSuccess = { outcome ->
+                                            when (outcome) {
+                                                is UserscriptUpdateResult.Updated -> updated++
+                                                is UserscriptUpdateResult.UpToDate -> upToDate++
+                                            }
+                                        },
+                                        onFailure = { failed++ },
+                                    )
+                                }
+                                isCheckingAll = false
+                                onShowToast("检查完成：更新 $updated 个，最新 $upToDate 个，失败 $failed 个")
+                            }
+                        }
+                        .padding(horizontal = YuukaSpacing.md, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = if (isCheckingAll) "检查中..." else "检查更新",
+                        color = if (scripts.isNotEmpty() && !isCheckingAll) colors.accent else colors.textMuted,
+                        style = YuukaType.label,
+                    )
+                }
+                GlassCircleButton(
+                    icon = YuukaIcons.Plus,
+                    contentDescription = "安装脚本",
+                    onClick = { showAddDialog = true },
+                )
+            },
+        )
+
+        if (scripts.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(YuukaSpacing.xxl),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+                ) {
+                    Icon(
+                        imageVector = YuukaIcons.Script,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(40.dp),
+                    )
+                    Text(
+                        text = "暂无已安装脚本",
+                        color = colors.textSecondary,
+                        style = YuukaType.title,
+                    )
+                    GlassButton(
+                        text = "安装脚本",
+                        leadingIcon = YuukaIcons.Plus,
+                        onClick = { showAddDialog = true },
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = YuukaSpacing.lg,
+                    end = YuukaSpacing.lg,
+                    bottom = YuukaSpacing.xxl,
+                ),
+                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+            ) {
+                items(scripts, key = { it.id }) { script ->
+                    val meta = script.metadata
+                    val matchPreview = meta.matches.firstOrNull()
+                        ?: meta.includes.firstOrNull()
+                        ?: "*://*/*"
+                    val hasUpdateSource = !meta.updateUrl.isNullOrBlank() || !meta.downloadUrl.isNullOrBlank()
+                    val isUpdatingThis = updatingScriptId == script.id
+
+                    GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(YuukaShapes.chip)
+                                    .background(if (script.enabled) colors.accentSoft else colors.surfaceElevated),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = YuukaIcons.Script,
+                                    contentDescription = null,
+                                    tint = if (script.enabled) colors.accent else colors.textMuted,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(YuukaSpacing.md))
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                            ) {
+                                Text(
+                                    text = meta.displayName(),
+                                    color = colors.textPrimary,
+                                    style = YuukaType.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                                ) {
+                                    ValueChip(text = "v${meta.version}")
+                                    if (meta.author.isNotBlank()) {
+                                        ValueChip(text = meta.author)
+                                    }
+                                    ValueChip(text = matchPreview)
+                                }
+                            }
+                            Spacer(Modifier.width(YuukaSpacing.sm))
+                            GlassSwitch(
+                                checked = script.enabled,
+                                onCheckedChange = { next ->
+                                    scope.launch { onToggleEnabled(script.id, next) }
+                                },
+                            )
+                        }
+
+                        Spacer(Modifier.height(YuukaSpacing.md))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ScriptActionChip(
+                                icon = YuukaIcons.Edit,
+                                label = "编辑源码",
+                                onClick = { editingScript = script },
+                            )
+                            if (hasUpdateSource) {
+                                ScriptActionChip(
+                                    icon = YuukaIcons.Refresh,
+                                    label = if (isUpdatingThis) "更新中..." else "更新",
+                                    enabled = !isUpdatingThis,
+                                    onClick = {
+                                        scope.launch {
+                                            updatingScriptId = script.id
+                                            val res = installer.checkAndApplyUpdate(script)
+                                            updatingScriptId = null
+                                            res.fold(
+                                                onSuccess = { outcome ->
+                                                    when (outcome) {
+                                                        is UserscriptUpdateResult.Updated ->
+                                                            onShowToast("已更新至 v${outcome.script.metadata.version}")
+                                                        is UserscriptUpdateResult.UpToDate ->
+                                                            onShowToast("已是最新版本")
+                                                    }
+                                                },
+                                                onFailure = { err ->
+                                                    onShowToast(err.message ?: "更新失败")
+                                                },
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            ScriptActionChip(
+                                icon = YuukaIcons.Trash,
+                                label = "删除",
+                                isDanger = true,
+                                onClick = {
+                                    scope.launch {
+                                        onDeleteScript(script.id)
+                                        onShowToast("已删除脚本")
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                item {
+                    Spacer(Modifier.navigationBarsPadding())
+                }
+            }
+        }
+    }
+
+    if (showAddDialog) {
+        var urlInput by remember { mutableStateOf("") }
+        GlassDialog(
+            visible = true,
+            onDismissRequest = { showAddDialog = false },
+        ) {
+            Text("安装油猴脚本", color = colors.textPrimary, style = YuukaType.headline)
+            Spacer(Modifier.height(YuukaSpacing.md))
+            GlassTextField(
+                value = urlInput,
+                onValueChange = { urlInput = it },
+                placeholder = "脚本 URL 或 GreasyFork 链接",
+                leadingIcon = YuukaIcons.Globe,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(YuukaSpacing.md))
+            GlassButton(
+                text = "从本地导入 (.user.js)",
+                tone = GlassButtonTone.Tonal,
+                leadingIcon = YuukaIcons.Folder,
+                onClick = {
+                    localFileLauncher.launch(
+                        arrayOf("application/javascript", "text/javascript", "text/plain", "*/*"),
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(YuukaSpacing.xl))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+            ) {
+                GlassButton(
+                    text = "取消",
+                    tone = GlassButtonTone.Tonal,
+                    onClick = { showAddDialog = false },
+                    modifier = Modifier.weight(1f),
+                )
+                GlassButton(
+                    text = "解析安装",
+                    enabled = urlInput.trim().isNotEmpty(),
+                    onClick = {
+                        val target = urlInput.trim()
+                        showAddDialog = false
+                        installDialogUrl = target
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+
+    UserscriptInstallDialog(
+        url = installDialogUrl,
+        initialPreview = localInstallPreview,
+        installer = installer,
+        onDismiss = {
+            installDialogUrl = null
+            localInstallPreview = null
+        },
+        onInstalled = { installed ->
+            installDialogUrl = null
+            localInstallPreview = null
+            onShowToast("已安装 ${installed.metadata.displayName()}")
+        },
+        onShowToast = onShowToast,
+    )
+
+    val scriptToEdit = editingScript
+    if (scriptToEdit != null) {
+        UserscriptEditorDialog(
+            script = scriptToEdit,
+            installer = installer,
+            onDismiss = { editingScript = null },
+            onSaved = {
+                editingScript = null
+                onShowToast("脚本已保存")
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun UserscriptInstallDialog(
+    url: String?,
+    installer: UserscriptInstaller,
+    onDismiss: () -> Unit,
+    onInstalled: (InstalledUserscript) -> Unit,
+    onShowToast: (String) -> Unit,
+    initialPreview: UserscriptPreview? = null,
+) {
+    val active = url != null || initialPreview != null
+    if (!active) return
+
+    val colors = LocalYuukaColors.current
+    val scope = rememberCoroutineScope()
+    var preview by remember(url, initialPreview) { mutableStateOf(initialPreview) }
+    var isLoading by remember(url, initialPreview) { mutableStateOf(initialPreview == null && url != null) }
+    var isInstalling by remember { mutableStateOf(false) }
+    var errorMsg by remember(url, initialPreview) { mutableStateOf<String?>(null) }
+    var retryCounter by remember { mutableStateOf(0) }
+
+    LaunchedEffect(url, initialPreview, retryCounter) {
+        if (initialPreview != null) {
+            preview = initialPreview
+            isLoading = false
+            errorMsg = null
+            return@LaunchedEffect
+        }
+        val targetUrl = url ?: return@LaunchedEffect
+        isLoading = true
+        errorMsg = null
+        val result = installer.previewFromUrl(targetUrl)
+        isLoading = false
+        result.fold(
+            onSuccess = { preview = it },
+            onFailure = { err -> errorMsg = err.message ?: "脚本解析失败" },
+        )
+    }
+
+    GlassDialog(
+        visible = true,
+        onDismissRequest = { if (!isInstalling) onDismiss() },
+    ) {
+        Text(
+            text = "确认安装油猴脚本",
+            color = colors.textPrimary,
+            style = YuukaType.headline,
+        )
+        Spacer(Modifier.height(YuukaSpacing.md))
+
+        when {
+            isLoading -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = YuukaSpacing.xl),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(
+                        color = colors.accent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(YuukaSpacing.md))
+                    Text("正在拉取脚本元数据...", color = colors.textSecondary, style = YuukaType.body)
+                }
+                if (!url.isNullOrBlank()) {
+                    Text(
+                        text = url,
+                        color = colors.textMuted,
+                        style = YuukaType.caption,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(YuukaSpacing.lg))
+                GlassButton(
+                    text = "取消",
+                    tone = GlassButtonTone.Tonal,
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            errorMsg != null -> {
+                Text(
+                    text = errorMsg.orEmpty(),
+                    color = colors.danger,
+                    style = YuukaType.body,
+                )
+                Spacer(Modifier.height(YuukaSpacing.xl))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+                ) {
+                    GlassButton(
+                        text = "取消",
+                        tone = GlassButtonTone.Tonal,
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (url != null) {
+                        GlassButton(
+                            text = "重试",
+                            onClick = { retryCounter++ },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            preview != null -> {
+                val p = preview!!
+                val meta = p.metadata
+                Text(
+                    text = meta.displayName(),
+                    color = colors.textPrimary,
+                    style = YuukaType.title,
+                )
+                Spacer(Modifier.height(YuukaSpacing.sm))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                ) {
+                    ValueChip(text = "v${meta.version}", tint = colors.accentSoft, textColor = colors.accent)
+                    if (meta.author.isNotBlank()) {
+                        ValueChip(text = meta.author)
+                    }
+                    ValueChip(text = meta.runAt.wire)
+                }
+
+                val matchRules = (meta.matches + meta.includes).distinct()
+                if (matchRules.isNotEmpty()) {
+                    Spacer(Modifier.height(YuukaSpacing.md))
+                    Text("生效网址 (@match)", color = colors.textSecondary, style = YuukaType.label)
+                    Spacer(Modifier.height(YuukaSpacing.xs))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 110.dp)
+                            .clip(YuukaShapes.control)
+                            .background(colors.surfaceSunken)
+                            .verticalScroll(rememberScrollState())
+                            .padding(YuukaSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        matchRules.forEach { rule ->
+                            Text(
+                                text = rule,
+                                color = colors.textPrimary,
+                                style = YuukaType.caption.copy(fontFamily = FontFamily.Monospace),
+                            )
+                        }
+                    }
+                }
+
+                if (meta.grants.isNotEmpty()) {
+                    Spacer(Modifier.height(YuukaSpacing.md))
+                    Text("申请权限 (@grant)", color = colors.textSecondary, style = YuukaType.label)
+                    Spacer(Modifier.height(YuukaSpacing.xs))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                    ) {
+                        meta.grants.distinct().forEach { grant ->
+                            ValueChip(text = grant)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(YuukaSpacing.xl))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+                ) {
+                    GlassButton(
+                        text = "取消",
+                        tone = GlassButtonTone.Tonal,
+                        enabled = !isInstalling,
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassButton(
+                        text = if (isInstalling) "安装中..." else "安装",
+                        enabled = !isInstalling,
+                        onClick = {
+                            scope.launch {
+                                isInstalling = true
+                                val res = installer.installFromSource(
+                                    sourceCode = p.sourceCode,
+                                    downloadUrl = p.resolvedDownloadUrl.takeIf { it.isNotBlank() },
+                                )
+                                isInstalling = false
+                                res.fold(
+                                    onSuccess = { onInstalled(it) },
+                                    onFailure = { err -> onShowToast(err.message ?: "安装失败") },
+                                )
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UserscriptEditorDialog(
+    script: InstalledUserscript,
+    installer: UserscriptInstaller,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    val scope = rememberCoroutineScope()
+    var code by remember(script.id) { mutableStateOf(script.sourceCode) }
+    var isSaving by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    Dialog(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.scrim)
+                .padding(YuukaSpacing.lg)
+                .imePadding(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 700.dp)
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.86f)
+                    .yuukaLiquidGlass(
+                        shape = YuukaShapes.dialog,
+                        tint = colors.glassStrong,
+                        shadowElevation = 24.dp,
+                        opticalSheen = true,
+                    )
+                    .clip(YuukaShapes.dialog)
+                    .padding(YuukaSpacing.lg),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = script.metadata.displayName(),
+                        color = colors.textPrimary,
+                        style = YuukaType.title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ValueChip(text = "v${script.metadata.version}")
+                }
+
+                if (!errorMsg.isNullOrBlank()) {
+                    Spacer(Modifier.height(YuukaSpacing.sm))
+                    Text(
+                        text = errorMsg.orEmpty(),
+                        color = colors.danger,
+                        style = YuukaType.label,
+                    )
+                }
+
+                Spacer(Modifier.height(YuukaSpacing.md))
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clip(YuukaShapes.control)
+                        .background(colors.surfaceSunken)
+                        .border(0.75.dp, colors.divider, YuukaShapes.control)
+                        .verticalScroll(rememberScrollState())
+                        .padding(YuukaSpacing.md),
+                ) {
+                    BasicTextField(
+                        value = code,
+                        onValueChange = { code = it },
+                        textStyle = YuukaType.caption.copy(
+                            color = colors.textPrimary,
+                            fontFamily = FontFamily.Monospace,
+                        ),
+                        cursorBrush = SolidColor(colors.accent),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 320.dp),
+                    )
+                }
+
+                Spacer(Modifier.height(YuukaSpacing.md))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+                ) {
+                    GlassButton(
+                        text = "取消",
+                        tone = GlassButtonTone.Tonal,
+                        enabled = !isSaving,
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassButton(
+                        text = if (isSaving) "保存中..." else "保存",
+                        enabled = !isSaving,
+                        onClick = {
+                            scope.launch {
+                                isSaving = true
+                                errorMsg = null
+                                val res = installer.installFromSource(
+                                    sourceCode = code,
+                                    downloadUrl = script.metadata.downloadUrl,
+                                )
+                                isSaving = false
+                                res.fold(
+                                    onSuccess = { onSaved() },
+                                    onFailure = { err -> errorMsg = err.message ?: "保存失败" },
+                                )
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScriptActionChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    enabled: Boolean = true,
+    isDanger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    val tint = if (isDanger) colors.dangerSoft else colors.surfaceElevated
+    val contentColor = if (isDanger) colors.danger else colors.textPrimary
+    Row(
+        modifier = Modifier
+            .clip(YuukaShapes.pill)
+            .background(tint)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = YuukaSpacing.md, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            text = label,
+            color = contentColor,
+            style = YuukaType.caption,
+        )
+    }
+}

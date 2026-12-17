@@ -1,5 +1,632 @@
 package com.github.gbandszxc.yuuka
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.res.Configuration
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import androidx.webkit.WebViewFeature
+import com.github.gbandszxc.yuuka.browser.BrowserTabHostCallbacks
+import com.github.gbandszxc.yuuka.browser.BrowserTabManager
+import com.github.gbandszxc.yuuka.browser.DownloadCoordinator
+import com.github.gbandszxc.yuuka.browser.DownloadPersistenceSink
+import com.github.gbandszxc.yuuka.browser.DownloadRecord
+import com.github.gbandszxc.yuuka.browser.DownloadStatus
+import com.github.gbandszxc.yuuka.browser.UserscriptWebViewBridge
+import com.github.gbandszxc.yuuka.browser.WebJsDialogRequest
+import com.github.gbandszxc.yuuka.browser.WebLinkContextTarget
+import com.github.gbandszxc.yuuka.data.db.DownloadEntity
+import com.github.gbandszxc.yuuka.data.db.UserscriptEntity
+import com.github.gbandszxc.yuuka.data.db.UserscriptResourceEntity
+import com.github.gbandszxc.yuuka.data.repository.SearchEngine
+import com.github.gbandszxc.yuuka.data.repository.ThemeMode
+import com.github.gbandszxc.yuuka.data.repository.UserAgentMode
+import com.github.gbandszxc.yuuka.data.repository.YuukaRepository
+import com.github.gbandszxc.yuuka.plugin.PluginHost
+import com.github.gbandszxc.yuuka.plugin.PluginSavedState
+import com.github.gbandszxc.yuuka.userscript.CachedUserscriptResource
+import com.github.gbandszxc.yuuka.userscript.InstalledUserscript
+import com.github.gbandszxc.yuuka.userscript.UserscriptHostActions
+import com.github.gbandszxc.yuuka.userscript.UserscriptInstaller
+import com.github.gbandszxc.yuuka.userscript.UserscriptMetadata
+import com.github.gbandszxc.yuuka.userscript.UserscriptMetadataParser
+import com.github.gbandszxc.yuuka.userscript.UserscriptResourceSpec
+import com.github.gbandszxc.yuuka.userscript.UserscriptRunAt
+import com.github.gbandszxc.yuuka.userscript.UserscriptRuntimeBridge
+import com.github.gbandszxc.yuuka.userscript.UserscriptStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 
-class YuukaApp : Application()
+class YuukaApp : Application() {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    lateinit var repository: YuukaRepository
+        private set
+    lateinit var pluginHost: PluginHost
+        private set
+    lateinit var downloadCoordinator: DownloadCoordinator
+        private set
+    lateinit var userscriptStore: UserscriptStore
+        private set
+    lateinit var userscriptInstaller: UserscriptInstaller
+        private set
+    lateinit var userscriptRuntimeBridge: UserscriptRuntimeBridge
+        private set
+    lateinit var tabManager: BrowserTabManager
+        private set
+
+    private val _activeWebView = MutableStateFlow<WebView?>(null)
+    val activeWebView: StateFlow<WebView?> = _activeWebView.asStateFlow()
+
+    private val _toolbarVisible = MutableStateFlow(true)
+    val toolbarVisible: StateFlow<Boolean> = _toolbarVisible.asStateFlow()
+
+    private val _pendingLinkContext = MutableStateFlow<WebLinkContextTarget?>(null)
+    val pendingLinkContext: StateFlow<WebLinkContextTarget?> = _pendingLinkContext.asStateFlow()
+
+    private val _pendingJsDialog = MutableStateFlow<WebJsDialogRequest?>(null)
+    val pendingJsDialog: StateFlow<WebJsDialogRequest?> = _pendingJsDialog.asStateFlow()
+
+    private val _fullscreenVideoView = MutableStateFlow<View?>(null)
+    val fullscreenVideoView: StateFlow<View?> = _fullscreenVideoView.asStateFlow()
+
+    private val _pendingUserscriptInstallUrl = MutableStateFlow<String?>(null)
+    val pendingUserscriptInstallUrl: StateFlow<String?> = _pendingUserscriptInstallUrl.asStateFlow()
+
+    private val _toastMessage = MutableStateFlow<String?>(null)
+    val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var fileChooserHandler: ((ValueCallback<Array<Uri>>?, WebChromeClient.FileChooserParams?) -> Unit)? = null
+    private var toastJob: Job? = null
+    private var autoHideToolbarEnabled: Boolean = true
+    private var previousTabIds: Set<String> = emptySet()
+
+    override fun onCreate() {
+        super.onCreate()
+        repository = YuukaRepository.getInstance(this)
+        pluginHost = PluginHost.createFromContext(this)
+
+        val downloadSink = object : DownloadPersistenceSink {
+            override suspend fun upsertDownload(record: DownloadRecord) {
+                repository.upsertDownload(record.toEntity())
+            }
+
+            override suspend fun loadDownloads(): List<DownloadRecord> {
+                return repository.observeDownloads().first().map { it.toRecord() }
+            }
+
+            override suspend fun deleteDownload(id: String) {
+                repository.deleteDownload(id)
+            }
+        }
+        downloadCoordinator = DownloadCoordinator(
+            context = this,
+            persistenceSink = downloadSink,
+            scope = appScope,
+        )
+
+        userscriptStore = object : UserscriptStore {
+            override suspend fun getAllScripts(): List<InstalledUserscript> =
+                repository.getUserscripts().map { it.toInstalledUserscript() }
+
+            override suspend fun getEnabledScripts(): List<InstalledUserscript> =
+                repository.getEnabledUserscripts().map { it.toInstalledUserscript() }
+
+            override suspend fun getScript(scriptId: String): InstalledUserscript? =
+                repository.getUserscript(scriptId)?.toInstalledUserscript()
+
+            override suspend fun saveScript(script: InstalledUserscript) {
+                repository.saveUserscript(script.toEntity())
+            }
+
+            override suspend fun deleteScript(scriptId: String) {
+                repository.deleteUserscript(scriptId)
+            }
+
+            override suspend fun setScriptEnabled(scriptId: String, enabled: Boolean) {
+                repository.setUserscriptEnabled(scriptId, enabled)
+            }
+
+            override suspend fun getValues(scriptId: String): Map<String, String> =
+                repository.getUserscriptValues(scriptId)
+
+            override suspend fun setValue(scriptId: String, key: String, valueJson: String) {
+                repository.setUserscriptValue(scriptId, key, valueJson)
+            }
+
+            override suspend fun deleteValue(scriptId: String, key: String) {
+                repository.deleteUserscriptValue(scriptId, key)
+            }
+
+            override suspend fun getCachedResources(scriptId: String): List<CachedUserscriptResource> {
+                return repository.getUserscriptResources(scriptId).map {
+                    CachedUserscriptResource(
+                        scriptId = it.scriptId,
+                        name = it.name,
+                        url = it.url,
+                        kind = it.kind,
+                        contentText = it.contentText,
+                        dataUri = it.dataUri,
+                    )
+                }
+            }
+
+            override suspend fun replaceCachedResources(
+                scriptId: String,
+                resources: List<CachedUserscriptResource>,
+            ) {
+                val now = System.currentTimeMillis()
+                repository.replaceUserscriptResources(
+                    scriptId = scriptId,
+                    resources = resources.map {
+                        UserscriptResourceEntity(
+                            scriptId = scriptId,
+                            name = it.name,
+                            url = it.url,
+                            kind = it.kind,
+                            contentText = it.contentText,
+                            dataUri = it.dataUri,
+                            updatedAt = now,
+                        )
+                    },
+                )
+            }
+        }
+        userscriptInstaller = UserscriptInstaller(userscriptStore)
+
+        val hostActions = object : UserscriptHostActions {
+            override fun openTab(url: String, active: Boolean) {
+                mainHandler.post {
+                    val isIncognito = tabManager.activeTab?.isIncognito == true
+                    tabManager.createTab(url = url, isIncognito = isIncognito, switchTo = active)
+                }
+            }
+
+            override suspend fun downloadUrl(
+                url: String,
+                filename: String,
+                headers: Map<String, String>,
+                onProgress: (Long, Long) -> Unit,
+            ): Result<Unit> {
+                return downloadCoordinator.downloadFromUrl(
+                    url = url,
+                    suggestedFilename = filename,
+                    headers = headers,
+                    onProgress = onProgress,
+                ).map { }
+            }
+
+            override suspend fun downloadBlob(
+                base64Data: String,
+                mimeType: String,
+                filename: String,
+            ): Result<Unit> {
+                return downloadCoordinator.saveBlob(
+                    base64Data = base64Data,
+                    mimeType = mimeType,
+                    filename = filename,
+                ).map { }
+            }
+
+            override fun copyToClipboard(text: String) {
+                val cm = getSystemService(ClipboardManager::class.java)
+                cm?.setPrimaryClip(ClipData.newPlainText("Yuuka", text))
+                showToast("已复制到剪贴板")
+            }
+
+            override fun showNotification(title: String, text: String) {
+                val message = listOf(title.trim(), text.trim())
+                    .filter { it.isNotEmpty() }
+                    .joinToString("：")
+                if (message.isNotEmpty()) {
+                    showToast(message)
+                }
+            }
+        }
+        userscriptRuntimeBridge = UserscriptRuntimeBridge(
+            store = userscriptStore,
+            hostActions = hostActions,
+            scope = appScope,
+        )
+
+        val tabCallbacks = object : BrowserTabHostCallbacks {
+            override fun onAttachWebViewToTab(tabId: String, webView: WebView) {
+                _activeWebView.value = webView
+            }
+
+            override fun onDetachWebViewFromTab(tabId: String, webView: WebView) {
+                if (_activeWebView.value === webView) {
+                    _activeWebView.value = null
+                }
+            }
+
+            override fun onPageVisited(url: String, title: String) {
+                appScope.launch {
+                    repository.recordHistory(url, title)
+                }
+            }
+
+            override fun onRequestDownload(
+                url: String,
+                userAgent: String,
+                contentDisposition: String,
+                mimeType: String,
+                contentLength: Long,
+                cookies: String,
+                referer: String,
+            ) {
+                val suggested = if (contentDisposition.isNotBlank()) {
+                    runCatching { URLUtil.guessFileName(url, contentDisposition, mimeType) }
+                        .getOrNull()
+                        ?.takeIf { it.isNotBlank() && it != "downloadfile.bin" && it != "download.bin" }
+                } else {
+                    null
+                }
+                downloadCoordinator.enqueueDownload(
+                    url = url,
+                    suggestedFilename = suggested,
+                    cookies = cookies,
+                    userAgent = userAgent,
+                    referer = referer,
+                    mimeTypeHint = mimeType,
+                )
+                showToast("已开始下载")
+            }
+
+            override fun onUserscriptInstallUrlDetected(url: String) {
+                _pendingUserscriptInstallUrl.value = url
+            }
+
+            override fun onLinkLongPressed(target: WebLinkContextTarget) {
+                _pendingLinkContext.value = target
+            }
+
+            override fun onJsDialogRequest(request: WebJsDialogRequest) {
+                _pendingJsDialog.value = request
+            }
+
+            override fun onFileChooserRequest(
+                callback: ValueCallback<Array<Uri>>?,
+                params: WebChromeClient.FileChooserParams?,
+            ) {
+                val handler = fileChooserHandler
+                if (handler != null) {
+                    handler(callback, params)
+                } else {
+                    callback?.onReceiveValue(null)
+                }
+            }
+
+            override fun onShowCustomFullscreenView(
+                view: View,
+                callback: WebChromeClient.CustomViewCallback,
+            ) {
+                customViewCallback = callback
+                _fullscreenVideoView.value = view
+            }
+
+            override fun onHideCustomFullscreenView() {
+                customViewCallback = null
+                _fullscreenVideoView.value = null
+            }
+
+            override fun onBlockedAppLink(url: String) {
+                val scheme = url.substringBefore(':', "")
+                showToast(if (scheme.isNotBlank()) "已拦截应用唤醒：$scheme://" else "已拦截外部应用唤醒")
+            }
+
+            override fun onScrollDelta(dy: Int) {
+                if (!autoHideToolbarEnabled) {
+                    if (!_toolbarVisible.value) _toolbarVisible.value = true
+                    return
+                }
+                if (dy > 18) {
+                    _toolbarVisible.value = false
+                } else if (dy < -18) {
+                    _toolbarVisible.value = true
+                }
+            }
+        }
+
+        val webViewUserscriptBridge = object : UserscriptWebViewBridge {
+            override fun attachToWebView(tabId: String, webView: WebView) {
+                userscriptRuntimeBridge.attachToWebView(tabId, webView)
+            }
+
+            override fun onDocumentStart(tabId: String, webView: WebView, url: String) {
+                userscriptRuntimeBridge.onPageStarted(tabId)
+            }
+
+            override fun onDocumentEnd(tabId: String, webView: WebView, url: String) {
+                if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                    userscriptRuntimeBridge.refreshScriptsForWebView(tabId, webView)
+                }
+            }
+        }
+
+        tabManager = BrowserTabManager(
+            context = this,
+            callbacks = tabCallbacks,
+            pluginHost = pluginHost,
+            userscriptBridge = webViewUserscriptBridge,
+        )
+
+        appScope.launch {
+            repository.observePluginStates().collect { savedEntities ->
+                pluginHost.restoreStates(
+                    savedEntities.map {
+                        PluginSavedState(
+                            id = it.pluginId,
+                            enabled = it.enabled,
+                            configJson = it.configJson,
+                        )
+                    },
+                )
+            }
+        }
+
+        appScope.launch {
+            repository.settings.collect { settings ->
+                autoHideToolbarEnabled = settings.autoHideToolbar
+                if (!settings.autoHideToolbar) {
+                    _toolbarVisible.value = true
+                }
+                val isSystemDark =
+                    (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                        Configuration.UI_MODE_NIGHT_YES
+                val darkEnabled = when (settings.themeMode) {
+                    ThemeMode.Dark -> true
+                    ThemeMode.Light -> false
+                    ThemeMode.System -> isSystemDark
+                }
+                val searchTemplate = if (settings.searchEngine == SearchEngine.Custom) {
+                    val custom = settings.customSearchUrl.trim()
+                    when {
+                        custom.isEmpty() -> SearchEngine.Bing.searchUrlTemplate
+                        "%s" in custom -> custom
+                        "{searchTerms}" in custom -> custom.replace("{searchTerms}", "%s")
+                        else -> "$custom%s"
+                    }
+                } else {
+                    settings.searchEngine.searchUrlTemplate
+                }
+                mainHandler.post {
+                    tabManager.setDarkMode(darkEnabled)
+                    tabManager.applyRuntimeSettings(
+                        javaScriptEnabled = settings.javaScriptEnabled,
+                        acceptCookies = settings.acceptCookies,
+                        blockThirdPartyCookies = settings.blockThirdPartyCookies,
+                        textZoomPercent = settings.textZoomPercent,
+                        defaultDesktopUa = settings.defaultUaMode == UserAgentMode.Desktop,
+                        customUa = if (settings.defaultUaMode == UserAgentMode.Custom) settings.customUa else "",
+                        searchEngineUrlTemplate = searchTemplate,
+                    )
+                }
+            }
+        }
+
+        appScope.launch {
+            repository.observeUserscripts()
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    mainHandler.post {
+                        tabManager.forEachLiveWebView { tabId, webView ->
+                            userscriptRuntimeBridge.refreshScriptsForWebView(tabId, webView)
+                        }
+                    }
+                }
+        }
+
+        appScope.launch {
+            tabManager.tabs.collect { tabList ->
+                val currentIds = tabList.map { it.id }.toSet()
+                val removedIds = previousTabIds - currentIds
+                previousTabIds = currentIds
+                if (removedIds.isNotEmpty()) {
+                    mainHandler.post {
+                        removedIds.forEach { removedId ->
+                            userscriptRuntimeBridge.detachWebView(removedId)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun showToast(message: String) {
+        if (message.isBlank()) return
+        toastJob?.cancel()
+        _toastMessage.value = message
+        toastJob = appScope.launch {
+            delay(2600L)
+            if (_toastMessage.value == message) {
+                _toastMessage.value = null
+            }
+        }
+    }
+
+    fun setToolbarVisible(visible: Boolean) {
+        _toolbarVisible.value = visible
+    }
+
+    fun dismissLinkContext() {
+        _pendingLinkContext.value = null
+    }
+
+    fun dismissJsDialog() {
+        _pendingJsDialog.value = null
+    }
+
+    fun exitFullscreenVideo() {
+        val callback = customViewCallback
+        customViewCallback = null
+        _fullscreenVideoView.value = null
+        runCatching { callback?.onCustomViewHidden() }
+    }
+
+    fun requestUserscriptInstall(url: String) {
+        _pendingUserscriptInstallUrl.value = url
+    }
+
+    fun dismissUserscriptInstall() {
+        _pendingUserscriptInstallUrl.value = null
+    }
+
+    fun setPluginEnabled(pluginId: String, enabled: Boolean) {
+        pluginHost.setEnabled(pluginId, enabled)
+        appScope.launch {
+            repository.setPluginEnabled(pluginId, enabled)
+        }
+    }
+
+    fun updatePluginConfig(pluginId: String, configJson: String) {
+        pluginHost.updateConfig(pluginId, configJson)
+        appScope.launch {
+            repository.updatePluginConfig(pluginId, configJson)
+        }
+    }
+
+    fun bindFileChooserHandler(
+        handler: ((ValueCallback<Array<Uri>>?, WebChromeClient.FileChooserParams?) -> Unit)?,
+    ) {
+        fileChooserHandler = handler
+    }
+}
+
+internal fun UserscriptEntity.toInstalledUserscript(): InstalledUserscript {
+    val reparsed = UserscriptMetadataParser.parse(sourceCode)
+    return InstalledUserscript(
+        id = id,
+        metadata = UserscriptMetadata(
+            id = id,
+            name = name,
+            localizedNames = reparsed?.localizedNames.orEmpty(),
+            namespace = namespace,
+            version = version,
+            description = description,
+            author = author,
+            iconUrl = iconUrl,
+            homepageUrl = homepageUrl,
+            supportUrl = supportUrl,
+            updateUrl = updateUrl,
+            downloadUrl = downloadUrl,
+            matches = parseJsonArrayStrings(matchesJson),
+            includes = parseJsonArrayStrings(includesJson),
+            excludes = parseJsonArrayStrings(excludesJson),
+            excludeMatches = parseJsonArrayStrings(excludeMatchesJson),
+            grants = parseJsonArrayStrings(grantsJson),
+            connects = parseJsonArrayStrings(connectsJson),
+            requires = parseJsonArrayStrings(requiresJson),
+            resources = parseUserscriptResources(resourcesJson),
+            runAt = UserscriptRunAt.fromWire(runAt),
+            noFrames = noFrames,
+            metaHeaderText = reparsed?.metaHeaderText.orEmpty(),
+        ),
+        sourceCode = sourceCode,
+        enabled = enabled,
+        installedAt = installedAt,
+        updatedAt = updatedAt,
+    )
+}
+
+internal fun InstalledUserscript.toEntity(): UserscriptEntity {
+    val resObj = JSONObject()
+    metadata.resources.forEach { spec ->
+        resObj.put(spec.name, spec.url)
+    }
+    return UserscriptEntity(
+        id = id,
+        name = metadata.name,
+        namespace = metadata.namespace,
+        version = metadata.version,
+        description = metadata.description,
+        author = metadata.author,
+        iconUrl = metadata.iconUrl,
+        homepageUrl = metadata.homepageUrl,
+        supportUrl = metadata.supportUrl,
+        updateUrl = metadata.updateUrl,
+        downloadUrl = metadata.downloadUrl,
+        matchesJson = JSONArray(metadata.matches).toString(),
+        includesJson = JSONArray(metadata.includes).toString(),
+        excludesJson = JSONArray(metadata.excludes).toString(),
+        excludeMatchesJson = JSONArray(metadata.excludeMatches).toString(),
+        grantsJson = JSONArray(metadata.grants).toString(),
+        connectsJson = JSONArray(metadata.connects).toString(),
+        requiresJson = JSONArray(metadata.requires).toString(),
+        resourcesJson = resObj.toString(),
+        runAt = metadata.runAt.wire,
+        noFrames = metadata.noFrames,
+        sourceCode = sourceCode,
+        enabled = enabled,
+        installedAt = installedAt,
+        updatedAt = updatedAt,
+    )
+}
+
+private fun DownloadRecord.toEntity(): DownloadEntity = DownloadEntity(
+    id = id,
+    fileName = filename,
+    url = url,
+    mimeType = mimeType,
+    totalBytes = totalBytes,
+    downloadedBytes = downloadedBytes,
+    status = status.name,
+    contentUri = contentUri,
+    errorMessage = errorMessage,
+    createdAt = createdAtMs,
+)
+
+private fun DownloadEntity.toRecord(): DownloadRecord = DownloadRecord(
+    id = id,
+    url = url,
+    filename = fileName,
+    mimeType = mimeType,
+    totalBytes = totalBytes,
+    downloadedBytes = downloadedBytes,
+    status = DownloadStatus.entries.firstOrNull { it.name == status } ?: DownloadStatus.Failed,
+    contentUri = contentUri,
+    errorMessage = errorMessage,
+    createdAtMs = createdAt,
+    updatedAtMs = createdAt,
+)
+
+private fun parseJsonArrayStrings(raw: String): List<String> = runCatching {
+    val arr = JSONArray(raw)
+    List(arr.length()) { index -> arr.optString(index) }.filter { it.isNotEmpty() }
+}.getOrDefault(emptyList())
+
+private fun parseUserscriptResources(raw: String): List<UserscriptResourceSpec> = runCatching {
+    val obj = JSONObject(raw)
+    buildList {
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val name = keys.next()
+            val url = obj.optString(name)
+            if (name.isNotBlank() && url.isNotBlank()) {
+                add(UserscriptResourceSpec(name = name, url = url))
+            }
+        }
+    }
+}.getOrDefault(emptyList())
