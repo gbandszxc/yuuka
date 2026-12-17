@@ -956,8 +956,10 @@ class BrowserTabManager(
     }
 
     private fun destroyPooledWebView(pooled: PooledWebView) {
+        userscriptBridge?.detachFromWebView(pooled.tabId, pooled.webView)
         pooled.scriptHandlers.forEach { handler -> runCatching { handler.remove() } }
         pooled.scriptHandlers.clear()
+        (pooled.webView.parent as? android.view.ViewGroup)?.removeView(pooled.webView)
         pooled.webView.apply {
             stopLoading()
             onPause()

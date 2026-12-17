@@ -354,6 +354,10 @@ class YuukaApp : Application() {
                 userscriptRuntimeBridge.attachToWebView(tabId, webView)
             }
 
+            override fun detachFromWebView(tabId: String, webView: WebView) {
+                userscriptRuntimeBridge.detachWebView(tabId, webView)
+            }
+
             override fun onDocumentStart(tabId: String, webView: WebView, url: String) {
                 userscriptRuntimeBridge.onPageStarted(tabId)
             }
@@ -445,10 +449,8 @@ class YuukaApp : Application() {
                 val removedIds = previousTabIds - currentIds
                 previousTabIds = currentIds
                 if (removedIds.isNotEmpty()) {
-                    mainHandler.post {
-                        removedIds.forEach { removedId ->
-                            userscriptRuntimeBridge.detachWebView(removedId)
-                        }
+                    removedIds.forEach { removedId ->
+                        userscriptRuntimeBridge.clearMenuCommands(removedId)
                     }
                 }
             }

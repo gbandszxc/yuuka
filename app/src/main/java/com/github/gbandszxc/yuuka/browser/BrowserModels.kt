@@ -130,6 +130,7 @@ interface DownloadPersistenceSink {
 
 interface UserscriptWebViewBridge {
     fun attachToWebView(tabId: String, webView: WebView)
+    fun detachFromWebView(tabId: String, webView: WebView)
     fun onDocumentStart(tabId: String, webView: WebView, url: String)
     fun onDocumentEnd(tabId: String, webView: WebView, url: String)
 }

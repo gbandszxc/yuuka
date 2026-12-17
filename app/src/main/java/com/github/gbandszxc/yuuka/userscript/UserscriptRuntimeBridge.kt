@@ -14,7 +14,9 @@ import java.io.IOException
 import java.lang.ref.WeakReference
 import java.net.SocketTimeoutException
 import java.util.Base64
+import java.util.Collections
 import java.util.UUID
+import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -52,9 +54,13 @@ class UserscriptRuntimeBridge(
         val activeRequests: ConcurrentHashMap<String, Call> = ConcurrentHashMap(),
         val activeDownloads: ConcurrentHashMap<String, Job> = ConcurrentHashMap(),
         var listenerAttached: Boolean = false,
+        @Volatile var detached: Boolean = false,
+        @Volatile var refreshJob: Job? = null,
     )
 
     private val tabs = ConcurrentHashMap<String, TabRuntime>()
+    private val detachedWebViews: MutableSet<WebView> =
+        Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
     private val _menuCommandsByTab = MutableStateFlow<Map<String, List<RegisteredMenuCommand>>>(emptyMap())
     val menuCommandsByTab: StateFlow<Map<String, List<RegisteredMenuCommand>>> = _menuCommandsByTab.asStateFlow()
 
@@ -62,8 +68,9 @@ class UserscriptRuntimeBridge(
     private var cachedBootstrapJs: String? = null
 
     fun attachToWebView(tabId: String, webView: WebView) {
+        if (detachedWebViews.contains(webView)) return
         val runtime = tabs.compute(tabId) { _, existing ->
-            existing?.apply { webViewRef = WeakReference(webView) }
+            existing?.takeUnless { it.detached }?.apply { webViewRef = WeakReference(webView) }
                 ?: TabRuntime(
                     tabId = tabId,
                     runtimeToken = UUID.randomUUID().toString(),
@@ -72,6 +79,7 @@ class UserscriptRuntimeBridge(
         }!!
 
         runOnMain {
+            if (runtime.detached || detachedWebViews.contains(webView)) return@runOnMain
             if (!runtime.listenerAttached &&
                 WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
             ) {
@@ -92,16 +100,18 @@ class UserscriptRuntimeBridge(
     }
 
     fun refreshScriptsForWebView(tabId: String, webView: WebView): Job {
-        val runtime = tabs.computeIfAbsent(tabId) {
-            TabRuntime(
-                tabId = tabId,
-                runtimeToken = UUID.randomUUID().toString(),
-                webViewRef = WeakReference(webView),
-            )
-        }
-        runtime.webViewRef = WeakReference(webView)
+        if (detachedWebViews.contains(webView)) return Job().apply { complete() }
+        val runtime = tabs.compute(tabId) { _, existing ->
+            existing?.takeUnless { it.detached }?.apply { webViewRef = WeakReference(webView) }
+                ?: TabRuntime(
+                    tabId = tabId,
+                    runtimeToken = UUID.randomUUID().toString(),
+                    webViewRef = WeakReference(webView),
+                )
+        }!!
+        runtime.refreshJob?.cancel()
 
-        return scope.launch {
+        val job = scope.launch {
             val bootstrapAsset = getBootstrapJs(webView.context.applicationContext)
             val enabledScripts = store.getEnabledScripts()
             if (enabledScripts.isEmpty()) {
@@ -114,7 +124,14 @@ class UserscriptRuntimeBridge(
             )
 
             withContext(Dispatchers.Main) {
-                if (runtime.webViewRef.get() !== webView) return@withContext
+                if (
+                    runtime.detached ||
+                    tabs[tabId] !== runtime ||
+                    runtime.webViewRef.get() !== webView ||
+                    detachedWebViews.contains(webView)
+                ) {
+                    return@withContext
+                }
                 runtime.scriptHandlers.forEach { runCatching { it.remove() } }
                 runtime.scriptHandlers.clear()
 
@@ -137,6 +154,8 @@ class UserscriptRuntimeBridge(
                 }
             }
         }
+        runtime.refreshJob = job
+        return job
     }
 
     fun onPageStarted(tabId: String) {
@@ -151,19 +170,31 @@ class UserscriptRuntimeBridge(
     fun detachWebView(tabId: String, webView: WebView? = null) {
         val runtime = tabs.remove(tabId)
         clearMenuCommands(tabId)
-        if (runtime == null) return
+        if (runtime == null) {
+            if (webView != null) {
+                detachedWebViews.add(webView)
+            }
+            return
+        }
 
+        runtime.detached = true
+        runtime.refreshJob?.cancel()
         runtime.activeRequests.values.forEach { runCatching { it.cancel() } }
         runtime.activeRequests.clear()
         runtime.activeDownloads.values.forEach { it.cancel() }
         runtime.activeDownloads.clear()
 
         val targetWebView = webView ?: runtime.webViewRef.get()
+        runtime.webViewRef.clear()
+        val shouldCleanNative = targetWebView != null && detachedWebViews.add(targetWebView)
+        val handlers = runtime.scriptHandlers.toList()
+        runtime.scriptHandlers.clear()
+        if (!shouldCleanNative) return
+
+        // Chromium ScriptHandler.remove() dereferences null native AwContents and SIGSEGVs if called after WebView.destroy().
         runOnMain {
-            runtime.scriptHandlers.forEach { runCatching { it.remove() } }
-            runtime.scriptHandlers.clear()
-            if (targetWebView != null &&
-                runtime.listenerAttached &&
+            handlers.forEach { runCatching { it.remove() } }
+            if (runtime.listenerAttached &&
                 WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
             ) {
                 runCatching { WebViewCompat.removeWebMessageListener(targetWebView, BRIDGE_NAME) }
@@ -172,10 +203,13 @@ class UserscriptRuntimeBridge(
     }
 
     fun invokeMenuCommand(webView: WebView, commandId: String) {
+        if (detachedWebViews.contains(webView)) return
         val script = "window.__yuukaInvokeMenu && window.__yuukaInvokeMenu(" +
             JSONObject.quote(commandId) + ");"
         runOnMain(webView) {
-            webView.evaluateJavascript(script, null)
+            if (!detachedWebViews.contains(webView)) {
+                webView.evaluateJavascript(script, null)
+            }
         }
     }
 
