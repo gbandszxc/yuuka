@@ -39,10 +39,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -78,6 +80,7 @@ import com.github.gbandszxc.yuuka.browser.WebLinkContextTarget
 import com.github.gbandszxc.yuuka.plugin.ReaderArticle
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
+import com.github.gbandszxc.yuuka.ui.components.ClearBrowsingDataDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCapsule
@@ -127,6 +130,8 @@ fun BrowserWorkspace(
     var readerArticle by remember { mutableStateOf<ReaderArticle?>(null) }
     var devToolsVisible by remember { mutableStateOf(false) }
     var devToolsInitialTab by remember { mutableIntStateOf(0) }
+    var homeCustomizeVisible by remember { mutableStateOf(false) }
+    var clearDataVisible by remember { mutableStateOf(false) }
 
     LaunchedEffect(activeTab?.id, isHome) {
         if (findBarVisible) {
@@ -144,6 +149,8 @@ fun BrowserWorkspace(
         menuSheetVisible ||
         readerVisible ||
         devToolsVisible ||
+        homeCustomizeVisible ||
+        clearDataVisible ||
         state.pendingLinkContext != null ||
         state.pendingJsDialog != null
 
@@ -164,10 +171,19 @@ fun BrowserWorkspace(
     }
 
     val colors = LocalYuukaColors.current
-    val tabletTopClearance by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (!state.isCompactWidth && state.toolbarVisible && !isHome) 108.dp else 0.dp,
+    val webTopClearance by androidx.compose.animation.core.animateDpAsState(
+        targetValue = when {
+            !state.isCompactWidth && state.toolbarVisible && !isHome -> 108.dp
+            state.isCompactWidth && state.toolbarVisible && !isHome -> 56.dp
+            else -> 0.dp
+        },
         animationSpec = motion.effectsTween(220),
-        label = "tablet-top-clearance",
+        label = "web-top-clearance",
+    )
+    val webBottomClearance by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (state.isCompactWidth && state.toolbarVisible && !isHome) 54.dp else 0.dp,
+        animationSpec = motion.effectsTween(220),
+        label = "web-bottom-clearance",
     )
 
     Box(modifier = modifier.fillMaxSize().background(colors.canvas)) {
@@ -199,20 +215,45 @@ fun BrowserWorkspace(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
+                    .navigationBarsPadding()
                     .displayCutoutPadding()
-                    .padding(top = tabletTopClearance.coerceAtLeast(0.dp)),
+                    .padding(
+                        top = webTopClearance.coerceAtLeast(0.dp),
+                        bottom = webBottomClearance.coerceAtLeast(0.dp),
+                    ),
             )
 
             if (isHome) {
                 HomePage(
                     state = state,
                     onOpenOmnibox = { omniboxVisible = true },
+                    onOpenHomeCustomize = { homeCustomizeVisible = true },
                     actions = actions,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
 
             if (state.isCompactWidth) {
+                AnimatedVisibility(
+                    visible = !isHome && state.toolbarVisible && !anyModalOpen && !findBarVisible,
+                    enter = fadeIn(motion.effectsTween(160)) + slideInVertically(
+                        animationSpec = motion.effectsTween(200),
+                        initialOffsetY = { -it / 2 },
+                    ),
+                    exit = fadeOut(motion.effectsTween(140)) + slideOutVertically(
+                        animationSpec = motion.effectsTween(160),
+                        targetOffsetY = { -it / 2 },
+                    ),
+                    modifier = Modifier.align(Alignment.TopCenter),
+                ) {
+                    PhoneTopAddressBar(
+                        state = state,
+                        actions = actions,
+                        onOpenOmnibox = { omniboxVisible = true },
+                        onOpenMenu = { menuSheetVisible = true },
+                    )
+                }
+
                 AnimatedVisibility(
                     visible = (state.toolbarVisible || isHome) && !anyModalOpen && !findBarVisible,
                     enter = motion.dockRevealEnter(),
@@ -222,7 +263,6 @@ fun BrowserWorkspace(
                     PhoneBottomDock(
                         state = state,
                         actions = actions,
-                        onOpenOmnibox = { omniboxVisible = true },
                         onOpenTabSwitcher = {
                             actions.onCaptureThumbnail()
                             tabSwitcherVisible = true
@@ -386,6 +426,26 @@ fun BrowserWorkspace(
             actions = actions,
         )
 
+        HomeCustomizationDialog(
+            visible = homeCustomizeVisible,
+            settings = state.settings,
+            hasWallpaper = !state.homeWallpaperPath.isNullOrBlank(),
+            onSaveWallpaperBytes = actions.onSaveHomeWallpaper,
+            onClearWallpaper = actions.onClearHomeWallpaper,
+            onUpdateSettings = actions.onUpdateSettings,
+            onShowToast = actions.onShowToast,
+            onDismiss = { homeCustomizeVisible = false },
+        )
+
+        ClearBrowsingDataDialog(
+            visible = clearDataVisible,
+            onDismiss = { clearDataVisible = false },
+            onConfirm = { selection ->
+                actions.onClearBrowsingData(selection)
+                actions.onShowToast("已清除所选浏览数据")
+            },
+        )
+
         val fullscreenView = state.fullscreenVideoView
         if (fullscreenView != null) {
             Box(
@@ -414,80 +474,58 @@ fun BrowserWorkspace(
 }
 
 @Composable
-private fun PhoneBottomDock(
+private fun PhoneTopAddressBar(
     state: BrowserWorkspaceState,
     actions: BrowserWorkspaceActions,
     onOpenOmnibox: () -> Unit,
-    onOpenTabSwitcher: () -> Unit,
     onOpenMenu: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     val motion = LocalYuukaMotion.current
-    val tab = state.activeTab
-    val isHome = tab?.isHome != false
-    val isIncognito = tab?.isIncognito == true
-    val isLoading = tab?.isLoading == true
-    val capsuleTint = if (isIncognito) colors.incognitoTint else colors.glassTint
+    val tab = state.activeTab ?: return
+    val isIncognito = tab.isIncognito
+    val isLoading = tab.isLoading
+    val isHttps = tab.url.startsWith("https://", ignoreCase = true)
+    val displayTitle = when {
+        tab.title.isNotBlank() -> tab.title
+        else -> extractDisplayHost(tab.url).ifBlank { "正在加载" }
+    }
+    val scriptBadgeCount = state.menuCommands.size
+    val capsuleTint = if (isIncognito) colors.incognitoTint else colors.glassStrong
 
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
+            .statusBarsPadding()
             .displayCutoutPadding()
-            .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+            .padding(horizontal = YuukaSpacing.md, vertical = 4.dp),
     ) {
         GlassCapsule(
             modifier = Modifier
-                .weight(1f)
-                .height(52.dp),
+                .fillMaxWidth()
+                .height(44.dp),
             tint = capsuleTint,
-            shadowElevation = 14.dp,
+            shadowElevation = 10.dp,
             opticalSheen = true,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 6.dp),
+                        .padding(start = YuukaSpacing.md, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    DockIconButton(
-                        icon = YuukaIcons.Back,
-                        contentDescription = "后退",
-                        enabled = tab?.canGoBack == true,
-                        onClick = actions.onGoBack,
-                    )
-                    DockIconButton(
-                        icon = YuukaIcons.Forward,
-                        contentDescription = "前进",
-                        enabled = tab?.canGoForward == true,
-                        onClick = actions.onGoForward,
-                    )
-
-                    val displayUrlText = when {
-                        isHome -> "搜索或输入网址"
-                        tab.title.isNotBlank() -> tab.title
-                        else -> extractDisplayHost(tab.url).ifBlank { "正在加载" }
-                    }
-                    val isHttps = !isHome && tab.url.startsWith("https://", ignoreCase = true)
-                    val scriptBadgeCount = state.menuCommands.size
-
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .height(38.dp)
+                            .height(36.dp)
                             .clip(YuukaShapes.pill)
-                            .background(colors.surfaceSunken.copy(alpha = 0.6f))
-                            .clickable(role = Role.Button, onClick = onOpenOmnibox)
-                            .padding(horizontal = 10.dp),
+                            .clickable(role = Role.Button, onClick = onOpenOmnibox),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             imageVector = when {
-                                isIncognito && isHome -> YuukaIcons.Incognito
-                                isHome -> YuukaIcons.Search
+                                isIncognito -> YuukaIcons.Incognito
                                 isHttps -> YuukaIcons.Lock
                                 else -> YuukaIcons.Globe
                             },
@@ -499,49 +537,51 @@ private fun PhoneBottomDock(
                             },
                             modifier = Modifier.size(15.dp),
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(YuukaSpacing.sm))
                         Text(
-                            text = displayUrlText,
-                            color = if (isHome) colors.textMuted else colors.textPrimary,
+                            text = displayTitle,
+                            color = colors.textPrimary,
                             style = YuukaType.label,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        if (state.enabledUserscripts.isNotEmpty() || scriptBadgeCount > 0) {
-                            Spacer(Modifier.width(4.dp))
-                            Row(
-                                modifier = Modifier
-                                    .clip(YuukaShapes.pill)
-                                    .background(colors.accentSoft)
-                                    .clickable(role = Role.Button, onClick = onOpenMenu)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Icon(
-                                    imageVector = YuukaIcons.Script,
-                                    contentDescription = "油猴脚本",
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(12.dp),
+                    }
+
+                    if (state.enabledUserscripts.isNotEmpty() || scriptBadgeCount > 0) {
+                        Spacer(Modifier.width(4.dp))
+                        Row(
+                            modifier = Modifier
+                                .clip(YuukaShapes.pill)
+                                .background(colors.accentSoft)
+                                .clickable(role = Role.Button, onClick = onOpenMenu)
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                imageVector = YuukaIcons.Script,
+                                contentDescription = "油猴脚本",
+                                tint = colors.accent,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            if (scriptBadgeCount > 0) {
+                                Text(
+                                    text = "$scriptBadgeCount",
+                                    color = colors.accent,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    lineHeight = 12.sp,
                                 )
-                                if (scriptBadgeCount > 0) {
-                                    Text(
-                                        text = "$scriptBadgeCount",
-                                        color = colors.accent,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        lineHeight = 12.sp,
-                                    )
-                                }
                             }
                         }
                     }
 
-                    TabCountButton(
-                        count = state.tabs.size,
-                        isIncognito = isIncognito,
-                        onClick = onOpenTabSwitcher,
+                    DockIconButton(
+                        icon = if (isLoading) YuukaIcons.Close else YuukaIcons.Refresh,
+                        contentDescription = if (isLoading) "停止" else "刷新",
+                        enabled = true,
+                        onClick = { if (isLoading) actions.onStopLoading() else actions.onReload() },
                     )
                 }
 
@@ -561,15 +601,111 @@ private fun PhoneBottomDock(
                 }
             }
         }
+    }
+}
 
-        GlassCircleButton(
-            icon = YuukaIcons.MenuLines,
-            contentDescription = "菜单",
-            onClick = onOpenMenu,
-            size = 50.dp,
-            tint = capsuleTint,
-            shadowElevation = 14.dp,
-        )
+@Composable
+private fun PhoneBottomDock(
+    state: BrowserWorkspaceState,
+    actions: BrowserWorkspaceActions,
+    onOpenTabSwitcher: () -> Unit,
+    onOpenMenu: () -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    val tab = state.activeTab
+    val isHome = tab?.isHome != false
+    val isIncognito = tab?.isIncognito == true
+    val dockColor = when {
+        isIncognito -> colors.incognitoTint.copy(alpha = 0.92f)
+        isHome && !state.homeWallpaperPath.isNullOrBlank() -> colors.glassTint.copy(alpha = 0.72f)
+        else -> colors.glassStrong
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(dockColor),
+    ) {
+        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .displayCutoutPadding()
+                .height(54.dp)
+                .padding(horizontal = YuukaSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                DockIconButton(
+                    icon = YuukaIcons.Back,
+                    contentDescription = "后退",
+                    enabled = tab?.canGoBack == true,
+                    onClick = actions.onGoBack,
+                )
+            }
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                DockIconButton(
+                    icon = YuukaIcons.Forward,
+                    contentDescription = "前进",
+                    enabled = tab?.canGoForward == true,
+                    onClick = actions.onGoForward,
+                )
+            }
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(YuukaShapes.pill)
+                        .clickable(
+                            enabled = !isHome,
+                            role = Role.Button,
+                            onClick = actions.onGoHome,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = YuukaIcons.Home,
+                        contentDescription = "主页",
+                        tint = if (isHome) colors.accent else colors.textPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                TabCountButton(
+                    count = state.tabs.size,
+                    isIncognito = isIncognito,
+                    onClick = onOpenTabSwitcher,
+                )
+            }
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(YuukaShapes.pill)
+                        .clickable(role = Role.Button, onClick = onOpenMenu),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = YuukaIcons.MenuLines,
+                        contentDescription = "菜单",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    if (state.menuCommands.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 8.dp, end = 7.dp)
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(colors.accent),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

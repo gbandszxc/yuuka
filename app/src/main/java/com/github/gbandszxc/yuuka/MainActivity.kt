@@ -356,12 +356,16 @@ private fun YuukaRootHost(
         val motion = LocalYuukaMotion.current
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isCompactWidth = maxWidth < 600.dp
+            val wallpaperPath = remember(settings.homeWallpaperFileName, settings.homeWallpaperUpdatedAt) {
+                app.repository.getWallpaperFile(settings.homeWallpaperFileName)?.absolutePath
+            }
 
             val workspaceState = BrowserWorkspaceState(
                 tabs = tabs,
                 activeTab = activeTab,
                 activeWebView = activeWebView,
                 settings = settings,
+                homeWallpaperPath = wallpaperPath,
                 quickDials = quickDials,
                 bookmarks = bookmarks,
                 history = history,
@@ -422,6 +426,29 @@ private fun YuukaRootHost(
                     },
                     onDeleteQuickDial = { id ->
                         scope.launch { app.repository.deleteQuickDial(id) }
+                    },
+                    onReorderQuickDials = { orderedIds ->
+                        scope.launch { app.repository.reorderQuickDials(orderedIds) }
+                    },
+                    onSaveHomeWallpaper = { bytes ->
+                        scope.launch { app.repository.saveWallpaperBytes(bytes) }
+                    },
+                    onClearHomeWallpaper = {
+                        scope.launch { app.repository.clearWallpaper() }
+                    },
+                    onUpdateSettings = { transform ->
+                        scope.launch { app.repository.updateSettings(transform) }
+                    },
+                    onClearBrowsingData = { selection ->
+                        app.tabManager.clearWebViewData(selection)
+                        scope.launch {
+                            if (selection.clearHistory) {
+                                app.repository.clearHistory()
+                            }
+                            if (selection.clearDownloadRecords) {
+                                app.repository.clearDownloads()
+                            }
+                        }
                     },
                     onSwitchSearchEngine = { engine ->
                         scope.launch {

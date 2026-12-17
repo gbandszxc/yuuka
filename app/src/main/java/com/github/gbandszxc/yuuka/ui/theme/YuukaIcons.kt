@@ -197,26 +197,35 @@ object YuukaIcons {
 
     val Settings: ImageVector by lazy {
         strokeIcon("Settings") {
-            moveTo(15.2f, 12f)
-            arcTo(3.2f, 3.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 8.8f, 12f)
-            arcTo(3.2f, 3.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 15.2f, 12f)
+            moveTo(15f, 12f)
+            arcTo(3f, 3f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9f, 12f)
+            arcTo(3f, 3f, 0f, isMoreThanHalf = true, isPositiveArc = true, 15f, 12f)
             close()
-            moveTo(12f, 3.8f)
-            lineTo(12f, 6f)
-            moveTo(12f, 18f)
-            lineTo(12f, 20.2f)
-            moveTo(3.8f, 12f)
-            lineTo(6f, 12f)
-            moveTo(18f, 12f)
-            lineTo(20.2f, 12f)
-            moveTo(6.2f, 6.2f)
-            lineTo(7.8f, 7.8f)
-            moveTo(16.2f, 16.2f)
-            lineTo(17.8f, 17.8f)
-            moveTo(17.8f, 6.2f)
-            lineTo(16.2f, 7.8f)
-            moveTo(7.8f, 16.2f)
-            lineTo(6.2f, 17.8f)
+            moveTo(10.3f, 2.3f)
+            lineTo(13.7f, 2.3f)
+            lineTo(14.7f, 5.3f)
+            lineTo(17.6f, 4f)
+            lineTo(20f, 6.4f)
+            lineTo(18.7f, 9.3f)
+            lineTo(21.7f, 10.3f)
+            lineTo(21.7f, 13.7f)
+            lineTo(18.7f, 14.7f)
+            lineTo(20f, 17.6f)
+            lineTo(17.6f, 20f)
+            lineTo(14.7f, 18.7f)
+            lineTo(13.7f, 21.7f)
+            lineTo(10.3f, 21.7f)
+            lineTo(9.3f, 18.7f)
+            lineTo(6.4f, 20f)
+            lineTo(4f, 17.6f)
+            lineTo(5.3f, 14.7f)
+            lineTo(2.3f, 13.7f)
+            lineTo(2.3f, 10.3f)
+            lineTo(5.3f, 9.3f)
+            lineTo(4f, 6.4f)
+            lineTo(6.4f, 4f)
+            lineTo(9.3f, 5.3f)
+            close()
         }
     }
 
@@ -482,6 +491,77 @@ object YuukaIcons {
             moveTo(4f, 14f)
             curveTo(6.5f, 7f, 9.5f, 7f, 12f, 14f)
             curveTo(14.5f, 19.5f, 17.5f, 19.5f, 20f, 10f)
+        }
+    }
+
+    val Image: ImageVector by lazy {
+        strokeIcon("Image") {
+            moveTo(4f, 5.5f)
+            lineTo(20f, 5.5f)
+            lineTo(20f, 18.5f)
+            lineTo(4f, 18.5f)
+            close()
+            moveTo(9.5f, 9.5f)
+            arcTo(1.2f, 1.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 7.1f, 9.5f)
+            arcTo(1.2f, 1.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, 9.5f, 9.5f)
+            close()
+            moveTo(5.5f, 17f)
+            lineTo(10.5f, 12f)
+            lineTo(14f, 15.2f)
+            lineTo(16.5f, 12.8f)
+            lineTo(19f, 17f)
+        }
+    }
+
+    val Sliders: ImageVector by lazy {
+        strokeIcon("Sliders") {
+            moveTo(4f, 7f)
+            lineTo(20f, 7f)
+            moveTo(4f, 12f)
+            lineTo(20f, 12f)
+            moveTo(4f, 17f)
+            lineTo(20f, 17f)
+            moveTo(9.5f, 5f)
+            lineTo(9.5f, 9f)
+            moveTo(15.5f, 10f)
+            lineTo(15.5f, 14f)
+            moveTo(10.5f, 15f)
+            lineTo(10.5f, 19f)
+        }
+    }
+
+    val FileDoc: ImageVector by lazy {
+        strokeIcon("FileDoc") {
+            moveTo(6f, 4f)
+            lineTo(14f, 4f)
+            lineTo(18f, 8f)
+            lineTo(18f, 20f)
+            lineTo(6f, 20f)
+            close()
+            moveTo(14f, 4f)
+            lineTo(14f, 8f)
+            lineTo(18f, 8f)
+            moveTo(9f, 12.5f)
+            lineTo(15f, 12.5f)
+            moveTo(9f, 15.8f)
+            lineTo(13.2f, 15.8f)
+        }
+    }
+
+    val Archive: ImageVector by lazy {
+        strokeIcon("Archive") {
+            moveTo(4.5f, 6.5f)
+            lineTo(19.5f, 6.5f)
+            lineTo(19.5f, 10f)
+            lineTo(4.5f, 10f)
+            close()
+            moveTo(6f, 10f)
+            lineTo(18f, 10f)
+            lineTo(18f, 19f)
+            lineTo(6f, 19f)
+            close()
+            moveTo(10f, 13.5f)
+            lineTo(14f, 13.5f)
         }
     }
 

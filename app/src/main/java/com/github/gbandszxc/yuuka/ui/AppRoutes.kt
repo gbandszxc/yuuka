@@ -10,6 +10,7 @@ import com.github.gbandszxc.yuuka.data.db.BookmarkEntity
 import com.github.gbandszxc.yuuka.data.db.HistoryEntity
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
+import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
 import com.github.gbandszxc.yuuka.plugin.ConsoleLogEntry
 import com.github.gbandszxc.yuuka.plugin.PluginRuntimeState
@@ -35,6 +36,7 @@ data class BrowserWorkspaceState(
     val activeTab: BrowserTabState?,
     val activeWebView: WebView?,
     val settings: BrowserSettings,
+    val homeWallpaperPath: String?,
     val quickDials: List<QuickDialEntity>,
     val bookmarks: List<BookmarkEntity>,
     val history: List<HistoryEntity>,
@@ -69,6 +71,11 @@ class BrowserWorkspaceActions(
     val onAddQuickDial: (title: String, url: String) -> Unit,
     val onUpdateQuickDial: (id: String, title: String, url: String) -> Unit,
     val onDeleteQuickDial: (String) -> Unit,
+    val onReorderQuickDials: (List<String>) -> Unit,
+    val onSaveHomeWallpaper: (ByteArray) -> Unit,
+    val onClearHomeWallpaper: () -> Unit,
+    val onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
+    val onClearBrowsingData: (ClearDataSelection) -> Unit,
     val onSwitchSearchEngine: (SearchEngine) -> Unit,
     val onFindInPage: (String) -> Unit,
     val onFindNext: (Boolean) -> Unit,
