@@ -1,0 +1,802 @@
+package com.github.gbandszxc.yuuka.userscript
+
+import android.content.Context
+import android.os.Looper
+import android.webkit.CookieManager
+import android.webkit.WebView
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.ScriptHandler
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.lang.ref.WeakReference
+import java.net.SocketTimeoutException
+import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Credentials
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+
+class UserscriptRuntimeBridge(
+    private val store: UserscriptStore,
+    private val hostActions: UserscriptHostActions,
+    private val okHttpClient: OkHttpClient = OkHttpClient(),
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+) {
+    private class TabRuntime(
+        val tabId: String,
+        val runtimeToken: String,
+        var webViewRef: WeakReference<WebView>,
+        val scriptHandlers: MutableList<ScriptHandler> = mutableListOf(),
+        val activeRequests: ConcurrentHashMap<String, Call> = ConcurrentHashMap(),
+        val activeDownloads: ConcurrentHashMap<String, Job> = ConcurrentHashMap(),
+        var listenerAttached: Boolean = false,
+    )
+
+    private val tabs = ConcurrentHashMap<String, TabRuntime>()
+    private val _menuCommandsByTab = MutableStateFlow<Map<String, List<RegisteredMenuCommand>>>(emptyMap())
+    val menuCommandsByTab: StateFlow<Map<String, List<RegisteredMenuCommand>>> = _menuCommandsByTab.asStateFlow()
+
+    @Volatile
+    private var cachedBootstrapJs: String? = null
+
+    fun attachToWebView(tabId: String, webView: WebView) {
+        val runtime = tabs.compute(tabId) { _, existing ->
+            existing?.apply { webViewRef = WeakReference(webView) }
+                ?: TabRuntime(
+                    tabId = tabId,
+                    runtimeToken = UUID.randomUUID().toString(),
+                    webViewRef = WeakReference(webView),
+                )
+        }!!
+
+        runOnMain {
+            if (!runtime.listenerAttached &&
+                WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+            ) {
+                WebViewCompat.addWebMessageListener(
+                    webView,
+                    BRIDGE_NAME,
+                    setOf("*"),
+                ) { _, message, _, _, replyProxy ->
+                    if (message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
+                    val payload = message.data ?: return@addWebMessageListener
+                    handleBridgeMessage(tabId, payload, replyProxy)
+                }
+                runtime.listenerAttached = true
+            }
+        }
+
+        refreshScriptsForWebView(tabId, webView)
+    }
+
+    fun refreshScriptsForWebView(tabId: String, webView: WebView): Job {
+        val runtime = tabs.computeIfAbsent(tabId) {
+            TabRuntime(
+                tabId = tabId,
+                runtimeToken = UUID.randomUUID().toString(),
+                webViewRef = WeakReference(webView),
+            )
+        }
+        runtime.webViewRef = WeakReference(webView)
+
+        return scope.launch {
+            val bootstrapAsset = getBootstrapJs(webView.context.applicationContext)
+            val enabledScripts = store.getEnabledScripts()
+            if (enabledScripts.isEmpty()) {
+                clearMenuCommands(tabId)
+            }
+            val prepared = buildInjectionScripts(
+                runtimeToken = runtime.runtimeToken,
+                bootstrapAsset = bootstrapAsset,
+                scripts = enabledScripts,
+            )
+
+            withContext(Dispatchers.Main) {
+                if (runtime.webViewRef.get() !== webView) return@withContext
+                runtime.scriptHandlers.forEach { runCatching { it.remove() } }
+                runtime.scriptHandlers.clear()
+
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                    prepared.forEach { jsCode ->
+                        val handler = WebViewCompat.addDocumentStartJavaScript(
+                            webView,
+                            jsCode,
+                            setOf("*"),
+                        )
+                        runtime.scriptHandlers.add(handler)
+                    }
+                }
+
+                val currentUrl = webView.url
+                if (!currentUrl.isNullOrBlank() && currentUrl != "about:blank") {
+                    prepared.forEach { jsCode ->
+                        webView.evaluateJavascript(jsCode, null)
+                    }
+                }
+            }
+        }
+    }
+
+    fun onPageStarted(tabId: String) {
+    }
+
+    fun clearMenuCommands(tabId: String) {
+        _menuCommandsByTab.update { current ->
+            if (tabId in current) current - tabId else current
+        }
+    }
+
+    fun detachWebView(tabId: String, webView: WebView? = null) {
+        val runtime = tabs.remove(tabId)
+        clearMenuCommands(tabId)
+        if (runtime == null) return
+
+        runtime.activeRequests.values.forEach { runCatching { it.cancel() } }
+        runtime.activeRequests.clear()
+        runtime.activeDownloads.values.forEach { it.cancel() }
+        runtime.activeDownloads.clear()
+
+        val targetWebView = webView ?: runtime.webViewRef.get()
+        runOnMain {
+            runtime.scriptHandlers.forEach { runCatching { it.remove() } }
+            runtime.scriptHandlers.clear()
+            if (targetWebView != null &&
+                runtime.listenerAttached &&
+                WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+            ) {
+                runCatching { WebViewCompat.removeWebMessageListener(targetWebView, BRIDGE_NAME) }
+            }
+        }
+    }
+
+    fun invokeMenuCommand(webView: WebView, commandId: String) {
+        val script = "window.__yuukaInvokeMenu && window.__yuukaInvokeMenu(" +
+            JSONObject.quote(commandId) + ");"
+        runOnMain(webView) {
+            webView.evaluateJavascript(script, null)
+        }
+    }
+
+    private suspend fun buildInjectionScripts(
+        runtimeToken: String,
+        bootstrapAsset: String,
+        scripts: List<InstalledUserscript>,
+    ): List<String> {
+        val scriptsJsonArray = JSONArray()
+        val runnerWrappers = ArrayList<String>(scripts.size)
+
+        for (script in scripts) {
+            val cached = store.getCachedResources(script.id)
+            val kvValues = store.getValues(script.id)
+
+            val requiresText = cached
+                .filter { it.kind == CachedUserscriptResource.KIND_REQUIRE }
+                .mapNotNull { it.contentText }
+
+            val resourceTexts = JSONObject()
+            val resourceDataUris = JSONObject()
+            val resourceMetaList = JSONArray()
+
+            for (item in cached) {
+                if (item.kind == CachedUserscriptResource.KIND_RESOURCE) {
+                    if (item.contentText != null) {
+                        resourceTexts.put(item.name, item.contentText)
+                    }
+                    if (item.dataUri != null) {
+                        resourceDataUris.put(item.name, item.dataUri)
+                    }
+                    resourceMetaList.put(
+                        JSONObject().apply {
+                            put("name", item.name)
+                            put("url", item.url)
+                            put("meta", item.url)
+                            put("content", item.contentText ?: "")
+                        },
+                    )
+                }
+            }
+
+            val storageObj = JSONObject()
+            for ((k, rawJson) in kvValues) {
+                val parsed = runCatching {
+                    if (rawJson.isEmpty()) "" else JSONTokener(rawJson).nextValue()
+                }.getOrDefault(rawJson)
+                storageObj.put(k, parsed)
+            }
+
+            val meta = script.metadata
+            scriptsJsonArray.put(
+                JSONObject().apply {
+                    put("id", script.id)
+                    put("name", meta.name)
+                    put("displayName", meta.displayName())
+                    put("namespace", meta.namespace)
+                    put("version", meta.version)
+                    put("description", meta.description)
+                    put("author", meta.author)
+                    put("iconUrl", meta.iconUrl ?: JSONObject.NULL)
+                    put("homepageUrl", meta.homepageUrl ?: JSONObject.NULL)
+                    put("supportUrl", meta.supportUrl ?: JSONObject.NULL)
+                    put("updateUrl", meta.updateUrl ?: JSONObject.NULL)
+                    put("downloadUrl", meta.downloadUrl ?: JSONObject.NULL)
+                    put("matches", JSONArray(meta.matches))
+                    put("includes", JSONArray(meta.includes))
+                    put("excludes", JSONArray(meta.excludes))
+                    put("excludeMatches", JSONArray(meta.excludeMatches))
+                    put("grants", JSONArray(meta.grants))
+                    put("connects", JSONArray(meta.connects))
+                    put("resources", resourceMetaList)
+                    put("runAt", meta.runAt.wire)
+                    put("noFrames", meta.noFrames)
+                    put("metaHeaderText", meta.metaHeaderText)
+                    put("storage", storageObj)
+                    put("resourceTexts", resourceTexts)
+                    put("resourceDataUris", resourceDataUris)
+                },
+            )
+
+            runnerWrappers.add(buildRunnerScript(runtimeToken, script.id, requiresText, script.sourceCode))
+        }
+
+        val configJson = JSONObject().apply {
+            put("token", runtimeToken)
+            put("scripts", scriptsJsonArray)
+        }.toString()
+
+        val bootstrapScript = buildString(configJson.length + bootstrapAsset.length + 96) {
+            append(";(function(){\nconst __YUUKA_RUNTIME_BOOTSTRAP__ = ")
+            append(configJson)
+            append(";\n")
+            append(bootstrapAsset)
+            append("\n})();")
+        }
+
+        return buildList(1 + runnerWrappers.size) {
+            add(bootstrapScript)
+            addAll(runnerWrappers)
+        }
+    }
+
+    // Compiling each script as a native ScriptHandler function avoids eval/new Function CSP rejections.
+    private fun buildRunnerScript(
+        runtimeToken: String,
+        scriptId: String,
+        requiresText: List<String>,
+        sourceCode: String,
+    ): String {
+        val safeSourceName = scriptId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val quotedToken = JSONObject.quote(runtimeToken)
+        val quotedId = JSONObject.quote(scriptId)
+        return buildString {
+            append(";(function(){\n")
+            append("const fn = function(GM_info, GM_getValue, GM_setValue, GM_deleteValue, GM_listValues, ")
+            append("GM_addValueChangeListener, GM_removeValueChangeListener, GM_xmlhttpRequest, GM_download, ")
+            append("GM_addStyle, GM_addElement, GM_getResourceText, GM_getResourceURL, GM_registerMenuCommand, ")
+            append("GM_unregisterMenuCommand, GM_openInTab, GM_setClipboard, GM_notification, GM_log, ")
+            append("GM, unsafeWindow, window) {\n")
+            for (req in requiresText) {
+                append(req)
+                append("\n;\n")
+            }
+            append(sourceCode)
+            append("\n//# sourceURL=yuuka-userscript:///")
+            append(safeSourceName)
+            append(".user.js\n")
+            append("};\n")
+            append("const reg = window[Symbol.for(\"__yuuka_reg_\" + ")
+            append(quotedToken)
+            append(")];\n")
+            append("if (typeof reg === \"function\") reg(")
+            append(quotedToken)
+            append(", ")
+            append(quotedId)
+            append(", fn);\n")
+            append("})();")
+        }
+    }
+
+    private fun handleBridgeMessage(
+        tabId: String,
+        rawMessage: String,
+        replyProxy: JavaScriptReplyProxy,
+    ) {
+        val runtime = tabs[tabId] ?: return
+        val msg = runCatching { JSONObject(rawMessage) }.getOrNull() ?: return
+        if (msg.optString("token") != runtime.runtimeToken) return
+
+        when (msg.optString("type")) {
+            "page_init" -> {
+                clearMenuCommands(tabId)
+            }
+
+            "gm_set_value" -> {
+                val scriptId = msg.optString("scriptId")
+                val key = msg.optString("key")
+                val valueJson = msg.optString("valueJson")
+                if (scriptId.isNotEmpty() && key.isNotEmpty()) {
+                    scope.launch(Dispatchers.IO) {
+                        store.setValue(scriptId, key, valueJson)
+                    }
+                }
+            }
+
+            "gm_delete_value" -> {
+                val scriptId = msg.optString("scriptId")
+                val key = msg.optString("key")
+                if (scriptId.isNotEmpty() && key.isNotEmpty()) {
+                    scope.launch(Dispatchers.IO) {
+                        store.deleteValue(scriptId, key)
+                    }
+                }
+            }
+
+            "register_menu_command" -> {
+                val cmd = RegisteredMenuCommand(
+                    tabId = tabId,
+                    scriptId = msg.optString("scriptId"),
+                    scriptName = msg.optString("scriptName"),
+                    commandId = msg.optString("commandId"),
+                    caption = msg.optString("caption"),
+                )
+                if (cmd.commandId.isNotEmpty()) {
+                    _menuCommandsByTab.update { current ->
+                        val existing = current[tabId].orEmpty()
+                        val replaced = existing.filterNot { it.commandId == cmd.commandId } + cmd
+                        current + (tabId to replaced)
+                    }
+                }
+            }
+
+            "unregister_menu_command" -> {
+                val commandId = msg.optString("commandId")
+                if (commandId.isNotEmpty()) {
+                    _menuCommandsByTab.update { current ->
+                        val existing = current[tabId] ?: return@update current
+                        val filtered = existing.filterNot { it.commandId == commandId }
+                        if (filtered.isEmpty()) current - tabId else current + (tabId to filtered)
+                    }
+                }
+            }
+
+            "gm_open_in_tab" -> {
+                val url = msg.optString("url")
+                val active = msg.optBoolean("active", true)
+                if (url.isNotEmpty()) {
+                    scope.launch(Dispatchers.Main) {
+                        hostActions.openTab(url, active)
+                    }
+                }
+            }
+
+            "gm_set_clipboard" -> {
+                val text = msg.optString("text", "")
+                scope.launch(Dispatchers.Main) {
+                    hostActions.copyToClipboard(text)
+                }
+            }
+
+            "gm_notification" -> {
+                val title = msg.optString("title", "")
+                val text = msg.optString("text", "")
+                scope.launch(Dispatchers.Main) {
+                    hostActions.showNotification(title, text)
+                }
+            }
+
+            "gm_xhr" -> handleGmXhr(runtime, msg, replyProxy)
+
+            "gm_xhr_abort" -> {
+                val reqId = msg.optString("reqId")
+                runtime.activeRequests.remove(reqId)?.cancel()
+            }
+
+            "gm_download_url" -> handleGmDownloadUrl(runtime, msg, replyProxy)
+
+            "gm_download_blob" -> handleGmDownloadBlob(runtime, msg, replyProxy)
+
+            "gm_download_abort" -> {
+                val reqId = msg.optString("reqId")
+                runtime.activeDownloads.remove(reqId)?.cancel()
+            }
+        }
+    }
+
+    private fun handleGmXhr(
+        runtime: TabRuntime,
+        msg: JSONObject,
+        replyProxy: JavaScriptReplyProxy,
+    ) {
+        val reqId = msg.optString("reqId")
+        val url = msg.optString("url")
+        if (reqId.isEmpty() || url.isEmpty()) return
+
+        val method = msg.optString("method", "GET").uppercase()
+        val headersObj = msg.optJSONObject("headers")
+        val timeoutMs = msg.optLong("timeout", 0L)
+        val responseType = msg.optString("responseType", "").lowercase()
+        val overrideMimeType = msg.optString("overrideMimeType", "").ifBlank { null }
+        val anonymous = msg.optBoolean("anonymous", false)
+        val user = msg.optString("user", "").ifBlank { null }
+        val password = msg.optString("password", "").ifBlank { null }
+        val dataIsBase64 = msg.optBoolean("dataIsBase64", false)
+        val dataText = if (msg.isNull("dataText")) null else msg.optString("dataText", "")
+        val dataBase64 = if (msg.isNull("dataBase64")) null else msg.optString("dataBase64", "")
+
+        scope.launch(Dispatchers.IO) {
+            var call: Call? = null
+            try {
+                val requestBuilder = Request.Builder().url(url)
+                val headerMap = LinkedHashMap<String, String>()
+                if (headersObj != null) {
+                    val keys = headersObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val v = headersObj.optString(k, "")
+                        headerMap[k] = v
+                        requestBuilder.header(k, v)
+                    }
+                }
+
+                if (headerMap.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                    requestBuilder.header("User-Agent", DEFAULT_USER_AGENT)
+                }
+
+                val cookieManager = runCatching { CookieManager.getInstance() }.getOrNull()
+                if (!anonymous &&
+                    cookieManager != null &&
+                    headerMap.keys.none { it.equals("Cookie", ignoreCase = true) }
+                ) {
+                    val cookie = cookieManager.getCookie(url)
+                    if (!cookie.isNullOrBlank()) {
+                        requestBuilder.header("Cookie", cookie)
+                    }
+                }
+
+                if (!user.isNullOrEmpty() &&
+                    headerMap.keys.none { it.equals("Authorization", ignoreCase = true) }
+                ) {
+                    requestBuilder.header("Authorization", Credentials.basic(user, password.orEmpty()))
+                }
+
+                val contentTypeHeader = headerMap.entries
+                    .firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
+                    ?.value
+
+                val allowsBody = method != "GET" && method != "HEAD"
+                val requestBody = if (allowsBody) {
+                    val bodyBytes = when {
+                        dataIsBase64 && dataBase64 != null -> Base64.getDecoder().decode(dataBase64)
+                        dataText != null -> dataText.toByteArray(Charsets.UTF_8)
+                        method == "POST" || method == "PUT" || method == "PATCH" -> ByteArray(0)
+                        else -> null
+                    }
+                    if (bodyBytes != null) {
+                        val mediaType = (contentTypeHeader ?: if (dataIsBase64) {
+                            "application/octet-stream"
+                        } else {
+                            "text/plain; charset=utf-8"
+                        }).toMediaTypeOrNull()
+                        bodyBytes.toRequestBody(mediaType)
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
+
+                requestBuilder.method(method, requestBody)
+
+                val client = if (timeoutMs > 0L) {
+                    okHttpClient.newBuilder()
+                        .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                        .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                        .build()
+                } else {
+                    okHttpClient
+                }
+
+                call = client.newCall(requestBuilder.build())
+                runtime.activeRequests[reqId] = call
+
+                call.execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    if (!anonymous && cookieManager != null) {
+                        response.headers("Set-Cookie").forEach { setCookie ->
+                            cookieManager.setCookie(finalUrl, setCookie)
+                        }
+                    }
+
+                    val rawHeaders = buildString {
+                        val headers = response.headers
+                        for (i in 0 until headers.size) {
+                            if (i > 0) append("\r\n")
+                            append(headers.name(i)).append(": ").append(headers.value(i))
+                        }
+                    }
+
+                    postReply(
+                        replyProxy,
+                        JSONObject().apply {
+                            put("type", "gm_xhr_event")
+                            put("reqId", reqId)
+                            put("event", "readystatechange")
+                            put("readyState", 2)
+                            put("status", response.code)
+                            put("statusText", response.message)
+                            put("responseHeaders", rawHeaders)
+                            put("finalUrl", finalUrl)
+                        },
+                    )
+
+                    val body = response.body
+                    val totalBytes = body?.contentLength() ?: -1L
+                    val buffer = ByteArrayOutputStream()
+                    if (body != null) {
+                        body.byteStream().use { input ->
+                            val chunk = ByteArray(8192)
+                            var loaded = 0L
+                            var lastProgressAt = 0L
+                            while (true) {
+                                val read = input.read(chunk)
+                                if (read < 0) break
+                                buffer.write(chunk, 0, read)
+                                loaded += read
+                                val now = System.currentTimeMillis()
+                                if (now - lastProgressAt >= 120L) {
+                                    lastProgressAt = now
+                                    postReply(
+                                        replyProxy,
+                                        JSONObject().apply {
+                                            put("type", "gm_xhr_event")
+                                            put("reqId", reqId)
+                                            put("event", "progress")
+                                            put("lengthComputable", totalBytes > 0L)
+                                            put("loaded", loaded)
+                                            put("total", if (totalBytes > 0L) totalBytes else 0L)
+                                            put("finalUrl", finalUrl)
+                                            put("status", response.code)
+                                            put("statusText", response.message)
+                                            put("responseHeaders", rawHeaders)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    val bytes = buffer.toByteArray()
+                    val effectiveMediaType = overrideMimeType?.toMediaTypeOrNull() ?: body?.contentType()
+                    val mimeType = effectiveMediaType?.let { "${it.type}/${it.subtype}" }
+                        ?: "application/octet-stream"
+                    val charset = effectiveMediaType?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
+
+                    val loadPayload = JSONObject().apply {
+                        put("type", "gm_xhr_event")
+                        put("reqId", reqId)
+                        put("event", "load")
+                        put("status", response.code)
+                        put("statusText", response.message)
+                        put("responseHeaders", rawHeaders)
+                        put("finalUrl", finalUrl)
+                        put("mimeType", mimeType)
+                        if (responseType == "blob" || responseType == "arraybuffer") {
+                            put("bodyBase64", Base64.getEncoder().encodeToString(bytes))
+                        } else {
+                            put("bodyText", String(bytes, charset))
+                        }
+                    }
+                    postReply(replyProxy, loadPayload)
+                }
+            } catch (err: IOException) {
+                val eventName = when {
+                    call?.isCanceled() == true -> "abort"
+                    err is SocketTimeoutException -> "timeout"
+                    else -> "error"
+                }
+                postReply(
+                    replyProxy,
+                    JSONObject().apply {
+                        put("type", "gm_xhr_event")
+                        put("reqId", reqId)
+                        put("event", eventName)
+                        put("errorMessage", err.message ?: eventName)
+                    },
+                )
+            } catch (err: Throwable) {
+                if (err is CancellationException) throw err
+                postReply(
+                    replyProxy,
+                    JSONObject().apply {
+                        put("type", "gm_xhr_event")
+                        put("reqId", reqId)
+                        put("event", "error")
+                        put("errorMessage", err.message ?: "Request failed")
+                    },
+                )
+            } finally {
+                runtime.activeRequests.remove(reqId)
+            }
+        }
+    }
+
+    private fun handleGmDownloadUrl(
+        runtime: TabRuntime,
+        msg: JSONObject,
+        replyProxy: JavaScriptReplyProxy,
+    ) {
+        val reqId = msg.optString("reqId")
+        val url = msg.optString("url")
+        val filename = msg.optString("filename", "download").ifBlank { "download" }
+        if (reqId.isEmpty() || url.isEmpty()) return
+
+        val headersMap = LinkedHashMap<String, String>()
+        val headersObj = msg.optJSONObject("headers")
+        if (headersObj != null) {
+            val keys = headersObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                headersMap[k] = headersObj.optString(k, "")
+            }
+        }
+        if (headersMap.keys.none { it.equals("Cookie", ignoreCase = true) }) {
+            val cookie = runCatching { CookieManager.getInstance()?.getCookie(url) }.getOrNull()
+            if (!cookie.isNullOrBlank()) {
+                headersMap["Cookie"] = cookie
+            }
+        }
+
+        val job = scope.launch(Dispatchers.IO) {
+            try {
+                var lastProgressAt = 0L
+                val result = hostActions.downloadUrl(url, filename, headersMap) { loaded, total ->
+                    val now = System.currentTimeMillis()
+                    if (now - lastProgressAt >= 100L || (total > 0L && loaded >= total)) {
+                        lastProgressAt = now
+                        scope.launch(Dispatchers.Main) {
+                            runCatching {
+                                replyProxy.postMessage(
+                                    JSONObject().apply {
+                                        put("type", "gm_download_progress")
+                                        put("reqId", reqId)
+                                        put("lengthComputable", total > 0L)
+                                        put("loaded", loaded)
+                                        put("total", if (total > 0L) total else 0L)
+                                    }.toString(),
+                                )
+                            }
+                        }
+                    }
+                }
+                result.fold(
+                    onSuccess = {
+                        postReply(
+                            replyProxy,
+                            JSONObject().apply {
+                                put("type", "gm_download_done")
+                                put("reqId", reqId)
+                            },
+                        )
+                    },
+                    onFailure = { err ->
+                        postReply(
+                            replyProxy,
+                            JSONObject().apply {
+                                put("type", "gm_download_error")
+                                put("reqId", reqId)
+                                put("error", "not_succeeded")
+                                put("details", err.message ?: "Download failed")
+                            },
+                        )
+                    },
+                )
+            } catch (err: CancellationException) {
+                throw err
+            } finally {
+                runtime.activeDownloads.remove(reqId)
+            }
+        }
+        runtime.activeDownloads[reqId] = job
+    }
+
+    private fun handleGmDownloadBlob(
+        runtime: TabRuntime,
+        msg: JSONObject,
+        replyProxy: JavaScriptReplyProxy,
+    ) {
+        val reqId = msg.optString("reqId")
+        val filename = msg.optString("filename", "download").ifBlank { "download" }
+        val mimeType = msg.optString("mimeType", "application/octet-stream")
+            .ifBlank { "application/octet-stream" }
+        val base64Data = msg.optString("base64", "")
+        if (reqId.isEmpty()) return
+
+        val job = scope.launch(Dispatchers.IO) {
+            try {
+                val result = hostActions.downloadBlob(base64Data, mimeType, filename)
+                result.fold(
+                    onSuccess = {
+                        postReply(
+                            replyProxy,
+                            JSONObject().apply {
+                                put("type", "gm_download_done")
+                                put("reqId", reqId)
+                            },
+                        )
+                    },
+                    onFailure = { err ->
+                        postReply(
+                            replyProxy,
+                            JSONObject().apply {
+                                put("type", "gm_download_error")
+                                put("reqId", reqId)
+                                put("error", "not_succeeded")
+                                put("details", err.message ?: "Blob save failed")
+                            },
+                        )
+                    },
+                )
+            } catch (err: CancellationException) {
+                throw err
+            } finally {
+                runtime.activeDownloads.remove(reqId)
+            }
+        }
+        runtime.activeDownloads[reqId] = job
+    }
+
+    // JavaScriptReplyProxy must be invoked on the main thread and can expire after page navigation.
+    private suspend fun postReply(replyProxy: JavaScriptReplyProxy, payload: JSONObject) {
+        withContext(Dispatchers.Main) {
+            runCatching { replyProxy.postMessage(payload.toString()) }
+        }
+    }
+
+    private fun getBootstrapJs(context: Context): String {
+        cachedBootstrapJs?.let { return it }
+        return synchronized(this) {
+            cachedBootstrapJs ?: context.assets.open(BOOTSTRAP_ASSET_NAME)
+                .bufferedReader(Charsets.UTF_8)
+                .use { it.readText() }
+                .also { cachedBootstrapJs = it }
+        }
+    }
+
+    private fun runOnMain(webView: WebView? = null, block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else if (webView != null) {
+            webView.post(block)
+        } else {
+            scope.launch(Dispatchers.Main) { block() }
+        }
+    }
+
+    companion object {
+        const val BRIDGE_NAME = "__yuukaGmBridge"
+        private const val BOOTSTRAP_ASSET_NAME = "userscript_bootstrap.js"
+        private const val DEFAULT_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Yuuka/1.0 Safari/537.36"
+    }
+}
