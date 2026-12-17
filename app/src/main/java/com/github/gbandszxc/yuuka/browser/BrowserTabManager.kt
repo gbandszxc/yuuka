@@ -30,6 +30,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.github.gbandszxc.yuuka.plugin.ConsoleLogEntry
 import com.github.gbandszxc.yuuka.plugin.ExternalSchemeDecision
+import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
 import com.github.gbandszxc.yuuka.plugin.PluginHost
 import com.github.gbandszxc.yuuka.plugin.PluginIds
 import com.github.gbandszxc.yuuka.plugin.ReaderArticle
@@ -170,21 +171,46 @@ class BrowserTabManager(
         }
     }
 
-    fun clearAllWebViewData() {
+    fun clearWebViewData(selection: ClearDataSelection) {
         runCatching {
             liveWebViews.values.forEach { pooled ->
-                pooled.webView.clearCache(true)
-                pooled.webView.clearFormData()
-                pooled.webView.clearHistory()
+                if (selection.clearCache) {
+                    pooled.webView.clearCache(true)
+                }
+                if (selection.clearFormData) {
+                    pooled.webView.clearFormData()
+                }
+                if (selection.clearHistory) {
+                    pooled.webView.clearHistory()
+                }
             }
-            android.webkit.WebStorage.getInstance().deleteAllData()
-            val cm = CookieManager.getInstance()
-            cm.removeAllCookies(null)
-            cm.flush()
+            if (selection.clearSiteStorage) {
+                android.webkit.WebStorage.getInstance().deleteAllData()
+            }
+            if (selection.clearCookies) {
+                val cm = CookieManager.getInstance()
+                cm.removeAllCookies(null)
+                cm.flush()
+            }
         }
-        _tabs.update { current ->
-            current.map { it.copy(canGoBack = false, canGoForward = false) }
+        if (selection.clearHistory) {
+            _tabs.update { current ->
+                current.map { it.copy(canGoBack = false, canGoForward = false) }
+            }
         }
+    }
+
+    fun clearAllWebViewData() {
+        clearWebViewData(
+            ClearDataSelection(
+                clearHistory = true,
+                clearCache = true,
+                clearCookies = true,
+                clearSiteStorage = true,
+                clearFormData = true,
+                clearDownloadRecords = false,
+            ),
+        )
     }
 
     fun forEachLiveWebView(action: (tabId: String, webView: WebView) -> Unit) {

@@ -115,11 +115,20 @@ interface HistoryDao {
 
 @Dao
 interface QuickDialDao {
+    @Query("SELECT * FROM quick_dials WHERE deletedAt IS NULL ORDER BY position ASC")
+    fun observeActive(): Flow<List<QuickDialEntity>>
+
+    @Query("SELECT * FROM quick_dials WHERE deletedAt IS NULL ORDER BY position ASC")
+    suspend fun getActive(): List<QuickDialEntity>
+
     @Query("SELECT * FROM quick_dials ORDER BY position ASC")
     fun observeAll(): Flow<List<QuickDialEntity>>
 
     @Query("SELECT * FROM quick_dials ORDER BY position ASC")
     suspend fun getAll(): List<QuickDialEntity>
+
+    @Query("SELECT * FROM quick_dials WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): QuickDialEntity?
 
     @Query("SELECT COUNT(*) FROM quick_dials")
     suspend fun count(): Int
@@ -130,6 +139,9 @@ interface QuickDialDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(entities: List<QuickDialEntity>)
 
+    @Query("UPDATE quick_dials SET deletedAt = :deletedAt, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun markDeleted(id: String, deletedAt: Long, updatedAt: Long)
+
     @Query("DELETE FROM quick_dials WHERE id = :id")
     suspend fun deleteById(id: String)
 
@@ -139,7 +151,9 @@ interface QuickDialDao {
     @Transaction
     suspend fun replaceAll(entities: List<QuickDialEntity>) {
         clearAll()
-        upsertAll(entities)
+        if (entities.isNotEmpty()) {
+            upsertAll(entities)
+        }
     }
 }
 

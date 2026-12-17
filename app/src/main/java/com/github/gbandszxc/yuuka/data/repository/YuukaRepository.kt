@@ -15,6 +15,7 @@ import com.github.gbandszxc.yuuka.data.db.UserscriptResourceEntity
 import com.github.gbandszxc.yuuka.data.db.UserscriptValueEntity
 import com.github.gbandszxc.yuuka.data.db.WebDavConfigEntity
 import com.github.gbandszxc.yuuka.data.db.YuukaDatabase
+import com.github.gbandszxc.yuuka.data.sync.HomeWallpaperSyncPayload
 import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.data.sync.SyncedSetting
 import com.github.gbandszxc.yuuka.data.sync.UserProfileSyncPayload
@@ -42,6 +43,7 @@ class YuukaRepository(context: Context) {
     private val appContext = context.applicationContext
     private val db = YuukaDatabase.getInstance(appContext)
     private val avatarDir = File(appContext.filesDir, AVATARS_DIR).apply { mkdirs() }
+    private val wallpapersDir = File(appContext.filesDir, WALLPAPERS_DIR).apply { mkdirs() }
     private val webDavClient = WebDavClient()
     private val webDavSyncEngine = WebDavSyncEngine(webDavClient)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -280,18 +282,21 @@ class YuukaRepository(context: Context) {
     }
 
     fun observeQuickDials(): Flow<List<QuickDialEntity>> {
-        return db.quickDialDao().observeAll()
+        return db.quickDialDao().observeActive()
     }
 
     suspend fun addQuickDial(title: String, url: String): QuickDialEntity {
         ensureSeeded()
-        val current = db.quickDialDao().getAll()
+        val now = System.currentTimeMillis()
+        val current = db.quickDialDao().getActive()
         val nextPos = (current.maxOfOrNull { it.position } ?: -1) + 1
         val item = QuickDialEntity(
             id = UUID.randomUUID().toString(),
             title = title.trim().ifEmpty { url.trim() },
             url = url.trim(),
             position = nextPos,
+            updatedAt = now,
+            deletedAt = null,
         )
         db.quickDialDao().upsert(item)
         return item
@@ -299,30 +304,35 @@ class YuukaRepository(context: Context) {
 
     suspend fun updateQuickDial(id: String, title: String, url: String) {
         ensureSeeded()
-        val existing = db.quickDialDao().getAll().firstOrNull { it.id == id } ?: return
+        val now = System.currentTimeMillis()
+        val existing = db.quickDialDao().getById(id) ?: return
         db.quickDialDao().upsert(
             existing.copy(
                 title = title.trim().ifEmpty { url.trim() },
                 url = url.trim(),
+                updatedAt = now,
+                deletedAt = null,
             ),
         )
     }
 
     suspend fun deleteQuickDial(id: String) {
         ensureSeeded()
-        db.quickDialDao().deleteById(id)
+        val now = System.currentTimeMillis()
+        db.quickDialDao().markDeleted(id, deletedAt = now, updatedAt = now)
     }
 
     suspend fun reorderQuickDials(orderedIds: List<String>) {
         ensureSeeded()
-        val existingById = db.quickDialDao().getAll().associateBy { it.id }
+        val now = System.currentTimeMillis()
+        val existingById = db.quickDialDao().getActive().associateBy { it.id }
         val orderedSet = orderedIds.toHashSet()
         val reordered = orderedIds.mapIndexedNotNull { idx, id ->
-            existingById[id]?.copy(position = idx)
+            existingById[id]?.copy(position = idx, updatedAt = now)
         }
         val remaining = existingById.values
             .filter { it.id !in orderedSet }
-            .mapIndexed { idx, item -> item.copy(position = reordered.size + idx) }
+            .mapIndexed { idx, item -> item.copy(position = reordered.size + idx, updatedAt = now) }
         db.quickDialDao().upsertAll(reordered + remaining)
     }
 
@@ -531,8 +541,52 @@ class YuukaRepository(context: Context) {
 
     fun getAvatarFile(fileName: String? = null): File? {
         val name = fileName?.takeIf { it.isNotBlank() } ?: return null
-        val file = resolveSafeAvatarFile(sanitizeAvatarFileName(name))
+        val file = resolveSafeAvatarFile(sanitizeFileName(name, DEFAULT_AVATAR_NAME))
         return file.takeIf { it.exists() && it.isFile }
+    }
+
+    fun getWallpaperFile(fileName: String? = null): File? {
+        val name = fileName?.takeIf { it.isNotBlank() } ?: return null
+        val file = resolveSafeWallpaperFile(sanitizeFileName(name, DEFAULT_WALLPAPER_NAME))
+        return file.takeIf { it.exists() && it.isFile }
+    }
+
+    suspend fun saveWallpaperBytes(
+        bytes: ByteArray,
+        fileName: String = DEFAULT_WALLPAPER_NAME,
+    ): String {
+        return withContext(Dispatchers.IO) {
+            val safeName = sanitizeFileName(fileName, DEFAULT_WALLPAPER_NAME)
+            val currentName = getCurrentSettings().homeWallpaperFileName
+            if (currentName != null && currentName != safeName) {
+                runCatching { resolveSafeWallpaperFile(currentName).delete() }
+            }
+            resolveSafeWallpaperFile(safeName).writeBytes(bytes)
+            val now = System.currentTimeMillis()
+            updateSettings {
+                it.copy(
+                    homeWallpaperFileName = safeName,
+                    homeWallpaperUpdatedAt = now,
+                )
+            }
+            safeName
+        }
+    }
+
+    suspend fun clearWallpaper() {
+        withContext(Dispatchers.IO) {
+            val currentName = getCurrentSettings().homeWallpaperFileName
+            if (currentName != null) {
+                runCatching { resolveSafeWallpaperFile(currentName).delete() }
+            }
+            val now = System.currentTimeMillis()
+            updateSettings {
+                it.copy(
+                    homeWallpaperFileName = null,
+                    homeWallpaperUpdatedAt = now,
+                )
+            }
+        }
     }
 
     fun observeWebDavConfig(): Flow<WebDavConfigSummary?> {
@@ -548,6 +602,7 @@ class YuukaRepository(context: Context) {
                     syncBookmarks = it.syncBookmarks,
                     syncProfile = it.syncProfile,
                     syncUserscripts = it.syncUserscripts,
+                    syncHome = it.syncHome,
                     lastSyncAt = it.lastSyncAt,
                     lastSyncStatus = it.lastSyncStatus,
                 )
@@ -567,6 +622,7 @@ class YuukaRepository(context: Context) {
             syncBookmarks = entity.syncBookmarks,
             syncProfile = entity.syncProfile,
             syncUserscripts = entity.syncUserscripts,
+            syncHome = entity.syncHome,
             lastSyncAt = entity.lastSyncAt,
             lastSyncStatus = entity.lastSyncStatus,
         )
@@ -593,6 +649,7 @@ class YuukaRepository(context: Context) {
         syncBookmarks: Boolean,
         syncProfile: Boolean,
         syncUserscripts: Boolean,
+        syncHome: Boolean = true,
     ) {
         val existing = db.webDavConfigDao().get()
         val encryptedPassword = when {
@@ -612,6 +669,7 @@ class YuukaRepository(context: Context) {
                 syncBookmarks = syncBookmarks,
                 syncProfile = syncProfile,
                 syncUserscripts = syncUserscripts,
+                syncHome = syncHome,
                 lastSyncAt = existing?.lastSyncAt,
                 lastSyncStatus = existing?.lastSyncStatus,
             ),
@@ -675,6 +733,7 @@ class YuukaRepository(context: Context) {
                 syncBookmarks = config.syncBookmarks,
                 syncProfile = config.syncProfile,
                 syncUserscripts = config.syncUserscripts,
+                syncHome = config.syncHome,
             )
 
             val localSnapshot = buildLocalSnapshot()
@@ -729,12 +788,27 @@ class YuukaRepository(context: Context) {
             updatedAt = profileEntity?.updatedAt ?: 0L,
         )
         val userscripts = db.userscriptDao().getAll()
+        val currentSettings = mapEntitiesToSettings(settingEntities)
+        val quickDials = db.quickDialDao().getAll()
+        val wallpaperFile = currentSettings.homeWallpaperFileName?.let { fileName ->
+            getWallpaperFile(fileName)
+        }
+        val wallpaperBytes = withContext(Dispatchers.IO) {
+            wallpaperFile?.takeIf { it.exists() }?.readBytes()
+        }
+        val wallpaperPayload = HomeWallpaperSyncPayload(
+            fileName = if (wallpaperBytes != null) wallpaperFile?.name else null,
+            updatedAt = currentSettings.homeWallpaperUpdatedAt,
+        )
         return WebDavSyncSnapshot(
             settings = settingsMap,
             bookmarks = bookmarks,
             profile = profilePayload,
             avatarBytes = avatarBytes,
             userscripts = userscripts,
+            quickDials = quickDials,
+            wallpaper = wallpaperPayload,
+            wallpaperBytes = wallpaperBytes,
         )
     }
 
@@ -757,7 +831,7 @@ class YuukaRepository(context: Context) {
         }
         if (syncScope.syncProfile) {
             val safeAvatarName = if (snapshot.profile.avatarFileName != null && snapshot.avatarBytes != null) {
-                val name = sanitizeAvatarFileName(snapshot.profile.avatarFileName)
+                val name = sanitizeFileName(snapshot.profile.avatarFileName, DEFAULT_AVATAR_NAME)
                 withContext(Dispatchers.IO) {
                     resolveSafeAvatarFile(name).writeBytes(snapshot.avatarBytes)
                 }
@@ -771,7 +845,7 @@ class YuukaRepository(context: Context) {
                 }
                 null
             } else {
-                sanitizeAvatarFileName(snapshot.profile.avatarFileName)
+                sanitizeFileName(snapshot.profile.avatarFileName, DEFAULT_AVATAR_NAME)
             }
             db.userProfileDao().upsert(
                 UserProfileEntity(
@@ -785,6 +859,40 @@ class YuukaRepository(context: Context) {
         }
         if (syncScope.syncUserscripts) {
             db.userscriptDao().replaceAll(snapshot.userscripts)
+        }
+        if (syncScope.syncHome) {
+            db.quickDialDao().replaceAll(snapshot.quickDials)
+            db.settingDao().upsert(SettingEntity(KEY_QUICK_DIAL_SEEDED, "true"))
+
+            val targetWallName = if (snapshot.wallpaper.fileName != null && snapshot.wallpaperBytes != null) {
+                val name = sanitizeFileName(snapshot.wallpaper.fileName, DEFAULT_WALLPAPER_NAME)
+                withContext(Dispatchers.IO) {
+                    resolveSafeWallpaperFile(name).writeBytes(snapshot.wallpaperBytes)
+                }
+                name
+            } else if (snapshot.wallpaper.fileName == null) {
+                val existingName = getCurrentSettings().homeWallpaperFileName
+                if (existingName != null) {
+                    withContext(Dispatchers.IO) {
+                        runCatching { resolveSafeWallpaperFile(existingName).delete() }
+                    }
+                }
+                null
+            } else {
+                sanitizeFileName(snapshot.wallpaper.fileName, DEFAULT_WALLPAPER_NAME)
+            }
+
+            settingsMutex.withLock {
+                val ts = snapshot.wallpaper.updatedAt
+                db.settingDao().upsertAll(
+                    listOf(
+                        SettingEntity(KEY_HOME_WALLPAPER_FILE, targetWallName.orEmpty()),
+                        SettingEntity("$SETTING_TS_PREFIX$KEY_HOME_WALLPAPER_FILE", ts.toString()),
+                        SettingEntity(KEY_HOME_WALLPAPER_UPDATED_AT, ts.toString()),
+                        SettingEntity("$SETTING_TS_PREFIX$KEY_HOME_WALLPAPER_UPDATED_AT", ts.toString()),
+                    ),
+                )
+            }
         }
     }
 
@@ -851,6 +959,12 @@ class YuukaRepository(context: Context) {
             KEY_ACCEPT_COOKIES to settings.acceptCookies.toString(),
             KEY_DO_NOT_TRACK to settings.doNotTrack.toString(),
             KEY_BLOCK_THIRD_PARTY_COOKIES to settings.blockThirdPartyCookies.toString(),
+            KEY_HOME_SHOW_LOGO to settings.homeShowLogo.toString(),
+            KEY_HOME_GRID_COLUMNS to settings.homeGridColumns.coerceIn(4, 6).toString(),
+            KEY_HOME_GRID_ROWS to settings.homeGridRows.coerceIn(3, 4).toString(),
+            KEY_HOME_WALLPAPER_FILE to settings.homeWallpaperFileName.orEmpty(),
+            KEY_HOME_WALLPAPER_UPDATED_AT to settings.homeWallpaperUpdatedAt.toString(),
+            KEY_MENU_ACTIONS to settings.menuActionIds.joinToString(","),
         )
     }
 
@@ -860,6 +974,11 @@ class YuukaRepository(context: Context) {
         val maxTs = SETTING_KEYS.maxOfOrNull { key ->
             map["$SETTING_TS_PREFIX$key"]?.toLongOrNull() ?: 0L
         } ?: 0L
+        val menuIds = if (map.containsKey(KEY_MENU_ACTIONS)) {
+            MenuActionCatalog.sanitize(map[KEY_MENU_ACTIONS].orEmpty())
+        } else {
+            defaults.menuActionIds
+        }
         return BrowserSettings(
             themeMode = enumOrDefault(map[KEY_THEME_MODE], defaults.themeMode),
             motionPreset = enumOrDefault(map[KEY_MOTION_PRESET], defaults.motionPreset),
@@ -875,6 +994,15 @@ class YuukaRepository(context: Context) {
             doNotTrack = map[KEY_DO_NOT_TRACK]?.toBooleanStrictOrNull() ?: defaults.doNotTrack,
             blockThirdPartyCookies = map[KEY_BLOCK_THIRD_PARTY_COOKIES]?.toBooleanStrictOrNull()
                 ?: defaults.blockThirdPartyCookies,
+            homeShowLogo = map[KEY_HOME_SHOW_LOGO]?.toBooleanStrictOrNull() ?: defaults.homeShowLogo,
+            homeGridColumns = (map[KEY_HOME_GRID_COLUMNS]?.toIntOrNull() ?: defaults.homeGridColumns)
+                .coerceIn(4, 6),
+            homeGridRows = (map[KEY_HOME_GRID_ROWS]?.toIntOrNull() ?: defaults.homeGridRows)
+                .coerceIn(3, 4),
+            homeWallpaperFileName = map[KEY_HOME_WALLPAPER_FILE]?.takeIf { it.isNotBlank() },
+            homeWallpaperUpdatedAt = map[KEY_HOME_WALLPAPER_UPDATED_AT]?.toLongOrNull()
+                ?: defaults.homeWallpaperUpdatedAt,
+            menuActionIds = menuIds,
             updatedAt = maxTs,
         )
     }
@@ -903,18 +1031,27 @@ class YuukaRepository(context: Context) {
         )
     }
 
-    private fun sanitizeAvatarFileName(raw: String?): String {
+    private fun sanitizeFileName(raw: String?, fallback: String): String {
         val base = raw?.let { File(it).name }?.trim().orEmpty()
-        return if (base.isEmpty() || base == "." || base == "..") DEFAULT_AVATAR_NAME else base
+        return if (base.isEmpty() || base == "." || base == "..") fallback else base
     }
 
-    private fun resolveSafeAvatarFile(safeName: String): File {
-        val candidate = File(avatarDir, safeName)
-        val dirCanonical = avatarDir.canonicalFile
+    private fun resolveSafeFile(dir: File, safeName: String): File {
+        val candidate = File(dir, safeName)
+        val dirCanonical = dir.canonicalFile
         val candidateCanonical = candidate.canonicalFile
-        require(candidateCanonical.parentFile == dirCanonical) { "Invalid avatar path" }
+        require(candidateCanonical.parentFile == dirCanonical) { "Invalid path" }
         return candidate
     }
+
+    private fun sanitizeAvatarFileName(raw: String?): String =
+        sanitizeFileName(raw, DEFAULT_AVATAR_NAME)
+
+    private fun resolveSafeAvatarFile(safeName: String): File =
+        resolveSafeFile(avatarDir, safeName)
+
+    private fun resolveSafeWallpaperFile(safeName: String): File =
+        resolveSafeFile(wallpapersDir, safeName)
 
     private inline fun <reified T : Enum<T>> enumOrDefault(raw: String?, default: T): T {
         if (raw.isNullOrBlank()) return default
@@ -923,7 +1060,9 @@ class YuukaRepository(context: Context) {
 
     companion object {
         private const val AVATARS_DIR = "avatars"
+        private const val WALLPAPERS_DIR = "wallpapers"
         private const val DEFAULT_AVATAR_NAME = "avatar.png"
+        private const val DEFAULT_WALLPAPER_NAME = "home_wallpaper.jpg"
         private const val KEY_QUICK_DIAL_SEEDED = "internal.quick_dial_seeded"
         private const val SETTING_TS_PREFIX = "settings_ts."
 
@@ -939,6 +1078,12 @@ class YuukaRepository(context: Context) {
         private const val KEY_ACCEPT_COOKIES = "settings.accept_cookies"
         private const val KEY_DO_NOT_TRACK = "settings.do_not_track"
         private const val KEY_BLOCK_THIRD_PARTY_COOKIES = "settings.block_third_party_cookies"
+        private const val KEY_HOME_SHOW_LOGO = "settings.home_show_logo"
+        private const val KEY_HOME_GRID_COLUMNS = "settings.home_grid_columns"
+        private const val KEY_HOME_GRID_ROWS = "settings.home_grid_rows"
+        private const val KEY_HOME_WALLPAPER_FILE = "settings.home_wallpaper_file"
+        private const val KEY_HOME_WALLPAPER_UPDATED_AT = "settings.home_wallpaper_updated_at"
+        private const val KEY_MENU_ACTIONS = "settings.menu_actions"
 
         private val SETTING_KEYS = listOf(
             KEY_THEME_MODE,
@@ -953,6 +1098,12 @@ class YuukaRepository(context: Context) {
             KEY_ACCEPT_COOKIES,
             KEY_DO_NOT_TRACK,
             KEY_BLOCK_THIRD_PARTY_COOKIES,
+            KEY_HOME_SHOW_LOGO,
+            KEY_HOME_GRID_COLUMNS,
+            KEY_HOME_GRID_ROWS,
+            KEY_HOME_WALLPAPER_FILE,
+            KEY_HOME_WALLPAPER_UPDATED_AT,
+            KEY_MENU_ACTIONS,
         )
 
         private val DEFAULT_QUICK_DIALS = listOf(

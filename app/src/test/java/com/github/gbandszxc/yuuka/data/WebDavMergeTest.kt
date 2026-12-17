@@ -1,6 +1,8 @@
 package com.github.gbandszxc.yuuka.data
 
 import com.github.gbandszxc.yuuka.data.db.BookmarkEntity
+import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
+import com.github.gbandszxc.yuuka.data.sync.HomeWallpaperSyncPayload
 import com.github.gbandszxc.yuuka.data.sync.SyncedSetting
 import com.github.gbandszxc.yuuka.data.sync.UserProfileSyncPayload
 import com.github.gbandszxc.yuuka.data.sync.WebDavSyncEngine
@@ -141,6 +143,40 @@ class WebDavMergeTest {
             WebDavSyncEngine.serializeSettingsJson(settings),
         )
         assertEquals(settings, parsedSettings)
+    }
+
+    @Test
+    fun mergeQuickDialsAndHomePayloadRoundTrip() {
+        val local = listOf(
+            QuickDialEntity("d1", "Local New", "https://a.test", 0, updatedAt = 300L),
+            QuickDialEntity("d2", "Deleted Local", "https://b.test", 1, updatedAt = 400L, deletedAt = 400L),
+            QuickDialEntity("d3", "Old Delete", "https://c.test", 2, updatedAt = 100L, deletedAt = 100L),
+        )
+        val remote = listOf(
+            QuickDialEntity("d1", "Remote Old", "https://a.test", 0, updatedAt = 200L),
+            QuickDialEntity("d2", "Still Active", "https://b.test", 1, updatedAt = 350L),
+            QuickDialEntity("d3", "Recreated Remote", "https://c.test", 2, updatedAt = 500L),
+            QuickDialEntity("d4", "Remote Only", "https://d.test", 3, updatedAt = 250L),
+        )
+
+        val merged = WebDavSyncEngine.mergeQuickDials(local, remote).associateBy { it.id }
+        assertEquals(4, merged.size)
+        assertEquals("Local New", merged.getValue("d1").title)
+        assertEquals(400L, merged.getValue("d2").deletedAt)
+        assertNull(merged.getValue("d3").deletedAt)
+        assertEquals("Recreated Remote", merged.getValue("d3").title)
+        assertEquals("Remote Only", merged.getValue("d4").title)
+
+        val roundTrippedDials = WebDavSyncEngine.parseQuickDialsJson(
+            WebDavSyncEngine.serializeQuickDialsJson(merged.values.toList()),
+        )
+        assertEquals(merged.values.toList(), roundTrippedDials)
+
+        val wall = HomeWallpaperSyncPayload(fileName = "home_wallpaper.jpg", updatedAt = 888L)
+        val parsedWall = WebDavSyncEngine.parseWallpaperMetaJson(
+            WebDavSyncEngine.serializeWallpaperMetaJson(wall),
+        )
+        assertEquals(wall, parsedWall)
     }
 
     private fun bookmark(

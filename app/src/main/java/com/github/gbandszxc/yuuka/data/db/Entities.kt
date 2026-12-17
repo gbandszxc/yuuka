@@ -50,6 +50,8 @@ data class QuickDialEntity(
     val title: String,
     val url: String,
     val position: Int,
+    val updatedAt: Long = 0L,
+    val deletedAt: Long? = null,
 )
 
 @Entity(tableName = "userscripts")
@@ -138,6 +140,7 @@ data class WebDavConfigEntity(
     val syncBookmarks: Boolean,
     val syncProfile: Boolean,
     val syncUserscripts: Boolean,
+    val syncHome: Boolean = true,
     val lastSyncAt: Long?,
     val lastSyncStatus: String?,
 )

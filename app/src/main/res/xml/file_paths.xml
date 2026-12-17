@@ -3,5 +3,6 @@
     <cache-path name="webview_inspect" path="webview-inspect/" />
     <cache-path name="app_updates" path="app-updates/" />
     <files-path name="avatars" path="avatars/" />
+    <files-path name="wallpapers" path="wallpapers/" />
     <external-path name="external_downloads" path="Download/Yuuka/" />
 </paths>

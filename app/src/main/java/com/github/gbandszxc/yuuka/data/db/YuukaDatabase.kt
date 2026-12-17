@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -19,7 +21,7 @@ import androidx.room.RoomDatabase
         WebDavConfigEntity::class,
         UserProfileEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class YuukaDatabase : RoomDatabase() {
@@ -39,6 +41,14 @@ abstract class YuukaDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: YuukaDatabase? = null
 
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE quick_dials ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE quick_dials ADD COLUMN deletedAt INTEGER")
+                db.execSQL("ALTER TABLE webdav_config ADD COLUMN syncHome INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
         fun getInstance(context: Context): YuukaDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -46,6 +56,7 @@ abstract class YuukaDatabase : RoomDatabase() {
                     YuukaDatabase::class.java,
                     "yuuka.db",
                 )
+                    .addMigrations(MIGRATION_1_2)
                     .fallbackToDestructiveMigration(false)
                     .build()
                     .also { INSTANCE = it }
