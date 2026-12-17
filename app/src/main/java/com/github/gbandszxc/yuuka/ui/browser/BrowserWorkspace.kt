@@ -166,7 +166,7 @@ fun BrowserWorkspace(
     val colors = LocalYuukaColors.current
     val tabletTopClearance by androidx.compose.animation.core.animateDpAsState(
         targetValue = if (!state.isCompactWidth && state.toolbarVisible && !isHome) 108.dp else 0.dp,
-        animationSpec = motion.spatialSpring(),
+        animationSpec = motion.effectsTween(220),
         label = "tablet-top-clearance",
     )
 
@@ -200,7 +200,7 @@ fun BrowserWorkspace(
                     .fillMaxSize()
                     .statusBarsPadding()
                     .displayCutoutPadding()
-                    .padding(top = tabletTopClearance),
+                    .padding(top = tabletTopClearance.coerceAtLeast(0.dp)),
             )
 
             if (isHome) {
@@ -554,7 +554,7 @@ private fun PhoneBottomDock(
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .fillMaxWidth(progressFraction)
+                            .fillMaxWidth(progressFraction.coerceIn(0f, 1f))
                             .height(2.dp)
                             .background(if (isIncognito) Color(0xFF9D7BFF) else colors.accent),
                     )
@@ -793,7 +793,7 @@ private fun TabletTopChrome(
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .fillMaxWidth(progressFraction)
+                            .fillMaxWidth(progressFraction.coerceIn(0f, 1f))
                             .height(2.dp)
                             .background(if (isIncognito) Color(0xFF9D7BFF) else colors.accent),
                     )
