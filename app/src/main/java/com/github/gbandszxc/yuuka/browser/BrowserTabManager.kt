@@ -1,0 +1,1147 @@
+package com.github.gbandszxc.yuuka.browser
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.ProfileStore
+import androidx.webkit.ScriptHandler
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.github.gbandszxc.yuuka.plugin.ConsoleLogEntry
+import com.github.gbandszxc.yuuka.plugin.ExternalSchemeDecision
+import com.github.gbandszxc.yuuka.plugin.PluginHost
+import com.github.gbandszxc.yuuka.plugin.PluginIds
+import com.github.gbandszxc.yuuka.plugin.ReaderArticle
+import com.github.gbandszxc.yuuka.plugin.ReaderPlugin
+import com.github.gbandszxc.yuuka.plugin.SniffedMediaCandidate
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+
+class BrowserTabManager(
+    private val context: Context,
+    private val callbacks: BrowserTabHostCallbacks,
+    private val pluginHost: PluginHost,
+    private val userscriptBridge: UserscriptWebViewBridge? = null,
+    private val maxLiveWebViews: Int = 6,
+) {
+    private data class PooledWebView(
+        val tabId: String,
+        val webView: WebView,
+        val isIncognito: Boolean,
+        val scriptHandlers: MutableList<ScriptHandler> = mutableListOf(),
+    )
+
+    private data class ClosedTabEntry(
+        val state: BrowserTabState,
+        val index: Int,
+        val savedBundle: Bundle?,
+    )
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val _tabs = MutableStateFlow<List<BrowserTabState>>(emptyList())
+    val tabs: StateFlow<List<BrowserTabState>> = _tabs.asStateFlow()
+
+    private val _activeTabId = MutableStateFlow<String?>(null)
+    val activeTabId: StateFlow<String?> = _activeTabId.asStateFlow()
+
+    private val _sniffedMediaByTab = MutableStateFlow<Map<String, List<SniffedMediaItem>>>(emptyMap())
+    val sniffedMediaByTab: StateFlow<Map<String, List<SniffedMediaItem>>> = _sniffedMediaByTab.asStateFlow()
+
+    private val _devtoolsLogs = MutableStateFlow<List<ConsoleLogEntry>>(emptyList())
+    val devtoolsLogs: StateFlow<List<ConsoleLogEntry>> = _devtoolsLogs.asStateFlow()
+
+    private val _canReopenClosedTab = MutableStateFlow(false)
+    val canReopenClosedTab: StateFlow<Boolean> = _canReopenClosedTab.asStateFlow()
+
+    val activeTab: BrowserTabState?
+        get() {
+            val id = _activeTabId.value ?: return null
+            return _tabs.value.firstOrNull { it.id == id }
+        }
+
+    var searchEngineUrlTemplate: String = "https://www.bing.com/search?q=%s"
+
+    @Volatile
+    private var darkModeEnabled: Boolean = false
+
+    private var jsEnabled: Boolean = true
+    private var cookiesEnabled: Boolean = true
+    private var blockThirdPartyCookies: Boolean = false
+    private var textZoomPercent: Int = 100
+    private var defaultDesktopUa: Boolean = false
+    private var customUserAgent: String = ""
+    private var defaultMobileUserAgent: String? = null
+    private val liveWebViews = LinkedHashMap<String, PooledWebView>(16, 0.75f, true)
+    private val savedWebViewBundles = HashMap<String, Bundle>()
+    private val closedTabStack = ArrayDeque<ClosedTabEntry>()
+
+    init {
+        pluginHost.onAdBlockedListener = { tabId ->
+            updateTab(tabId) { tab -> tab.copy(blockedAdsCount = tab.blockedAdsCount + 1) }
+        }
+        pluginHost.onMediaSniffedListener = { candidate ->
+            recordSniffedMedia(candidate)
+        }
+        scope.launch {
+            pluginHost.states.collect {
+                liveWebViews.values.forEach { pooled ->
+                    syncDocumentStartScripts(pooled)
+                }
+            }
+        }
+    }
+
+    fun setDarkMode(enabled: Boolean) {
+        if (darkModeEnabled == enabled) return
+        darkModeEnabled = enabled
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            liveWebViews.values.forEach { pooled ->
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(pooled.webView.settings, enabled)
+            }
+        }
+    }
+
+    fun applyRuntimeSettings(
+        javaScriptEnabled: Boolean,
+        acceptCookies: Boolean,
+        blockThirdPartyCookies: Boolean,
+        textZoomPercent: Int,
+        defaultDesktopUa: Boolean,
+        customUa: String,
+        searchEngineUrlTemplate: String,
+    ) {
+        this.jsEnabled = javaScriptEnabled
+        this.cookiesEnabled = acceptCookies
+        this.blockThirdPartyCookies = blockThirdPartyCookies
+        this.textZoomPercent = textZoomPercent.coerceIn(50, 200)
+        this.defaultDesktopUa = defaultDesktopUa
+        this.customUserAgent = customUa.trim()
+        this.searchEngineUrlTemplate = searchEngineUrlTemplate
+
+        runCatching {
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(acceptCookies)
+            liveWebViews.values.forEach { pooled ->
+                cm.setAcceptThirdPartyCookies(pooled.webView, acceptCookies && !blockThirdPartyCookies)
+            }
+        }
+        liveWebViews.forEach { (tabId, pooled) ->
+            val isDesktop = _tabs.value.firstOrNull { it.id == tabId }?.isDesktopUa ?: defaultDesktopUa
+            pooled.webView.settings.apply {
+                this.javaScriptEnabled = javaScriptEnabled
+                this.textZoom = this@BrowserTabManager.textZoomPercent
+                applyUserAgent(this, isDesktop)
+            }
+        }
+    }
+
+    fun clearAllWebViewData() {
+        runCatching {
+            liveWebViews.values.forEach { pooled ->
+                pooled.webView.clearCache(true)
+                pooled.webView.clearFormData()
+                pooled.webView.clearHistory()
+            }
+            android.webkit.WebStorage.getInstance().deleteAllData()
+            val cm = CookieManager.getInstance()
+            cm.removeAllCookies(null)
+            cm.flush()
+        }
+        _tabs.update { current ->
+            current.map { it.copy(canGoBack = false, canGoForward = false) }
+        }
+    }
+
+    fun forEachLiveWebView(action: (tabId: String, webView: WebView) -> Unit) {
+        liveWebViews.forEach { (tabId, pooled) -> action(tabId, pooled.webView) }
+    }
+
+    fun captureActiveThumbnail() {
+        val id = _activeTabId.value ?: return
+        val wv = liveWebViews[id]?.webView ?: return
+        captureThumbnail(id, wv)
+    }
+
+    fun createTab(
+        url: String? = null,
+        isIncognito: Boolean = false,
+        switchTo: Boolean = true,
+    ): String {
+        val tabId = UUID.randomUUID().toString()
+        val resolvedUrl = url?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            resolveInputToUrl(it, searchEngineUrlTemplate)
+        }
+        if (resolvedUrl != null && isUserscriptInstallUrl(resolvedUrl)) {
+            callbacks.onUserscriptInstallUrlDetected(resolvedUrl)
+            if (_tabs.value.isNotEmpty()) {
+                return _activeTabId.value ?: _tabs.value.first().id
+            }
+        }
+        val effectiveUrl = resolvedUrl?.takeUnless { isUserscriptInstallUrl(it) }
+        val newTab = BrowserTabState(
+            id = tabId,
+            url = effectiveUrl.orEmpty(),
+            title = "",
+            isHome = effectiveUrl == null,
+            isIncognito = isIncognito,
+            isLoading = effectiveUrl != null,
+            isDesktopUa = defaultDesktopUa,
+        )
+        _tabs.update { it + newTab }
+        if (switchTo || _activeTabId.value == null) {
+            selectTab(tabId)
+        } else if (effectiveUrl != null) {
+            getOrCreateWebView(tabId, isIncognito)
+        }
+        return tabId
+    }
+
+    fun selectTab(tabId: String) {
+        val targetTab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        val previousId = _activeTabId.value
+        if (previousId == tabId && liveWebViews.containsKey(tabId)) {
+            return
+        }
+        if (previousId != null && previousId != tabId) {
+            liveWebViews[previousId]?.let { oldPooled ->
+                captureThumbnail(previousId, oldPooled.webView)
+                oldPooled.webView.onPause()
+                callbacks.onDetachWebViewFromTab(previousId, oldPooled.webView)
+            }
+        }
+        _activeTabId.value = tabId
+        val webView = getOrCreateWebView(tabId, targetTab.isIncognito)
+        webView.onResume()
+        callbacks.onAttachWebViewToTab(tabId, webView)
+    }
+
+    fun navigate(tabId: String, rawInput: String) {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return
+        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        val targetUrl = resolveInputToUrl(trimmed, searchEngineUrlTemplate)
+        if (isUserscriptInstallUrl(targetUrl)) {
+            callbacks.onUserscriptInstallUrlDetected(targetUrl)
+            return
+        }
+        updateTab(tabId) {
+            it.copy(
+                url = targetUrl,
+                isHome = false,
+                isLoading = true,
+                progress = 10,
+                blockedAdsCount = 0,
+            )
+        }
+        clearTabSniffedMedia(tabId)
+        getOrCreateWebView(tabId, tab.isIncognito).loadUrl(targetUrl)
+    }
+
+    fun openUrlInActiveOrNewTab(url: String, isIncognito: Boolean? = null): String {
+        val current = activeTab
+        if (current != null && (isIncognito == null || current.isIncognito == isIncognito)) {
+            navigate(current.id, url)
+            return current.id
+        }
+        return createTab(url = url, isIncognito = isIncognito ?: false, switchTo = true)
+    }
+
+    fun goHome(tabId: String) {
+        liveWebViews[tabId]?.webView?.stopLoading()
+        updateTab(tabId) {
+            it.copy(
+                url = "",
+                title = "",
+                isHome = true,
+                isLoading = false,
+                progress = 0,
+                findMatchIndex = 0,
+                findMatchCount = 0,
+            )
+        }
+    }
+
+    fun reload(tabId: String) {
+        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        if (tab.isHome && tab.url.isBlank()) return
+        val wv = getOrCreateWebView(tabId, tab.isIncognito)
+        if (wv.url.isNullOrBlank() && tab.url.isNotBlank()) {
+            wv.loadUrl(tab.url)
+        } else {
+            wv.reload()
+        }
+    }
+
+    fun stopLoading(tabId: String) {
+        liveWebViews[tabId]?.webView?.stopLoading()
+        updateTab(tabId) { it.copy(isLoading = false) }
+    }
+
+    fun goBack(tabId: String): Boolean {
+        val wv = liveWebViews[tabId]?.webView ?: return false
+        if (wv.canGoBack()) {
+            wv.goBack()
+            return true
+        }
+        return false
+    }
+
+    fun goForward(tabId: String): Boolean {
+        val wv = liveWebViews[tabId]?.webView ?: return false
+        if (wv.canGoForward()) {
+            wv.goForward()
+            return true
+        }
+        return false
+    }
+
+    fun toggleDesktopUa(tabId: String) {
+        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        val nextDesktop = !tab.isDesktopUa
+        updateTab(tabId) { it.copy(isDesktopUa = nextDesktop) }
+        liveWebViews[tabId]?.webView?.let { wv ->
+            applyUserAgent(wv.settings, nextDesktop)
+            if (!tab.isHome) {
+                wv.reload()
+            }
+        }
+    }
+
+    fun closeTab(tabId: String) {
+        val currentList = _tabs.value
+        val index = currentList.indexOfFirst { it.id == tabId }
+        if (index < 0) return
+        val targetTab = currentList[index]
+
+        val pooled = liveWebViews.remove(tabId)
+        val bundle = if (!targetTab.isIncognito && pooled != null) {
+            Bundle().also { pooled.webView.saveState(it) }
+        } else {
+            savedWebViewBundles.remove(tabId)
+        }
+        if (pooled != null) {
+            if (_activeTabId.value == tabId) {
+                callbacks.onDetachWebViewFromTab(tabId, pooled.webView)
+            }
+            destroyPooledWebView(pooled)
+        }
+
+        if (!targetTab.isIncognito) {
+            if (closedTabStack.size >= MAX_CLOSED_STACK) {
+                closedTabStack.removeFirst()
+            }
+            closedTabStack.addLast(ClosedTabEntry(targetTab, index, bundle))
+            _canReopenClosedTab.value = true
+        } else {
+            savedWebViewBundles.remove(tabId)
+        }
+
+        _sniffedMediaByTab.update { it - tabId }
+
+        val remaining = currentList.filterNot { it.id == tabId }
+        _tabs.value = remaining
+
+        if (targetTab.isIncognito && remaining.none { it.isIncognito }) {
+            cleanupIncognitoProfile()
+        }
+
+        if (remaining.isEmpty()) {
+            _activeTabId.value = null
+            createTab(url = null, isIncognito = false, switchTo = true)
+            return
+        }
+
+        if (_activeTabId.value == tabId) {
+            val nextIdx = index.coerceAtMost(remaining.lastIndex)
+            selectTab(remaining[nextIdx].id)
+        }
+    }
+
+    fun reopenLastClosedTab(): String? {
+        val entry = closedTabStack.removeLastOrNull() ?: return null
+        _canReopenClosedTab.value = closedTabStack.isNotEmpty()
+        val restored = entry.state.copy(isLoading = false, progress = 0)
+        if (entry.savedBundle != null) {
+            savedWebViewBundles[restored.id] = entry.savedBundle
+        }
+        _tabs.update { current ->
+            val mutable = current.toMutableList()
+            val insertAt = entry.index.coerceIn(0, mutable.size)
+            mutable.add(insertAt, restored)
+            mutable
+        }
+        selectTab(restored.id)
+        return restored.id
+    }
+
+    fun closeAllIncognitoTabs() {
+        val incognitoIds = _tabs.value.filter { it.isIncognito }.map { it.id }
+        incognitoIds.forEach { closeTab(it) }
+    }
+
+    fun findInPage(tabId: String, query: String) {
+        val wv = liveWebViews[tabId]?.webView ?: return
+        if (query.isEmpty()) {
+            clearFindInPage(tabId)
+        } else {
+            wv.findAllAsync(query)
+        }
+    }
+
+    fun findNext(tabId: String, forward: Boolean = true) {
+        liveWebViews[tabId]?.webView?.findNext(forward)
+    }
+
+    fun clearFindInPage(tabId: String) {
+        liveWebViews[tabId]?.webView?.clearMatches()
+        updateTab(tabId) { it.copy(findMatchIndex = 0, findMatchCount = 0) }
+    }
+
+    fun extractReaderArticle(tabId: String, onResult: (ReaderArticle?) -> Unit) {
+        val wv = liveWebViews[tabId]?.webView
+        val script = pluginHost.buildReaderExtractJs() ?: ReaderPlugin.EXTRACT_EXPRESSION_JS
+        if (wv == null) {
+            onResult(null)
+            return
+        }
+        wv.evaluateJavascript(script) { raw ->
+            onResult(ReaderPlugin.parseArticleJson(raw))
+        }
+    }
+
+    fun evaluateJavascript(tabId: String, script: String, onResult: ((String?) -> Unit)? = null) {
+        val wv = liveWebViews[tabId]?.webView
+        if (wv == null) {
+            onResult?.invoke(null)
+            return
+        }
+        wv.evaluateJavascript(script) { value -> onResult?.invoke(value) }
+    }
+
+    fun clearDevToolsLogs() {
+        _devtoolsLogs.value = emptyList()
+    }
+
+    fun clearTabSniffedMedia(tabId: String) {
+        _sniffedMediaByTab.update { it - tabId }
+        updateTab(tabId) { it.copy(sniffedMediaCount = 0) }
+    }
+
+    fun openExternalUrl(url: String): Boolean {
+        if (url.isBlank()) return false
+        return try {
+            val intent = if (url.startsWith("intent://", ignoreCase = true)) {
+                Intent.parseUri(url, Intent.URI_INTENT_SCHEME).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    component = null
+                    selector = null
+                }
+            } else {
+                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val resolved = intent.resolveActivity(context.packageManager)
+            if (resolved != null) {
+                context.startActivity(intent)
+                true
+            } else {
+                val fallbackUrl = intent.getStringExtra("browser_fallback_url")
+                if (!fallbackUrl.isNullOrBlank() &&
+                    (fallbackUrl.startsWith("http://") || fallbackUrl.startsWith("https://"))
+                ) {
+                    openUrlInActiveOrNewTab(fallbackUrl)
+                    true
+                } else {
+                    false
+                }
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun getLiveWebView(tabId: String): WebView? = liveWebViews[tabId]?.webView
+
+    fun destroyAll() {
+        liveWebViews.values.toList().forEach { pooled ->
+            if (_activeTabId.value == pooled.tabId) {
+                callbacks.onDetachWebViewFromTab(pooled.tabId, pooled.webView)
+            }
+            destroyPooledWebView(pooled)
+        }
+        liveWebViews.clear()
+        savedWebViewBundles.clear()
+        scope.cancel()
+    }
+
+    private fun getOrCreateWebView(tabId: String, isIncognito: Boolean): WebView {
+        liveWebViews[tabId]?.let { return it.webView }
+        val webView = createConfiguredWebView(tabId, isIncognito)
+        val pooled = PooledWebView(tabId = tabId, webView = webView, isIncognito = isIncognito)
+        liveWebViews[tabId] = pooled
+        syncDocumentStartScripts(pooled)
+        evictLruIfNeeded(keepTabId = tabId)
+
+        val savedBundle = savedWebViewBundles.remove(tabId)
+        val tab = _tabs.value.firstOrNull { it.id == tabId }
+        if (savedBundle != null) {
+            webView.restoreState(savedBundle)
+        } else if (tab != null && !tab.isHome && tab.url.isNotBlank()) {
+            webView.loadUrl(tab.url)
+        }
+        return webView
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createConfiguredWebView(tabId: String, isIncognito: Boolean): WebView {
+        val webView = WebView(context)
+        if (isIncognito && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            // Must be applied before any WebView navigation or storage access.
+            runCatching { WebViewCompat.setProfile(webView, INCOGNITO_PROFILE_NAME) }
+        }
+        webView.setLayerType(View.LAYER_TYPE_NONE, null)
+
+        val settings = webView.settings
+        if (defaultMobileUserAgent == null) {
+            defaultMobileUserAgent = settings.userAgentString
+        }
+        settings.javaScriptEnabled = jsEnabled
+        settings.domStorageEnabled = true
+        settings.useWideViewPort = true
+        settings.loadWithOverviewMode = true
+        settings.mediaPlaybackRequiresUserGesture = false
+        settings.setSupportMultipleWindows(true)
+        settings.javaScriptCanOpenWindowsAutomatically = true
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        settings.builtInZoomControls = true
+        settings.displayZoomControls = false
+        settings.allowFileAccess = false
+        settings.allowContentAccess = true
+        settings.textZoom = textZoomPercent
+        runCatching {
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(cookiesEnabled)
+            cm.setAcceptThirdPartyCookies(webView, cookiesEnabled && !blockThirdPartyCookies)
+        }
+        if (isIncognito) {
+            settings.cacheMode = WebSettings.LOAD_NO_CACHE
+            @Suppress("DEPRECATION")
+            settings.saveFormData = false
+        }
+
+        val isDesktop = _tabs.value.firstOrNull { it.id == tabId }?.isDesktopUa == true
+        applyUserAgent(settings, isDesktop)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, darkModeEnabled)
+        }
+
+        webView.addJavascriptInterface(PluginJsBridge(tabId), JS_BRIDGE_NAME)
+        userscriptBridge?.attachToWebView(tabId, webView)
+
+        webView.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
+            updateTab(tabId) {
+                it.copy(
+                    findMatchIndex = if (numberOfMatches > 0) activeMatchOrdinal + 1 else 0,
+                    findMatchCount = numberOfMatches,
+                )
+            }
+        }
+
+        webView.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+            val dy = scrollY - oldScrollY
+            if (dy != 0) {
+                callbacks.onScrollDelta(dy)
+            }
+        }
+
+        // Only consume anchor/image/contact hit types so web/userscript <button> long-presses work natively.
+        webView.setOnLongClickListener { view ->
+            val wv = view as? WebView ?: return@setOnLongClickListener false
+            val hit = wv.hitTestResult
+            when (hit.type) {
+                WebView.HitTestResult.SRC_ANCHOR_TYPE,
+                WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                    val hrefHandler = object : Handler(Looper.getMainLooper()) {
+                        override fun handleMessage(msg: Message) {
+                            val data = msg.data
+                            val linkUrl = data.getString("url")
+                                ?: if (hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE) hit.extra else null
+                            val imageUrl = data.getString("src")
+                                ?: if (hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) hit.extra else null
+                            val title = data.getString("title").orEmpty()
+                            callbacks.onLinkLongPressed(
+                                WebLinkContextTarget(
+                                    title = title,
+                                    linkUrl = linkUrl,
+                                    imageUrl = imageUrl,
+                                    hitType = hit.type,
+                                ),
+                            )
+                        }
+                    }
+                    wv.requestFocusNodeHref(hrefHandler.obtainMessage())
+                    true
+                }
+                WebView.HitTestResult.IMAGE_TYPE -> {
+                    callbacks.onLinkLongPressed(
+                        WebLinkContextTarget(
+                            title = "",
+                            linkUrl = null,
+                            imageUrl = hit.extra,
+                            hitType = hit.type,
+                        ),
+                    )
+                    true
+                }
+                WebView.HitTestResult.EMAIL_TYPE,
+                WebView.HitTestResult.PHONE_TYPE -> {
+                    callbacks.onLinkLongPressed(
+                        WebLinkContextTarget(
+                            title = "",
+                            linkUrl = hit.extra,
+                            imageUrl = null,
+                            hitType = hit.type,
+                        ),
+                    )
+                    true
+                }
+                else -> false
+            }
+        }
+
+        webView.setDownloadListener { url, userAgent, contentDisposition, mimetype, contentLength ->
+            if (isUserscriptInstallUrl(url)) {
+                callbacks.onUserscriptInstallUrlDetected(url)
+                return@setDownloadListener
+            }
+            val cookies = runCatching { CookieManager.getInstance().getCookie(url).orEmpty() }.getOrDefault("")
+            val referer = webView.url.orEmpty()
+            callbacks.onRequestDownload(
+                url = url,
+                userAgent = userAgent.orEmpty(),
+                contentDisposition = contentDisposition.orEmpty(),
+                mimeType = mimetype.orEmpty(),
+                contentLength = contentLength,
+                cookies = cookies,
+                referer = referer,
+            )
+        }
+
+        webView.webViewClient = createWebViewClient(tabId)
+        webView.webChromeClient = createWebChromeClient(tabId)
+        return webView
+    }
+
+    private fun createWebViewClient(tabId: String): WebViewClient = object : WebViewClient() {
+        override fun shouldInterceptRequest(
+            view: WebView,
+            request: WebResourceRequest,
+        ): WebResourceResponse? = pluginHost.onInterceptRequest(tabId, request)
+
+        override fun shouldOverrideUrlLoading(
+            view: WebView,
+            request: WebResourceRequest,
+        ): Boolean {
+            val url = request.url?.toString() ?: return false
+            if (isUserscriptInstallUrl(url)) {
+                callbacks.onUserscriptInstallUrlDetected(url)
+                return true
+            }
+            val scheme = request.url?.scheme?.lowercase(Locale.US).orEmpty()
+            if (scheme in INTERNAL_WEB_SCHEMES) {
+                return false
+            }
+            if (pluginHost.onExternalScheme(url) == ExternalSchemeDecision.Block) {
+                callbacks.onBlockedAppLink(url)
+                return true
+            }
+            openExternalUrl(url)
+            return true
+        }
+
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            val currentUrl = url.orEmpty()
+            val isRealPage = currentUrl.isNotBlank() && currentUrl != "about:blank"
+            updateTab(tabId) {
+                it.copy(
+                    url = currentUrl.ifBlank { it.url },
+                    isHome = if (isRealPage) false else it.isHome,
+                    isLoading = true,
+                    progress = 10,
+                    canGoBack = view.canGoBack(),
+                    canGoForward = view.canGoForward(),
+                    blockedAdsCount = 0,
+                    findMatchIndex = 0,
+                    findMatchCount = 0,
+                    favicon = favicon ?: it.favicon,
+                )
+            }
+            clearTabSniffedMedia(tabId)
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                pluginHost.collectDocumentStartJs()?.let { js ->
+                    view.evaluateJavascript(js, null)
+                }
+            }
+            userscriptBridge?.onDocumentStart(tabId, view, currentUrl)
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            val finishedUrl = url ?: view.url.orEmpty()
+            val finishedTitle = view.title.orEmpty()
+            val isRealPage = finishedUrl.isNotBlank() && finishedUrl != "about:blank"
+            val tab = _tabs.value.firstOrNull { it.id == tabId }
+            updateTab(tabId) {
+                it.copy(
+                    url = finishedUrl.ifBlank { it.url },
+                    title = finishedTitle.ifBlank { it.title },
+                    isHome = if (isRealPage) false else it.isHome,
+                    isLoading = false,
+                    progress = 100,
+                    canGoBack = view.canGoBack(),
+                    canGoForward = view.canGoForward(),
+                )
+            }
+            if (isRealPage && tab?.isIncognito == false) {
+                callbacks.onPageVisited(finishedUrl, finishedTitle)
+            }
+            pluginHost.collectDocumentEndJs()?.let { js ->
+                view.evaluateJavascript(js, null)
+            }
+            userscriptBridge?.onDocumentEnd(tabId, view, finishedUrl)
+        }
+    }
+
+    private fun createWebChromeClient(tabId: String): WebChromeClient = object : WebChromeClient() {
+        override fun onProgressChanged(view: WebView, newProgress: Int) {
+            updateTab(tabId) {
+                it.copy(
+                    progress = newProgress,
+                    isLoading = newProgress < 100,
+                    canGoBack = view.canGoBack(),
+                    canGoForward = view.canGoForward(),
+                )
+            }
+        }
+
+        override fun onReceivedTitle(view: WebView, title: String?) {
+            val cleanTitle = title.orEmpty()
+            val currentUrl = view.url.orEmpty()
+            val tab = _tabs.value.firstOrNull { it.id == tabId }
+            updateTab(tabId) { it.copy(title = cleanTitle) }
+            if (tab?.isIncognito == false &&
+                currentUrl.isNotBlank() &&
+                currentUrl != "about:blank" &&
+                cleanTitle.isNotBlank()
+            ) {
+                callbacks.onPageVisited(currentUrl, cleanTitle)
+            }
+        }
+
+        override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
+            if (icon != null) {
+                updateTab(tabId) { it.copy(favicon = icon) }
+            }
+        }
+
+        override fun onCreateWindow(
+            view: WebView,
+            isDialog: Boolean,
+            isUserGesture: Boolean,
+            resultMsg: Message?,
+        ): Boolean {
+            val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+            val parentTab = _tabs.value.firstOrNull { it.id == tabId }
+            val newTabId = createTab(
+                url = null,
+                isIncognito = parentTab?.isIncognito == true,
+                switchTo = true,
+            )
+            updateTab(newTabId) { it.copy(isHome = false, isLoading = true) }
+            val newWebView = getOrCreateWebView(newTabId, parentTab?.isIncognito == true)
+            transport.webView = newWebView
+            resultMsg.sendToTarget()
+            return true
+        }
+
+        override fun onCloseWindow(window: WebView?) {
+            val targetId = liveWebViews.entries.firstOrNull { it.value.webView === window }?.key ?: return
+            closeTab(targetId)
+        }
+
+        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+            if (view != null && callback != null) {
+                callbacks.onShowCustomFullscreenView(view, callback)
+            }
+        }
+
+        override fun onHideCustomView() {
+            callbacks.onHideCustomFullscreenView()
+        }
+
+        override fun onShowFileChooser(
+            webView: WebView?,
+            filePathCallback: ValueCallback<Array<Uri>>?,
+            fileChooserParams: FileChooserParams?,
+        ): Boolean {
+            callbacks.onFileChooserRequest(filePathCallback, fileChooserParams)
+            return true
+        }
+
+        override fun onJsAlert(
+            view: WebView?,
+            url: String?,
+            message: String?,
+            result: JsResult?,
+        ): Boolean {
+            if (result == null) return false
+            dispatchJsDialog(
+                tabId = tabId,
+                type = WebJsDialogType.Alert,
+                url = url.orEmpty(),
+                message = message.orEmpty(),
+                defaultValue = "",
+                result = result,
+            )
+            return true
+        }
+
+        override fun onJsConfirm(
+            view: WebView?,
+            url: String?,
+            message: String?,
+            result: JsResult?,
+        ): Boolean {
+            if (result == null) return false
+            dispatchJsDialog(
+                tabId = tabId,
+                type = WebJsDialogType.Confirm,
+                url = url.orEmpty(),
+                message = message.orEmpty(),
+                defaultValue = "",
+                result = result,
+            )
+            return true
+        }
+
+        override fun onJsPrompt(
+            view: WebView?,
+            url: String?,
+            message: String?,
+            defaultValue: String?,
+            result: JsPromptResult?,
+        ): Boolean {
+            if (result == null) return false
+            dispatchJsDialog(
+                tabId = tabId,
+                type = WebJsDialogType.Prompt,
+                url = url.orEmpty(),
+                message = message.orEmpty(),
+                defaultValue = defaultValue.orEmpty(),
+                result = result,
+            )
+            return true
+        }
+
+        override fun onPermissionRequest(request: PermissionRequest?) {
+            if (request == null) return
+            val safeResources = request.resources.filter {
+                it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
+            }
+            if (safeResources.isNotEmpty() && safeResources.size == request.resources.size) {
+                request.grant(safeResources.toTypedArray())
+            } else {
+                request.deny()
+            }
+        }
+    }
+
+    private fun dispatchJsDialog(
+        tabId: String,
+        type: WebJsDialogType,
+        url: String,
+        message: String,
+        defaultValue: String,
+        result: JsResult,
+    ) {
+        // JsResult must be answered at most once to avoid renderer deadlock.
+        val settled = AtomicBoolean(false)
+        callbacks.onJsDialogRequest(
+            WebJsDialogRequest(
+                tabId = tabId,
+                type = type,
+                url = url,
+                message = message,
+                defaultValue = defaultValue,
+                onConfirm = { input ->
+                    if (settled.compareAndSet(false, true)) {
+                        if (result is JsPromptResult) {
+                            result.confirm(input.orEmpty())
+                        } else {
+                            result.confirm()
+                        }
+                    }
+                },
+                onCancel = {
+                    if (settled.compareAndSet(false, true)) {
+                        result.cancel()
+                    }
+                },
+            ),
+        )
+    }
+
+    private fun syncDocumentStartScripts(pooled: PooledWebView) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        pooled.scriptHandlers.forEach { handler ->
+            runCatching { handler.remove() }
+        }
+        pooled.scriptHandlers.clear()
+        val scripts = pluginHost.collectDocumentStartScripts()
+        for ((_, js) in scripts) {
+            runCatching {
+                WebViewCompat.addDocumentStartJavaScript(pooled.webView, js, ALL_ORIGINS)
+            }.getOrNull()?.let { pooled.scriptHandlers += it }
+        }
+    }
+
+    private fun evictLruIfNeeded(keepTabId: String) {
+        while (liveWebViews.size > maxLiveWebViews) {
+            val lruEntry = liveWebViews.entries.firstOrNull {
+                it.key != keepTabId && it.key != _activeTabId.value
+            } ?: break
+            liveWebViews.remove(lruEntry.key)
+            val pooled = lruEntry.value
+            if (!pooled.isIncognito) {
+                val bundle = Bundle()
+                pooled.webView.saveState(bundle)
+                savedWebViewBundles[pooled.tabId] = bundle
+            }
+            destroyPooledWebView(pooled)
+        }
+    }
+
+    private fun destroyPooledWebView(pooled: PooledWebView) {
+        pooled.scriptHandlers.forEach { handler -> runCatching { handler.remove() } }
+        pooled.scriptHandlers.clear()
+        pooled.webView.apply {
+            stopLoading()
+            onPause()
+            removeAllViews()
+            destroy()
+        }
+    }
+
+    private fun cleanupIncognitoProfile() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
+        runCatching {
+            val store = ProfileStore.getInstance()
+            val profile = store.getProfile(INCOGNITO_PROFILE_NAME)
+            profile?.cookieManager?.removeAllCookies(null)
+            profile?.webStorage?.deleteAllData()
+            store.deleteProfile(INCOGNITO_PROFILE_NAME)
+        }
+    }
+
+    private fun applyUserAgent(settings: WebSettings, isDesktop: Boolean) {
+        settings.userAgentString = when {
+            isDesktop -> DESKTOP_USER_AGENT
+            customUserAgent.isNotEmpty() -> customUserAgent
+            else -> defaultMobileUserAgent ?: settings.userAgentString
+        }
+    }
+
+    private fun captureThumbnail(tabId: String, webView: WebView) {
+        val width = webView.width
+        val height = webView.height
+        if (width <= 0 || height <= 0) return
+        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        if (tab.isHome) return
+        runCatching {
+            val targetW = 360
+            val targetH = ((height.toFloat() / width.toFloat()) * targetW).toInt().coerceIn(200, 640)
+            val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
+            val canvas = Canvas(bitmap)
+            val scale = targetW.toFloat() / width.toFloat()
+            canvas.scale(scale, scale)
+            webView.draw(canvas)
+            updateTab(tabId) { it.copy(thumbnail = bitmap) }
+        }
+    }
+
+    private fun recordSniffedMedia(candidate: SniffedMediaCandidate) {
+        if (!pluginHost.isEnabled(PluginIds.MEDIA_SNIFFER)) return
+        val item = SniffedMediaItem(
+            url = candidate.url,
+            mimeType = candidate.mimeType,
+            title = candidate.title,
+        )
+        var newCount = 0
+        _sniffedMediaByTab.update { current ->
+            val existing = current[candidate.tabId].orEmpty()
+            if (existing.any { it.url == item.url }) {
+                newCount = existing.size
+                return@update current
+            }
+            val updated = (existing + item).takeLast(MAX_SNIFFED_MEDIA_PER_TAB)
+            newCount = updated.size
+            current + (candidate.tabId to updated)
+        }
+        updateTab(candidate.tabId) { it.copy(sniffedMediaCount = newCount) }
+    }
+
+    private fun appendDevToolsLog(tabId: String, level: String, message: String, source: String) {
+        if (!pluginHost.isEnabled(PluginIds.DEVTOOLS)) return
+        val entry = ConsoleLogEntry(
+            id = UUID.randomUUID().toString(),
+            tabId = tabId,
+            level = level.ifBlank { "log" },
+            message = message,
+            source = source,
+            timestampMs = System.currentTimeMillis(),
+        )
+        _devtoolsLogs.update { current ->
+            (current + entry).takeLast(MAX_DEVTOOLS_LOGS)
+        }
+    }
+
+    private fun updateTab(tabId: String, transform: (BrowserTabState) -> BrowserTabState) {
+        _tabs.update { current ->
+            val idx = current.indexOfFirst { it.id == tabId }
+            if (idx < 0) return@update current
+            current.toMutableList().apply { this[idx] = transform(this[idx]) }
+        }
+    }
+
+    private inner class PluginJsBridge(
+        private val tabId: String,
+    ) {
+        @JavascriptInterface
+        fun onConsoleLog(level: String?, message: String?, source: String?) {
+            if (!pluginHost.isEnabled(PluginIds.DEVTOOLS)) return
+            val msg = message ?: return
+            mainHandler.post {
+                appendDevToolsLog(tabId, level.orEmpty(), msg, source.orEmpty())
+            }
+        }
+
+        @JavascriptInterface
+        fun onMediaSniffed(url: String?, mimeType: String?, title: String?) {
+            if (!pluginHost.isEnabled(PluginIds.MEDIA_SNIFFER)) return
+            val cleanUrl = url?.trim()?.takeIf { it.startsWith("http") } ?: return
+            val cleanMime = mimeType?.takeIf { it.isNotBlank() } ?: "video/*"
+            val cleanTitle = title?.takeIf { it.isNotBlank() } ?: cleanUrl
+            recordSniffedMedia(
+                SniffedMediaCandidate(
+                    tabId = tabId,
+                    url = cleanUrl,
+                    mimeType = cleanMime,
+                    title = cleanTitle,
+                ),
+            )
+        }
+    }
+
+    companion object {
+        private const val INCOGNITO_PROFILE_NAME = "yuuka-incognito"
+        private const val JS_BRIDGE_NAME = "__YuukaPluginBridge"
+        private const val MAX_CLOSED_STACK = 20
+        private const val MAX_DEVTOOLS_LOGS = 200
+        private const val MAX_SNIFFED_MEDIA_PER_TAB = 100
+        private const val DESKTOP_USER_AGENT =
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+
+        private val ALL_ORIGINS = setOf("*")
+        private val INTERNAL_WEB_SCHEMES = setOf("http", "https", "about", "data", "blob", "javascript", "file")
+
+        fun isUserscriptInstallUrl(url: String): Boolean {
+            val trimmed = url.trim()
+            if (!trimmed.startsWith("http://", ignoreCase = true) &&
+                !trimmed.startsWith("https://", ignoreCase = true)
+            ) {
+                return false
+            }
+            val withoutFragment = trimmed.substringBefore('#')
+            val pathPart = withoutFragment.substringBefore('?').lowercase(Locale.US)
+            if (pathPart.endsWith(".user.js")) return true
+            val host = runCatching { Uri.parse(trimmed).host?.lowercase(Locale.US) }.getOrNull().orEmpty()
+            val isScriptRepoHost = host == "greasyfork.org" ||
+                host.endsWith(".greasyfork.org") ||
+                host == "sleazyfork.org" ||
+                host.endsWith(".sleazyfork.org") ||
+                host == "openuserjs.org"
+            return isScriptRepoHost && withoutFragment.lowercase(Locale.US).contains(".user.js")
+        }
+
+        fun resolveInputToUrl(
+            input: String,
+            searchTemplate: String = "https://www.bing.com/search?q=%s",
+        ): String {
+            val trimmed = input.trim()
+            if (trimmed.isEmpty()) return ""
+            val lower = trimmed.lowercase(Locale.US)
+            if (lower.startsWith("http://") ||
+                lower.startsWith("https://") ||
+                lower.startsWith("about:") ||
+                lower.startsWith("data:") ||
+                lower.startsWith("file:") ||
+                lower.startsWith("javascript:")
+            ) {
+                return trimmed
+            }
+            val hasNoSpaces = !trimmed.any(Char::isWhitespace)
+            val looksLikeHost = hasNoSpaces && (
+                trimmed.startsWith("localhost", ignoreCase = true) ||
+                    ('.' in trimmed && !trimmed.startsWith('.') && !trimmed.endsWith('.'))
+                )
+            if (looksLikeHost) {
+                val scheme = if (lower.startsWith("localhost") ||
+                    lower.startsWith("127.") ||
+                    lower.startsWith("192.168.") ||
+                    lower.startsWith("10.")
+                ) {
+                    "http"
+                } else {
+                    "https"
+                }
+                return "$scheme://$trimmed"
+            }
+            val encoded = URLEncoder.encode(trimmed, StandardCharsets.UTF_8.name())
+            return searchTemplate.replace("%s", encoded)
+        }
+    }
+}
