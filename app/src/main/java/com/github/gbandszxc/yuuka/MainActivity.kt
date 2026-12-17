@@ -52,6 +52,7 @@ import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.browser.BrowserWorkspace
 import com.github.gbandszxc.yuuka.ui.components.GlassToastPill
+import com.github.gbandszxc.yuuka.ui.components.rememberAppUpdateChecker
 import com.github.gbandszxc.yuuka.ui.screens.BookmarksScreen
 import com.github.gbandszxc.yuuka.ui.screens.DownloadsScreen
 import com.github.gbandszxc.yuuka.ui.screens.HelpFaqScreen
@@ -122,6 +123,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             YuukaRootHost(
                 app = app,
+                isColdStart = savedInstanceState == null,
                 navigateToBrowserTrigger = navigateToBrowserTrigger,
                 onThemeModeChanged = { themeMode, useDark ->
                     syncSystemTheme(themeMode, useDark)
@@ -213,11 +215,16 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun YuukaRootHost(
     app: YuukaApp,
+    isColdStart: Boolean,
     navigateToBrowserTrigger: Int,
     onThemeModeChanged: (ThemeMode, Boolean) -> Unit,
     onShareUrl: (title: String, url: String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val checkAppUpdate = rememberAppUpdateChecker(
+        checkOnLaunch = isColdStart,
+        onShowToast = { app.showToast(it) },
+    )
     val settings by app.repository.settings.collectAsStateWithLifecycle()
     val tabs by app.tabManager.tabs.collectAsStateWithLifecycle()
     val activeTabId by app.tabManager.activeTabId.collectAsStateWithLifecycle()
@@ -638,6 +645,7 @@ private fun YuukaRootHost(
                                 onSyncBidirectional = { app.repository.syncNow() },
                                 onUploadBackup = { app.repository.uploadToWebDav() },
                                 onRestoreBackup = { app.repository.restoreFromWebDav() },
+                                onCheckAppUpdate = checkAppUpdate,
                                 onShowToast = { app.showToast(it) },
                                 onBack = { popRoute() },
                             )

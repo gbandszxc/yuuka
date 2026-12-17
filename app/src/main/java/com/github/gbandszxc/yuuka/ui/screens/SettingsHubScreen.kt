@@ -129,6 +129,7 @@ fun SettingsHubScreen(
     onSyncBidirectional: suspend () -> SyncResult,
     onUploadBackup: suspend () -> SyncResult,
     onRestoreBackup: suspend () -> SyncResult,
+    onCheckAppUpdate: () -> Unit,
     onShowToast: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -217,8 +218,8 @@ fun SettingsHubScreen(
                 )
 
                 HelpAboutCard(
+                    onCheckUpdate = onCheckAppUpdate,
                     onOpenHelp = { onOpenRoute(AppRoute.HelpFaq) },
-                    onShowVersion = { onShowToast("Yuuka v${BuildConfig.VERSION_NAME}") },
                 )
 
                 Spacer(Modifier.navigationBarsPadding())
@@ -341,7 +342,18 @@ fun SettingsHubScreen(
                         }
 
                         SettingsTabletCategory.HelpAbout -> {
-                            Column(modifier = Modifier.fillMaxSize()) {
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+                            ) {
+                                GlassCard {
+                                    SettingActionRow(
+                                        icon = YuukaIcons.Refresh,
+                                        title = "检查更新",
+                                        valueBadge = "v${BuildConfig.VERSION_NAME}",
+                                        onClick = onCheckAppUpdate,
+                                    )
+                                }
                                 HelpFaqContent(
                                     modifier = Modifier.weight(1f),
                                 )
@@ -961,23 +973,22 @@ private fun ExtensionsToolsCard(
 
 @Composable
 private fun HelpAboutCard(
+    onCheckUpdate: () -> Unit,
     onOpenHelp: () -> Unit,
-    onShowVersion: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     GlassCard {
         SettingActionRow(
-            icon = YuukaIcons.Help,
-            title = "帮助与常见问题",
-            onClick = onOpenHelp,
+            icon = YuukaIcons.Refresh,
+            title = "检查更新",
+            valueBadge = "v${BuildConfig.VERSION_NAME}",
+            onClick = onCheckUpdate,
         )
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
         SettingActionRow(
-            icon = YuukaIcons.Globe,
-            title = "版本号",
-            valueBadge = "v${BuildConfig.VERSION_NAME}",
-            showChevron = false,
-            onClick = onShowVersion,
+            icon = YuukaIcons.Help,
+            title = "帮助与常见问题",
+            onClick = onOpenHelp,
         )
     }
 }

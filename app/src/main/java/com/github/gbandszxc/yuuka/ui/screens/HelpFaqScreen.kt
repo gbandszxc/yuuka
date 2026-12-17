@@ -63,6 +63,7 @@ private val FAQ_CATEGORIES = listOf(
     "WebDAV 同步",
     "书签与隐私",
     "插件与动效",
+    "版本更新",
 )
 
 private val FAQ_ENTRIES = listOf(
@@ -151,6 +152,14 @@ private val FAQ_ENTRIES = listOf(
         question = "三档物理动效档位与深色石墨灰模式有什么区别？",
         answer = "• 动效速度预设提供「迅捷」、「均衡」、「舒缓」三档弹簧物理参数（分别调整 Spring 刚度与 ExpoOut 时长缩放），可在「设置 -> 外观与动效」点击「测试动效」实时体验回弹手感；若系统关闭了动画缩放，应用会自动切换为即时切换。\n" +
             "• 深色模式采用柔和石墨灰背景（#181A1F）与分层液态玻璃卡片，避免纯黑高对比刺眼，并同步启用 WebView 算法暗化适配网页内容。",
+    ),
+    FaqEntry(
+        id = "github_web_auto_update",
+        category = "版本更新",
+        question = "如何通过 GitHub 网页源自动检查与安装应用更新？",
+        answer = "1. Yuuka 在冷启动时及点击「设置 -> 检查更新」时，会直接解析 GitHub Releases 网页发布页，不依赖 GitHub API 配额。\n" +
+            "2. 检测到更高版本后，会优先匹配当前设备 CPU 架构（如 arm64-v8a）的官方签名安装包，缺省时回退到 universal 包。\n" +
+            "3. 下载完成后会自动校验包名、版本号与递增的 versionCode，通过系统安装器覆盖升级；若需手动授权，按系统提示允许「安装未知应用」即可。",
     ),
 )
 
