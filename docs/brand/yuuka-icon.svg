@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="64" y1="36" x2="448" y2="476" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E2B4F"/>
+      <stop offset="55%" stop-color="#141C34"/>
+      <stop offset="100%" stop-color="#0E1426"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.34"/>
+      <stop offset="60%" stop-color="#2563EB" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#141C34" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="haloOuter" x1="120" y1="112" x2="392" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="50%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="haloInner" x1="164" y1="156" x2="348" y2="356" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE"/>
+      <stop offset="100%" stop-color="#60A5FA"/>
+    </linearGradient>
+    <linearGradient id="corePrism" x1="216" y1="192" x2="296" y2="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F0F9FF"/>
+      <stop offset="55%" stop-color="#7DD3FC"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#bg)"/>
+  <rect x="25.5" y="25.5" width="461" height="461" rx="110.5" stroke="#93C5FD" stroke-opacity="0.22" stroke-width="3"/>
+  <circle cx="256" cy="256" r="196" fill="url(#glow)"/>
+
+  <circle cx="256" cy="256" r="144" stroke="url(#haloOuter)" stroke-width="18" stroke-linecap="round" stroke-dasharray="284 44 126 44 260 44"/>
+  <circle cx="256" cy="256" r="102" stroke="url(#haloInner)" stroke-width="8" stroke-opacity="0.92"/>
+
+  <line x1="256" y1="88" x2="256" y2="132" stroke="#E0F2FE" stroke-width="8" stroke-linecap="round"/>
+  <line x1="256" y1="380" x2="256" y2="424" stroke="#60A5FA" stroke-width="8" stroke-linecap="round"/>
+  <line x1="88" y1="256" x2="132" y2="256" stroke="#60A5FA" stroke-width="8" stroke-linecap="round"/>
+  <line x1="380" y1="256" x2="424" y2="256" stroke="#E0F2FE" stroke-width="8" stroke-linecap="round"/>
+
+  <path d="M256 176L302 256L256 336L210 256Z" fill="url(#corePrism)"/>
+  <path d="M256 200L280 256L256 312L232 256Z" fill="#0F172A" fill-opacity="0.34"/>
+  <circle cx="256" cy="256" r="16" fill="#F0F9FF"/>
+
+  <path d="M358 134L374 150L358 166L342 150Z" fill="#E0F2FE"/>
+  <path d="M154 346L170 362L154 378L138 362Z" fill="#7DD3FC"/>
+</svg>
