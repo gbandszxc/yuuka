@@ -1,0 +1,643 @@
+package com.github.gbandszxc.yuuka.data.sync
+
+import com.github.gbandszxc.yuuka.data.db.BookmarkEntity
+import com.github.gbandszxc.yuuka.data.db.UserscriptEntity
+import kotlin.coroutines.cancellation.CancellationException
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class SyncedSetting(
+    val value: String,
+    val updatedAt: Long,
+)
+
+data class UserProfileSyncPayload(
+    val nickname: String,
+    val bio: String,
+    val avatarFileName: String?,
+    val updatedAt: Long,
+)
+
+data class WebDavSyncScope(
+    val syncSettings: Boolean,
+    val syncBookmarks: Boolean,
+    val syncProfile: Boolean,
+    val syncUserscripts: Boolean,
+)
+
+data class WebDavSyncSnapshot(
+    val settings: Map<String, SyncedSetting>,
+    val bookmarks: List<BookmarkEntity>,
+    val profile: UserProfileSyncPayload,
+    val avatarBytes: ByteArray?,
+    val userscripts: List<UserscriptEntity>,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is WebDavSyncSnapshot) return false
+        return settings == other.settings &&
+            bookmarks == other.bookmarks &&
+            profile == other.profile &&
+            avatarBytes.contentEquals(other.avatarBytes) &&
+            userscripts == other.userscripts
+    }
+
+    override fun hashCode(): Int {
+        var result = settings.hashCode()
+        result = 31 * result + bookmarks.hashCode()
+        result = 31 * result + profile.hashCode()
+        result = 31 * result + (avatarBytes?.contentHashCode() ?: 0)
+        result = 31 * result + userscripts.hashCode()
+        return result
+    }
+}
+
+data class WebDavSyncOutcome(
+    val snapshot: WebDavSyncSnapshot,
+    val uploadedCount: Int,
+    val downloadedCount: Int,
+    val syncedAt: Long,
+    val summary: String,
+)
+
+class WebDavSyncEngine(
+    private val client: WebDavClient,
+) {
+    suspend fun syncBidirectional(
+        credentials: ResolvedWebDavCredentials,
+        scope: WebDavSyncScope,
+        local: WebDavSyncSnapshot,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Result<WebDavSyncOutcome> {
+        return runSafe {
+            client.ensureRemoteDirectory(credentials).getOrThrow()
+            var uploaded = 0
+            var downloaded = 0
+
+            var nextSettings = local.settings
+            if (scope.syncSettings) {
+                val remoteBytes = client.getBytes(credentials, FILE_SETTINGS).getOrThrow()
+                val remoteSettings = if (remoteBytes != null) {
+                    downloaded++
+                    parseSettingsJson(remoteBytes.toString(Charsets.UTF_8))
+                } else {
+                    null
+                }
+                nextSettings = if (remoteSettings != null) {
+                    mergeSettings(local.settings, remoteSettings)
+                } else {
+                    local.settings
+                }
+                if (remoteSettings == null || nextSettings != remoteSettings) {
+                    client.putBytes(
+                        credentials,
+                        FILE_SETTINGS,
+                        serializeSettingsJson(nextSettings).toByteArray(Charsets.UTF_8),
+                        MEDIA_TYPE_JSON,
+                    ).getOrThrow()
+                    uploaded++
+                }
+            }
+
+            var nextBookmarks = local.bookmarks
+            if (scope.syncBookmarks) {
+                val remoteBytes = client.getBytes(credentials, FILE_BOOKMARKS).getOrThrow()
+                val remoteBookmarks = if (remoteBytes != null) {
+                    downloaded++
+                    parseBookmarksJson(remoteBytes.toString(Charsets.UTF_8))
+                } else {
+                    null
+                }
+                nextBookmarks = if (remoteBookmarks != null) {
+                    mergeBookmarks(local.bookmarks, remoteBookmarks)
+                } else {
+                    mergeBookmarks(local.bookmarks, emptyList())
+                }
+                if (remoteBookmarks == null || nextBookmarks != remoteBookmarks) {
+                    client.putBytes(
+                        credentials,
+                        FILE_BOOKMARKS,
+                        serializeBookmarksJson(nextBookmarks).toByteArray(Charsets.UTF_8),
+                        MEDIA_TYPE_JSON,
+                    ).getOrThrow()
+                    uploaded++
+                }
+            }
+
+            var nextProfile = local.profile
+            var nextAvatarBytes = local.avatarBytes
+            if (scope.syncProfile) {
+                val remoteBytes = client.getBytes(credentials, FILE_PROFILE).getOrThrow()
+                val remoteProfile = if (remoteBytes != null) {
+                    downloaded++
+                    parseProfileJson(remoteBytes.toString(Charsets.UTF_8))
+                } else {
+                    null
+                }
+                nextProfile = if (remoteProfile != null) {
+                    mergeProfile(local.profile, remoteProfile)
+                } else {
+                    local.profile
+                }
+                if (nextProfile.avatarFileName != null) {
+                    val remoteWon = remoteProfile != null && remoteProfile.updatedAt > local.profile.updatedAt
+                    if (remoteWon || local.avatarBytes == null) {
+                        val fetchedAvatar = client.getBytes(credentials, FILE_AVATAR).getOrThrow()
+                        if (fetchedAvatar != null) {
+                            downloaded++
+                            nextAvatarBytes = fetchedAvatar
+                        } else if (remoteWon) {
+                            nextAvatarBytes = null
+                        }
+                    } else if (
+                        remoteProfile == null ||
+                        local.profile.updatedAt > remoteProfile.updatedAt ||
+                        remoteProfile.avatarFileName == null
+                    ) {
+                        client.putBytes(
+                            credentials,
+                            FILE_AVATAR,
+                            local.avatarBytes,
+                            MEDIA_TYPE_PNG,
+                        ).getOrThrow()
+                        uploaded++
+                    }
+                } else {
+                    nextAvatarBytes = null
+                }
+                if (remoteProfile == null || nextProfile != remoteProfile) {
+                    client.putBytes(
+                        credentials,
+                        FILE_PROFILE,
+                        serializeProfileJson(nextProfile).toByteArray(Charsets.UTF_8),
+                        MEDIA_TYPE_JSON,
+                    ).getOrThrow()
+                    uploaded++
+                }
+            }
+
+            var nextUserscripts = local.userscripts
+            if (scope.syncUserscripts) {
+                val remoteBytes = client.getBytes(credentials, FILE_USERSCRIPTS).getOrThrow()
+                val remoteScripts = if (remoteBytes != null) {
+                    downloaded++
+                    parseUserscriptsJson(remoteBytes.toString(Charsets.UTF_8))
+                } else {
+                    null
+                }
+                nextUserscripts = if (remoteScripts != null) {
+                    mergeUserscripts(local.userscripts, remoteScripts)
+                } else {
+                    local.userscripts
+                }
+                if (remoteScripts == null || nextUserscripts != remoteScripts) {
+                    client.putBytes(
+                        credentials,
+                        FILE_USERSCRIPTS,
+                        serializeUserscriptsJson(nextUserscripts).toByteArray(Charsets.UTF_8),
+                        MEDIA_TYPE_JSON,
+                    ).getOrThrow()
+                    uploaded++
+                }
+            }
+
+            WebDavSyncOutcome(
+                snapshot = WebDavSyncSnapshot(
+                    settings = nextSettings,
+                    bookmarks = nextBookmarks,
+                    profile = nextProfile,
+                    avatarBytes = nextAvatarBytes,
+                    userscripts = nextUserscripts,
+                ),
+                uploadedCount = uploaded,
+                downloadedCount = downloaded,
+                syncedAt = nowMillis,
+                summary = "同步完成 (上传 $uploaded 项，下载 $downloaded 项)",
+            )
+        }
+    }
+
+    suspend fun uploadBackup(
+        credentials: ResolvedWebDavCredentials,
+        scope: WebDavSyncScope,
+        local: WebDavSyncSnapshot,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Result<WebDavSyncOutcome> {
+        return runSafe {
+            client.ensureRemoteDirectory(credentials).getOrThrow()
+            var uploaded = 0
+
+            if (scope.syncSettings) {
+                client.putBytes(
+                    credentials,
+                    FILE_SETTINGS,
+                    serializeSettingsJson(local.settings).toByteArray(Charsets.UTF_8),
+                    MEDIA_TYPE_JSON,
+                ).getOrThrow()
+                uploaded++
+            }
+            if (scope.syncBookmarks) {
+                client.putBytes(
+                    credentials,
+                    FILE_BOOKMARKS,
+                    serializeBookmarksJson(local.bookmarks).toByteArray(Charsets.UTF_8),
+                    MEDIA_TYPE_JSON,
+                ).getOrThrow()
+                uploaded++
+            }
+            if (scope.syncProfile) {
+                client.putBytes(
+                    credentials,
+                    FILE_PROFILE,
+                    serializeProfileJson(local.profile).toByteArray(Charsets.UTF_8),
+                    MEDIA_TYPE_JSON,
+                ).getOrThrow()
+                uploaded++
+                if (local.profile.avatarFileName != null && local.avatarBytes != null) {
+                    client.putBytes(
+                        credentials,
+                        FILE_AVATAR,
+                        local.avatarBytes,
+                        MEDIA_TYPE_PNG,
+                    ).getOrThrow()
+                    uploaded++
+                }
+            }
+            if (scope.syncUserscripts) {
+                client.putBytes(
+                    credentials,
+                    FILE_USERSCRIPTS,
+                    serializeUserscriptsJson(local.userscripts).toByteArray(Charsets.UTF_8),
+                    MEDIA_TYPE_JSON,
+                ).getOrThrow()
+                uploaded++
+            }
+
+            WebDavSyncOutcome(
+                snapshot = local,
+                uploadedCount = uploaded,
+                downloadedCount = 0,
+                syncedAt = nowMillis,
+                summary = "已上传备份 ($uploaded 项)",
+            )
+        }
+    }
+
+    suspend fun restoreBackup(
+        credentials: ResolvedWebDavCredentials,
+        scope: WebDavSyncScope,
+        local: WebDavSyncSnapshot,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Result<WebDavSyncOutcome> {
+        return runSafe {
+            var downloaded = 0
+            var nextSettings = local.settings
+            var nextBookmarks = local.bookmarks
+            var nextProfile = local.profile
+            var nextAvatarBytes = local.avatarBytes
+            var nextUserscripts = local.userscripts
+
+            if (scope.syncSettings) {
+                val bytes = client.getBytes(credentials, FILE_SETTINGS).getOrThrow()
+                if (bytes != null) {
+                    nextSettings = parseSettingsJson(bytes.toString(Charsets.UTF_8))
+                    downloaded++
+                }
+            }
+            if (scope.syncBookmarks) {
+                val bytes = client.getBytes(credentials, FILE_BOOKMARKS).getOrThrow()
+                if (bytes != null) {
+                    nextBookmarks = parseBookmarksJson(bytes.toString(Charsets.UTF_8))
+                    downloaded++
+                }
+            }
+            if (scope.syncProfile) {
+                val bytes = client.getBytes(credentials, FILE_PROFILE).getOrThrow()
+                if (bytes != null) {
+                    nextProfile = parseProfileJson(bytes.toString(Charsets.UTF_8))
+                    downloaded++
+                    if (nextProfile.avatarFileName != null) {
+                        val avatar = client.getBytes(credentials, FILE_AVATAR).getOrThrow()
+                        if (avatar != null) {
+                            nextAvatarBytes = avatar
+                            downloaded++
+                        }
+                    } else {
+                        nextAvatarBytes = null
+                    }
+                }
+            }
+            if (scope.syncUserscripts) {
+                val bytes = client.getBytes(credentials, FILE_USERSCRIPTS).getOrThrow()
+                if (bytes != null) {
+                    nextUserscripts = parseUserscriptsJson(bytes.toString(Charsets.UTF_8))
+                    downloaded++
+                }
+            }
+
+            WebDavSyncOutcome(
+                snapshot = WebDavSyncSnapshot(
+                    settings = nextSettings,
+                    bookmarks = nextBookmarks,
+                    profile = nextProfile,
+                    avatarBytes = nextAvatarBytes,
+                    userscripts = nextUserscripts,
+                ),
+                uploadedCount = 0,
+                downloadedCount = downloaded,
+                syncedAt = nowMillis,
+                summary = "已从云端恢复 ($downloaded 项)",
+            )
+        }
+    }
+
+    private inline fun <T> runSafe(block: () -> T): Result<T> {
+        return try {
+            Result.success(block())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+    }
+
+    companion object {
+        const val FILE_SETTINGS = "settings.json"
+        const val FILE_BOOKMARKS = "bookmarks.json"
+        const val FILE_PROFILE = "profile.json"
+        const val FILE_USERSCRIPTS = "userscripts.json"
+        const val FILE_AVATAR = "avatar.png"
+
+        private const val MEDIA_TYPE_JSON = "application/json; charset=utf-8"
+        private const val MEDIA_TYPE_PNG = "image/png"
+
+        fun mergeBookmarks(
+            local: List<BookmarkEntity>,
+            remote: List<BookmarkEntity>,
+        ): List<BookmarkEntity> {
+            val localById = local.associateBy { it.id }
+            val remoteById = remote.associateBy { it.id }
+            val allIds = LinkedHashSet<String>(localById.size + remoteById.size).apply {
+                addAll(localById.keys)
+                addAll(remoteById.keys)
+            }
+            val merged = ArrayList<BookmarkEntity>(allIds.size)
+            for (id in allIds) {
+                val l = localById[id]
+                val r = remoteById[id]
+                val winner = when {
+                    l == null -> r!!
+                    r == null -> l
+                    r.updatedAt > l.updatedAt -> r
+                    l.updatedAt > r.updatedAt -> l
+                    r.deletedAt != null && l.deletedAt == null -> r
+                    else -> l
+                }
+                merged.add(winner)
+            }
+            return merged.sortedWith(compareBy<BookmarkEntity>({ it.position }, { it.createdAt }, { it.id }))
+        }
+
+        fun mergeSettings(
+            local: Map<String, SyncedSetting>,
+            remote: Map<String, SyncedSetting>,
+        ): Map<String, SyncedSetting> {
+            val allKeys = LinkedHashSet<String>(local.size + remote.size).apply {
+                addAll(local.keys)
+                addAll(remote.keys)
+            }
+            val merged = LinkedHashMap<String, SyncedSetting>(allKeys.size)
+            for (key in allKeys) {
+                val l = local[key]
+                val r = remote[key]
+                val winner = when {
+                    l == null -> r!!
+                    r == null -> l
+                    r.updatedAt > l.updatedAt -> r
+                    else -> l
+                }
+                merged[key] = winner
+            }
+            return merged
+        }
+
+        fun mergeProfile(
+            local: UserProfileSyncPayload,
+            remote: UserProfileSyncPayload,
+        ): UserProfileSyncPayload {
+            return if (remote.updatedAt > local.updatedAt) remote else local
+        }
+
+        fun mergeUserscripts(
+            local: List<UserscriptEntity>,
+            remote: List<UserscriptEntity>,
+        ): List<UserscriptEntity> {
+            val localById = local.associateBy { it.id }
+            val remoteById = remote.associateBy { it.id }
+            val allIds = LinkedHashSet<String>(localById.size + remoteById.size).apply {
+                addAll(localById.keys)
+                addAll(remoteById.keys)
+            }
+            val merged = ArrayList<UserscriptEntity>(allIds.size)
+            for (id in allIds) {
+                val l = localById[id]
+                val r = remoteById[id]
+                val winner = when {
+                    l == null -> r!!
+                    r == null -> l
+                    r.updatedAt > l.updatedAt -> r
+                    else -> l
+                }
+                merged.add(winner)
+            }
+            return merged.sortedWith(compareByDescending<UserscriptEntity> { it.installedAt }.thenBy { it.id })
+        }
+
+        fun serializeSettingsJson(settings: Map<String, SyncedSetting>): String {
+            val itemsObj = JSONObject()
+            for ((key, entry) in settings.toSortedMap()) {
+                itemsObj.put(
+                    key,
+                    JSONObject()
+                        .put("value", entry.value)
+                        .put("updatedAt", entry.updatedAt),
+                )
+            }
+            return JSONObject()
+                .put("version", 1)
+                .put("items", itemsObj)
+                .toString(2)
+        }
+
+        fun parseSettingsJson(raw: String): Map<String, SyncedSetting> {
+            val root = JSONObject(raw)
+            val itemsObj = root.optJSONObject("items") ?: return emptyMap()
+            val result = LinkedHashMap<String, SyncedSetting>()
+            val keys = itemsObj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val obj = itemsObj.optJSONObject(key) ?: continue
+                result[key] = SyncedSetting(
+                    value = obj.optString("value", ""),
+                    updatedAt = obj.optLong("updatedAt", 0L),
+                )
+            }
+            return result
+        }
+
+        fun serializeBookmarksJson(bookmarks: List<BookmarkEntity>): String {
+            val itemsArr = JSONArray()
+            for (item in bookmarks) {
+                itemsArr.put(
+                    JSONObject()
+                        .put("id", item.id)
+                        .put("parentId", item.parentId ?: JSONObject.NULL)
+                        .put("title", item.title)
+                        .put("url", item.url ?: JSONObject.NULL)
+                        .put("isFolder", item.isFolder)
+                        .put("position", item.position)
+                        .put("faviconUrl", item.faviconUrl ?: JSONObject.NULL)
+                        .put("createdAt", item.createdAt)
+                        .put("updatedAt", item.updatedAt)
+                        .put("deletedAt", item.deletedAt ?: JSONObject.NULL),
+                )
+            }
+            return JSONObject()
+                .put("version", 1)
+                .put("items", itemsArr)
+                .toString(2)
+        }
+
+        fun parseBookmarksJson(raw: String): List<BookmarkEntity> {
+            val root = JSONObject(raw)
+            val arr = root.optJSONArray("items") ?: return emptyList()
+            val result = ArrayList<BookmarkEntity>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optNullableString("id") ?: continue
+                result.add(
+                    BookmarkEntity(
+                        id = id,
+                        parentId = obj.optNullableString("parentId"),
+                        title = obj.optString("title", ""),
+                        url = obj.optNullableString("url"),
+                        isFolder = obj.optBoolean("isFolder", false),
+                        position = obj.optInt("position", 0),
+                        faviconUrl = obj.optNullableString("faviconUrl"),
+                        createdAt = obj.optLong("createdAt", 0L),
+                        updatedAt = obj.optLong("updatedAt", 0L),
+                        deletedAt = obj.optNullableLong("deletedAt"),
+                    ),
+                )
+            }
+            return result
+        }
+
+        fun serializeProfileJson(profile: UserProfileSyncPayload): String {
+            return JSONObject()
+                .put("version", 1)
+                .put("nickname", profile.nickname)
+                .put("bio", profile.bio)
+                .put("avatarFileName", profile.avatarFileName ?: JSONObject.NULL)
+                .put("updatedAt", profile.updatedAt)
+                .toString(2)
+        }
+
+        fun parseProfileJson(raw: String): UserProfileSyncPayload {
+            val obj = JSONObject(raw)
+            return UserProfileSyncPayload(
+                nickname = obj.optString("nickname", "Yuuka"),
+                bio = obj.optString("bio", ""),
+                avatarFileName = obj.optNullableString("avatarFileName"),
+                updatedAt = obj.optLong("updatedAt", 0L),
+            )
+        }
+
+        fun serializeUserscriptsJson(scripts: List<UserscriptEntity>): String {
+            val arr = JSONArray()
+            for (s in scripts) {
+                arr.put(
+                    JSONObject()
+                        .put("id", s.id)
+                        .put("name", s.name)
+                        .put("namespace", s.namespace)
+                        .put("version", s.version)
+                        .put("description", s.description)
+                        .put("author", s.author)
+                        .put("iconUrl", s.iconUrl ?: JSONObject.NULL)
+                        .put("homepageUrl", s.homepageUrl ?: JSONObject.NULL)
+                        .put("supportUrl", s.supportUrl ?: JSONObject.NULL)
+                        .put("updateUrl", s.updateUrl ?: JSONObject.NULL)
+                        .put("downloadUrl", s.downloadUrl ?: JSONObject.NULL)
+                        .put("matchesJson", s.matchesJson)
+                        .put("includesJson", s.includesJson)
+                        .put("excludesJson", s.excludesJson)
+                        .put("excludeMatchesJson", s.excludeMatchesJson)
+                        .put("grantsJson", s.grantsJson)
+                        .put("connectsJson", s.connectsJson)
+                        .put("requiresJson", s.requiresJson)
+                        .put("resourcesJson", s.resourcesJson)
+                        .put("runAt", s.runAt)
+                        .put("noFrames", s.noFrames)
+                        .put("sourceCode", s.sourceCode)
+                        .put("enabled", s.enabled)
+                        .put("installedAt", s.installedAt)
+                        .put("updatedAt", s.updatedAt),
+                )
+            }
+            return JSONObject()
+                .put("version", 1)
+                .put("items", arr)
+                .toString(2)
+        }
+
+        fun parseUserscriptsJson(raw: String): List<UserscriptEntity> {
+            val root = JSONObject(raw)
+            val arr = root.optJSONArray("items") ?: return emptyList()
+            val result = ArrayList<UserscriptEntity>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optNullableString("id") ?: continue
+                result.add(
+                    UserscriptEntity(
+                        id = id,
+                        name = obj.optString("name", ""),
+                        namespace = obj.optString("namespace", ""),
+                        version = obj.optString("version", "0.0.0"),
+                        description = obj.optString("description", ""),
+                        author = obj.optString("author", ""),
+                        iconUrl = obj.optNullableString("iconUrl"),
+                        homepageUrl = obj.optNullableString("homepageUrl"),
+                        supportUrl = obj.optNullableString("supportUrl"),
+                        updateUrl = obj.optNullableString("updateUrl"),
+                        downloadUrl = obj.optNullableString("downloadUrl"),
+                        matchesJson = obj.optString("matchesJson", "[]"),
+                        includesJson = obj.optString("includesJson", "[]"),
+                        excludesJson = obj.optString("excludesJson", "[]"),
+                        excludeMatchesJson = obj.optString("excludeMatchesJson", "[]"),
+                        grantsJson = obj.optString("grantsJson", "[]"),
+                        connectsJson = obj.optString("connectsJson", "[]"),
+                        requiresJson = obj.optString("requiresJson", "[]"),
+                        resourcesJson = obj.optString("resourcesJson", "{}"),
+                        runAt = obj.optString("runAt", "document-end"),
+                        noFrames = obj.optBoolean("noFrames", false),
+                        sourceCode = obj.optString("sourceCode", ""),
+                        enabled = obj.optBoolean("enabled", true),
+                        installedAt = obj.optLong("installedAt", 0L),
+                        updatedAt = obj.optLong("updatedAt", 0L),
+                    ),
+                )
+            }
+            return result
+        }
+
+        // org.json returns literal "null" from optString when value is JSONObject.NULL; check isNull explicitly.
+        private fun JSONObject.optNullableString(key: String): String? {
+            return if (!has(key) || isNull(key)) null else optString(key)
+        }
+
+        private fun JSONObject.optNullableLong(key: String): Long? {
+            return if (!has(key) || isNull(key)) null else optLong(key)
+        }
+    }
+}
