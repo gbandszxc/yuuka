@@ -1050,7 +1050,8 @@
       const customId = accessKeyOrOpts && typeof accessKeyOrOpts === "object" && accessKeyOrOpts.id
         ? String(accessKeyOrOpts.id)
         : null;
-      const commandId = customId || (script.id + ":" + (++runtime.menuCounter));
+      const publicId = customId || (script.id + ":" + (++runtime.menuCounter));
+      const commandId = JSON.stringify([script.id, publicId]);
       runtime.menuCallbacks.set(commandId, fn);
       postBridge({
         type: "register_menu_command",
@@ -1059,11 +1060,11 @@
         commandId: commandId,
         caption: String(caption),
       });
-      return commandId;
+      return publicId;
     }
 
     function GM_unregisterMenuCommand(commandId) {
-      const id = String(commandId);
+      const id = JSON.stringify([script.id, String(commandId)]);
       runtime.menuCallbacks.delete(id);
       postBridge({
         type: "unregister_menu_command",
