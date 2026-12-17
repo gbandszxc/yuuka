@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -61,6 +60,7 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
+import com.github.gbandszxc.yuuka.ui.theme.yuukaTopSystemInsets
 import kotlin.math.roundToInt
 
 @Composable
@@ -468,7 +468,7 @@ fun GlassTopBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .statusBarsPadding()
+            .yuukaTopSystemInsets()
             .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {

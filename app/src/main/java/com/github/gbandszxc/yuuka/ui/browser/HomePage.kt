@@ -18,23 +18,23 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -71,6 +72,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
+import com.github.gbandszxc.yuuka.data.repository.HomeQuickDialPresets
+import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
@@ -89,6 +92,7 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
+import com.github.gbandszxc.yuuka.ui.theme.yuukaSystemBarCutoutInsets
 import java.io.ByteArrayOutputStream
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.Dispatchers
@@ -188,9 +192,7 @@ fun HomePage(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .displayCutoutPadding()
-                .navigationBarsPadding()
+                .yuukaSystemBarCutoutInsets()
                 .combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -207,7 +209,7 @@ fun HomePage(
                     bottom = if (state.isCompactWidth) 66.dp else YuukaSpacing.xl,
                 ),
         ) {
-            val rowHeight = if (state.isCompactWidth) 74.dp else 78.dp
+            val rowHeight = if (state.isCompactWidth) 78.dp else 82.dp
             val rowSpacing = YuukaSpacing.md
             val gridHeight = rowHeight * rows + rowSpacing * (rows - 1)
             val neededBottomHeight = gridHeight + 96.dp
@@ -297,7 +299,9 @@ fun HomePage(
                                                     is HomeGridSlot.Dial -> QuickDialTile(
                                                         dial = slot.entity,
                                                         onWallpaper = hasWallpaper,
-                                                        onClick = { actions.onNavigateInput(slot.entity.url) },
+                                                        onClick = {
+                                                            dispatchQuickDial(slot.entity, actions)
+                                                        },
                                                         onLongClick = {
                                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                             editingDial = slot.entity
@@ -521,16 +525,25 @@ private fun QuickDialTile(
 ) {
     val colors = LocalYuukaColors.current
     val host = remember(dial.url) { extractDisplayHost(dial.url) }
+    val preset = remember(dial.url) { HomeQuickDialPresets.byUrl(dial.url) }
     val monogram = remember(dial.title, host) {
         val source = dial.title.trim().ifEmpty { host }
         source.firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
     }
-    val badgeColor = remember(dial.url, dial.title) {
-        val seed = (host.ifEmpty { dial.title }).hashCode().absoluteValue
-        QuickDialPalette[seed % QuickDialPalette.size]
+    val badgeColor = remember(dial.url, dial.title, preset) {
+        if (preset != null) {
+            Color(preset.colorArgb)
+        } else {
+            val seed = (host.ifEmpty { dial.title }).hashCode().absoluteValue
+            QuickDialPalette[seed % QuickDialPalette.size]
+        }
     }
+    val baseLabelStyle = YuukaType.caption.copy(
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+    )
     val labelStyle = if (onWallpaper) {
-        YuukaType.caption.copy(
+        baseLabelStyle.copy(
             shadow = Shadow(
                 color = Color.Black.copy(alpha = 0.72f),
                 offset = Offset(0f, 1f),
@@ -538,18 +551,18 @@ private fun QuickDialTile(
             ),
         )
     } else {
-        YuukaType.caption
+        baseLabelStyle
     }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(YuukaShapes.card)
+            .clip(RoundedCornerShape(12.dp))
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(vertical = 2.dp),
+            .padding(horizontal = 2.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -565,16 +578,25 @@ private fun QuickDialTile(
                 .clip(CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = monogram,
-                color = Color.White,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-            )
+            if (preset != null) {
+                Icon(
+                    imageVector = presetIcon(preset.id),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+            } else {
+                Text(
+                    text = monogram,
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
         Spacer(Modifier.height(5.dp))
         Text(
-            text = dial.title.ifBlank { host },
+            text = dial.title.ifBlank { preset?.title ?: host },
             color = if (onWallpaper) Color.White else colors.textPrimary,
             style = labelStyle,
             maxLines = 1,
@@ -591,8 +613,12 @@ private fun AddQuickDialTile(
     onClick: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
+    val baseLabelStyle = YuukaType.caption.copy(
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+    )
     val labelStyle = if (onWallpaper) {
-        YuukaType.caption.copy(
+        baseLabelStyle.copy(
             shadow = Shadow(
                 color = Color.Black.copy(alpha = 0.72f),
                 offset = Offset(0f, 1f),
@@ -600,14 +626,14 @@ private fun AddQuickDialTile(
             ),
         )
     } else {
-        YuukaType.caption
+        baseLabelStyle
     }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(YuukaShapes.card)
+            .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 2.dp),
+            .padding(horizontal = 2.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -648,6 +674,7 @@ private fun AddQuickDialTile(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuickDialEditorDialog(
     visible: Boolean,
@@ -668,7 +695,8 @@ private fun QuickDialEditorDialog(
     val submit = {
         val cleanUrl = url.trim()
         if (cleanUrl.isNotEmpty()) {
-            val cleanTitle = title.trim().ifEmpty { extractDisplayHost(cleanUrl) }
+            val preset = HomeQuickDialPresets.byUrl(cleanUrl)
+            val cleanTitle = title.trim().ifEmpty { preset?.title ?: extractDisplayHost(cleanUrl) }
             onConfirm(cleanTitle, cleanUrl)
         }
     }
@@ -708,7 +736,46 @@ private fun QuickDialEditorDialog(
                 }
             }
         }
-        Spacer(Modifier.height(YuukaSpacing.lg))
+        Spacer(Modifier.height(YuukaSpacing.md))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+        ) {
+            HomeQuickDialPresets.all.forEach { preset ->
+                val selected = url.trim() == preset.url
+                Row(
+                    modifier = Modifier
+                        .clip(YuukaShapes.pill)
+                        .background(if (selected) colors.accentSoft else colors.surfaceElevated)
+                        .border(
+                            0.75.dp,
+                            if (selected) colors.accent else colors.divider,
+                            YuukaShapes.pill,
+                        )
+                        .clickable {
+                            title = preset.title
+                            url = preset.url
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = presetIcon(preset.id),
+                        contentDescription = null,
+                        tint = if (selected) colors.accent else Color(preset.colorArgb),
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = preset.title,
+                        color = if (selected) colors.accent else colors.textPrimary,
+                        style = YuukaType.caption,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(YuukaSpacing.md))
         GlassTextField(
             value = title,
             onValueChange = { title = it },
@@ -961,4 +1028,34 @@ internal fun decodeAndScaleWallpaperJpeg(context: Context, uri: Uri): ByteArray?
         scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
         out.toByteArray()
     }
+}
+
+
+private fun dispatchQuickDial(
+    dial: QuickDialEntity,
+    actions: BrowserWorkspaceActions,
+) {
+    when (HomeQuickDialPresets.byUrl(dial.url)?.id) {
+        "bookmarks" -> actions.onOpenRoute(AppRoute.Bookmarks())
+        "history" -> actions.onOpenRoute(AppRoute.History)
+        "downloads" -> actions.onOpenRoute(AppRoute.Downloads)
+        "userscripts" -> actions.onOpenRoute(AppRoute.Userscripts)
+        "plugins" -> actions.onOpenRoute(AppRoute.Plugins)
+        "incognito" -> actions.onCreateTab(null, true)
+        "settings" -> actions.onOpenRoute(AppRoute.Settings)
+        "accounts" -> actions.onOpenRoute(AppRoute.ProfileSync)
+        else -> actions.onNavigateInput(dial.url)
+    }
+}
+
+private fun presetIcon(presetId: String): ImageVector = when (presetId) {
+    "bookmarks" -> YuukaIcons.Bookmark
+    "history" -> YuukaIcons.History
+    "downloads" -> YuukaIcons.Download
+    "userscripts" -> YuukaIcons.Script
+    "plugins" -> YuukaIcons.Plugin
+    "incognito" -> YuukaIcons.Incognito
+    "settings" -> YuukaIcons.Settings
+    "accounts" -> YuukaIcons.Users
+    else -> YuukaIcons.Globe
 }

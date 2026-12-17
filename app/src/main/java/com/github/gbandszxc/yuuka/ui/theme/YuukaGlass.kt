@@ -3,6 +3,15 @@ package com.github.gbandszxc.yuuka.ui.theme
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
 import android.graphics.RuntimeShader
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -131,6 +140,26 @@ fun Modifier.yuukaCanvasBackdrop(): Modifier {
 
 fun Modifier.yuukaModalBackdropBlur(blurred: Boolean): Modifier =
     if (blurred) this.blur(18.dp) else this
+
+@Composable
+fun Modifier.yuukaTopSystemInsets(): Modifier =
+    windowInsetsPadding(
+        WindowInsets.statusBars
+            .union(WindowInsets.displayCutout)
+            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+    )
+
+@Composable
+fun Modifier.yuukaBottomSystemInsets(): Modifier =
+    windowInsetsPadding(
+        WindowInsets.navigationBars.union(
+            WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal),
+        ),
+    )
+
+@Composable
+fun Modifier.yuukaSystemBarCutoutInsets(): Modifier =
+    windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
 
 private fun Outline.toPath(): Path = when (this) {
     is Outline.Rectangle -> Path().apply { addRect(rect) }

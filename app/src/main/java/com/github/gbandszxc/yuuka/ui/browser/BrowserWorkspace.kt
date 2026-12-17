@@ -25,18 +25,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -69,6 +72,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,7 +98,10 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
+import com.github.gbandszxc.yuuka.ui.theme.yuukaBottomSystemInsets
 import com.github.gbandszxc.yuuka.ui.theme.yuukaModalBackdropBlur
+import com.github.gbandszxc.yuuka.ui.theme.yuukaSystemBarCutoutInsets
+import com.github.gbandszxc.yuuka.ui.theme.yuukaTopSystemInsets
 
 internal fun extractDisplayHost(url: String): String {
     val trimmed = url.trim()
@@ -181,7 +188,7 @@ fun BrowserWorkspace(
         label = "web-top-clearance",
     )
     val webBottomClearance by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (state.isCompactWidth && state.toolbarVisible && !isHome) 54.dp else 0.dp,
+        targetValue = if (state.isCompactWidth && state.toolbarVisible && !isHome) 52.5.dp else 0.dp,
         animationSpec = motion.effectsTween(220),
         label = "web-bottom-clearance",
     )
@@ -214,9 +221,7 @@ fun BrowserWorkspace(
                 },
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .displayCutoutPadding()
+                    .yuukaSystemBarCutoutInsets()
                     .padding(
                         top = webTopClearance.coerceAtLeast(0.dp),
                         bottom = webBottomClearance.coerceAtLeast(0.dp),
@@ -316,7 +321,7 @@ fun BrowserWorkspace(
                     exit = fadeOut(motion.effectsTween(120)),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .statusBarsPadding()
+                        .yuukaTopSystemInsets()
                         .padding(top = 6.dp),
                 ) {
                     ToolbarRevealHandle(
@@ -338,8 +343,7 @@ fun BrowserWorkspace(
                 ),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .displayCutoutPadding()
+                    .yuukaTopSystemInsets()
                     .padding(
                         top = if (state.isCompactWidth) YuukaSpacing.sm else 108.dp,
                         start = YuukaSpacing.md,
@@ -498,8 +502,7 @@ private fun PhoneTopAddressBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .statusBarsPadding()
-            .displayCutoutPadding()
+            .yuukaTopSystemInsets()
             .padding(horizontal = YuukaSpacing.md, vertical = 4.dp),
     ) {
         GlassCapsule(
@@ -632,9 +635,8 @@ private fun PhoneBottomDock(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .displayCutoutPadding()
-                .height(54.dp)
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                .height(52.dp)
                 .padding(horizontal = YuukaSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -644,6 +646,7 @@ private fun PhoneBottomDock(
                     contentDescription = "后退",
                     enabled = tab?.canGoBack == true,
                     onClick = actions.onGoBack,
+                    iconSize = 22.dp,
                 )
             }
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -652,6 +655,7 @@ private fun PhoneBottomDock(
                     contentDescription = "前进",
                     enabled = tab?.canGoForward == true,
                     onClick = actions.onGoForward,
+                    iconSize = 22.dp,
                 )
             }
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -670,7 +674,7 @@ private fun PhoneBottomDock(
                         imageVector = YuukaIcons.Home,
                         contentDescription = "主页",
                         tint = if (isHome) colors.accent else colors.textPrimary,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
@@ -693,13 +697,13 @@ private fun PhoneBottomDock(
                         imageVector = YuukaIcons.MenuLines,
                         contentDescription = "菜单",
                         tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                     if (state.menuCommands.isNotEmpty()) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(top = 8.dp, end = 7.dp)
+                                .padding(top = 7.dp, end = 6.dp)
                                 .size(6.dp)
                                 .clip(CircleShape)
                                 .background(colors.accent),
@@ -708,6 +712,7 @@ private fun PhoneBottomDock(
                 }
             }
         }
+        Spacer(Modifier.navigationBarsPadding())
     }
 }
 
@@ -730,8 +735,7 @@ private fun TabletTopChrome(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .statusBarsPadding()
-            .displayCutoutPadding()
+            .yuukaTopSystemInsets()
             .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.xs),
         verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
     ) {
@@ -1038,6 +1042,7 @@ private fun DockIconButton(
     contentDescription: String,
     enabled: Boolean,
     onClick: () -> Unit,
+    iconSize: Dp = 20.dp,
 ) {
     val colors = LocalYuukaColors.current
     Box(
@@ -1056,7 +1061,7 @@ private fun DockIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = colors.textPrimary,
-            modifier = Modifier.size(19.dp),
+            modifier = Modifier.size(iconSize),
         )
     }
 }
@@ -1080,14 +1085,14 @@ private fun TabCountButton(
     ) {
         Box(
             modifier = Modifier
-                .size(21.dp)
-                .border(1.75.dp, borderColor, RoundedCornerShape(6.dp)),
+                .size(18.dp)
+                .border(1.85.dp, borderColor, RoundedCornerShape(5.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = label,
                 color = borderColor,
-                fontSize = if (count > 99) 8.sp else 11.sp,
+                fontSize = if (count > 99) 8.sp else 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 lineHeight = 11.sp,
                 maxLines = 1,

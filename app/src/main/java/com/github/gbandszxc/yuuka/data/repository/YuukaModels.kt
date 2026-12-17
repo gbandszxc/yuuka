@@ -108,6 +108,40 @@ data class ClearDataSelection(
             clearDownloadRecords
 }
 
+data class HomeQuickDialPreset(
+    val id: String,
+    val title: String,
+    val url: String,
+    val colorArgb: Long,
+)
+
+object HomeQuickDialPresets {
+    const val SCHEME_PREFIX = "yuuka://action/"
+    const val URL_BOOKMARKS = "${SCHEME_PREFIX}bookmarks"
+    const val URL_HISTORY = "${SCHEME_PREFIX}history"
+    const val URL_DOWNLOADS = "${SCHEME_PREFIX}downloads"
+    const val URL_USERSCRIPTS = "${SCHEME_PREFIX}userscripts"
+    const val URL_PLUGINS = "${SCHEME_PREFIX}plugins"
+    const val URL_INCOGNITO = "${SCHEME_PREFIX}incognito"
+    const val URL_SETTINGS = "${SCHEME_PREFIX}settings"
+    const val URL_ACCOUNTS = "${SCHEME_PREFIX}accounts"
+
+    val all: List<HomeQuickDialPreset> = listOf(
+        HomeQuickDialPreset("bookmarks", "书签", URL_BOOKMARKS, 0xFFF59E0B),
+        HomeQuickDialPreset("history", "历史记录", URL_HISTORY, 0xFF6366F1),
+        HomeQuickDialPreset("downloads", "下载", URL_DOWNLOADS, 0xFF10B981),
+        HomeQuickDialPreset("userscripts", "油猴脚本", URL_USERSCRIPTS, 0xFFEC4899),
+        HomeQuickDialPreset("plugins", "扩展插件", URL_PLUGINS, 0xFF8B5CF6),
+        HomeQuickDialPreset("incognito", "无痕标签", URL_INCOGNITO, 0xFF475569),
+        HomeQuickDialPreset("settings", "设置", URL_SETTINGS, 0xFF0EA5E9),
+        HomeQuickDialPreset("accounts", "账号与同步", URL_ACCOUNTS, 0xFF3B82F6),
+    )
+
+    private val byUrlMap = all.associateBy { it.url }
+
+    fun byUrl(url: String): HomeQuickDialPreset? = byUrlMap[url.trim()]
+}
+
 data class BrowserSettings(
     val themeMode: ThemeMode = ThemeMode.System,
     val motionPreset: MotionSpeedPreset = MotionSpeedPreset.Balanced,

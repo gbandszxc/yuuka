@@ -11,12 +11,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -62,6 +60,7 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
+import com.github.gbandszxc.yuuka.ui.theme.yuukaBottomSystemInsets
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -100,8 +99,7 @@ fun DevToolsSheet(
     val sheetModifier = if (state.isCompactWidth) {
         Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .displayCutoutPadding()
+            .yuukaBottomSystemInsets()
             .imePadding()
             .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.sm)
             .heightIn(min = 340.dp, max = 560.dp)
@@ -109,8 +107,7 @@ fun DevToolsSheet(
         Modifier
             .widthIn(max = 720.dp)
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .displayCutoutPadding()
+            .yuukaBottomSystemInsets()
             .imePadding()
             .padding(horizontal = YuukaSpacing.xl, vertical = YuukaSpacing.md)
             .heightIn(min = 380.dp, max = 600.dp)
