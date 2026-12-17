@@ -1,12 +1,7 @@
 package com.github.gbandszxc.yuuka.ui.browser
 
-import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -46,7 +41,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +54,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -93,10 +86,8 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
 import com.github.gbandszxc.yuuka.ui.theme.yuukaSystemBarCutoutInsets
-import java.io.ByteArrayOutputStream
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val QuickDialPalette = listOf(
@@ -145,7 +136,8 @@ fun HomePage(
             }
         }
     }
-    val hasWallpaper = wallpaperBitmap != null
+    val opacity = state.settings.homeWallpaperOpacity / 100f
+    val hasWallpaper = wallpaperBitmap != null && opacity >= 0.55f
 
     val cols = state.settings.homeGridColumns.coerceIn(4, 6)
     val rows = state.settings.homeGridRows.coerceIn(3, 4)
@@ -164,6 +156,7 @@ fun HomePage(
         if (wallpaperBitmap != null) {
             Image(
                 bitmap = wallpaperBitmap!!,
+                alpha = opacity,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -171,6 +164,7 @@ fun HomePage(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .graphicsLayer { alpha = opacity }
                     .background(
                         Brush.verticalGradient(
                             0f to Color.Transparent,
@@ -843,7 +837,7 @@ fun HomeCustomizationDialog(
     visible: Boolean,
     settings: BrowserSettings,
     hasWallpaper: Boolean,
-    onSaveWallpaperBytes: (ByteArray) -> Unit,
+    onSaveWallpaperBytes: suspend (ByteArray, Int) -> Unit,
     onClearWallpaper: () -> Unit,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onShowToast: (String) -> Unit,
@@ -851,26 +845,7 @@ fun HomeCustomizationDialog(
 ) {
     if (!visible) return
     val colors = LocalYuukaColors.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    val wallpaperPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val bytes = withContext(Dispatchers.IO) {
-                    decodeAndScaleWallpaperJpeg(context, uri)
-                }
-                if (bytes != null) {
-                    onSaveWallpaperBytes(bytes)
-                    onShowToast("主页壁纸已更新")
-                } else {
-                    onShowToast("无法读取图片")
-                }
-            }
-        }
-    }
+    val wallpaperPicker = rememberWallpaperPicker(settings.homeWallpaperOpacity, onSaveWallpaperBytes, onShowToast)
 
     GlassDialog(
         visible = true,
@@ -892,11 +867,7 @@ fun HomeCustomizationDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable {
-                        wallpaperPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
-                    }
+                    .clickable(onClick = wallpaperPicker)
                     .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.md),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
@@ -927,6 +898,11 @@ fun HomeCustomizationDialog(
                     )
                 } else {
                     ValueChip(text = "相册选择")
+                }
+            }
+            if (hasWallpaper) {
+                WallpaperOpacity(settings.homeWallpaperOpacity) { opacity ->
+                    onUpdateSettings { it.copy(homeWallpaperOpacity = opacity) }
                 }
             }
 
@@ -1010,41 +986,6 @@ fun HomeCustomizationDialog(
         )
     }
 }
-
-internal fun decodeAndScaleWallpaperJpeg(context: Context, uri: Uri): ByteArray? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    context.contentResolver.openInputStream(uri)?.use { stream ->
-        BitmapFactory.decodeStream(stream, null, bounds)
-    }
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
-    val maxDim = 2400
-    var sampleSize = 1
-    while (bounds.outWidth / sampleSize > maxDim * 2 || bounds.outHeight / sampleSize > maxDim * 2) {
-        sampleSize *= 2
-    }
-    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-    val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
-        BitmapFactory.decodeStream(stream, null, decodeOpts)
-    } ?: return null
-
-    val scaled = if (decoded.width > maxDim || decoded.height > maxDim) {
-        val ratio = minOf(maxDim.toFloat() / decoded.width, maxDim.toFloat() / decoded.height)
-        Bitmap.createScaledBitmap(
-            decoded,
-            (decoded.width * ratio).toInt().coerceAtLeast(1),
-            (decoded.height * ratio).toInt().coerceAtLeast(1),
-            true,
-        )
-    } else {
-        decoded
-    }
-    return ByteArrayOutputStream().use { out ->
-        scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
-        out.toByteArray()
-    }
-}
-
 
 private fun dispatchQuickDial(
     dial: QuickDialEntity,

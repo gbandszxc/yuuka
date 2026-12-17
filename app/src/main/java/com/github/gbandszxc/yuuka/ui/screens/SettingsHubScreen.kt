@@ -1,9 +1,6 @@
 package com.github.gbandszxc.yuuka.ui.screens
 
 import android.graphics.BitmapFactory
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
@@ -50,7 +47,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.BuildConfig
@@ -71,7 +67,8 @@ import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.browser.AccountAvatarBadge
 import com.github.gbandszxc.yuuka.ui.browser.MenuCustomizeDialog
-import com.github.gbandszxc.yuuka.ui.browser.decodeAndScaleWallpaperJpeg
+import com.github.gbandszxc.yuuka.ui.browser.rememberWallpaperPicker
+import com.github.gbandszxc.yuuka.ui.browser.WallpaperOpacity
 import com.github.gbandszxc.yuuka.ui.components.ClearBrowsingDataDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
@@ -92,9 +89,7 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private enum class SettingsTabletCategory(
     val title: String,
@@ -123,7 +118,7 @@ fun SettingsHubScreen(
     onCreateAccount: suspend (String, String, ByteArray?) -> Unit,
     onDeleteAccount: suspend (String) -> Unit,
     onUpdateSettings: suspend ((BrowserSettings) -> BrowserSettings) -> Unit,
-    onSaveHomeWallpaper: suspend (ByteArray) -> Unit,
+    onSaveHomeWallpaper: suspend (ByteArray, Int) -> Unit,
     onClearHomeWallpaper: suspend () -> Unit,
     onClearBrowsingData: (ClearDataSelection) -> Unit,
     onOpenRoute: (AppRoute) -> Unit,
@@ -156,7 +151,6 @@ fun SettingsHubScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
 
@@ -168,22 +162,9 @@ fun SettingsHubScreen(
         mutableStateOf(SettingsTabletCategory.ProfileSync)
     }
 
-    val wallpaperPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val bytes = withContext(Dispatchers.IO) {
-                    runCatching { decodeAndScaleWallpaperJpeg(context, uri) }.getOrNull()
-                }
-                if (bytes != null) {
-                    onSaveHomeWallpaper(bytes)
-                    onShowToast("已更新主页壁纸")
-                } else {
-                    onShowToast("无法读取壁纸图片")
-                }
-            }
-        }
+    val wallpaperPicker = rememberWallpaperPicker(settings.homeWallpaperOpacity, onSaveHomeWallpaper, onShowToast)
+    val saveOpacity: (Int) -> Unit = { opacity ->
+        scope.launch { onUpdateSettings { it.copy(homeWallpaperOpacity = opacity) } }
     }
 
     Column(
@@ -232,11 +213,8 @@ fun SettingsHubScreen(
                 HomeCustomizationCard(
                     settings = settings,
                     hasWallpaper = hasHomeWallpaper,
-                    onPickWallpaper = {
-                        wallpaperPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
-                    },
+                    onOpacityChange = saveOpacity,
+                    onPickWallpaper = wallpaperPicker,
                     onClearWallpaper = {
                         scope.launch {
                             onClearHomeWallpaper()
@@ -365,11 +343,8 @@ fun SettingsHubScreen(
                                 HomeCustomizationCard(
                                     settings = settings,
                                     hasWallpaper = hasHomeWallpaper,
-                                    onPickWallpaper = {
-                                        wallpaperPicker.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                        )
-                                    },
+                                    onOpacityChange = saveOpacity,
+                                    onPickWallpaper = wallpaperPicker,
                                     onClearWallpaper = {
                                         scope.launch {
                                             onClearHomeWallpaper()
@@ -626,6 +601,7 @@ fun SettingsHubScreen(
 private fun HomeCustomizationCard(
     settings: BrowserSettings,
     hasWallpaper: Boolean,
+    onOpacityChange: (Int) -> Unit,
     onPickWallpaper: () -> Unit,
     onClearWallpaper: () -> Unit,
     onShowLogoChange: (Boolean) -> Unit,
@@ -675,6 +651,7 @@ private fun HomeCustomizationCard(
         }
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
 
+        if (hasWallpaper) WallpaperOpacity(settings.homeWallpaperOpacity, onCommit = onOpacityChange)
         SettingSwitchRow(
             icon = YuukaIcons.Home,
             title = "显示主页 Logo",

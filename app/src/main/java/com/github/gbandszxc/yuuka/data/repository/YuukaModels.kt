@@ -159,6 +159,7 @@ data class BrowserSettings(
     val homeGridColumns: Int = 5,
     val homeGridRows: Int = 3,
     val tabListMode: Boolean = false,
+    val homeWallpaperOpacity: Int = 100,
     val homeWallpaperFileName: String? = null,
     val homeWallpaperUpdatedAt: Long = 0L,
     val menuActionIds: List<String> = MenuActionCatalog.defaultIds,

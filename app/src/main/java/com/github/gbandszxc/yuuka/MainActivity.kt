@@ -444,9 +444,7 @@ private fun YuukaRootHost(
                     onReorderQuickDials = { orderedIds ->
                         scope.launch { app.repository.reorderQuickDials(orderedIds) }
                     },
-                    onSaveHomeWallpaper = { bytes ->
-                        scope.launch { app.repository.saveWallpaperBytes(bytes) }
-                    },
+                    onSaveHomeWallpaper = { bytes, opacity -> app.repository.saveWallpaperBytes(bytes, opacity) },
                     onClearHomeWallpaper = {
                         scope.launch { app.repository.clearWallpaper() }
                     },
@@ -668,7 +666,7 @@ private fun YuukaRootHost(
                                 },
                                 onDeleteAccount = { accountId -> app.deleteAccount(accountId) },
                                 onUpdateSettings = { transform -> app.repository.updateSettings(transform) },
-                                onSaveHomeWallpaper = { bytes -> app.repository.saveWallpaperBytes(bytes) },
+                                onSaveHomeWallpaper = { bytes, opacity -> app.repository.saveWallpaperBytes(bytes, opacity) },
                                 onClearHomeWallpaper = { app.repository.clearWallpaper() },
                                 onClearBrowsingData = { selection ->
                                     app.tabManager.clearWebViewData(selection)

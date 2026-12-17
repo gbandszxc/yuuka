@@ -75,7 +75,7 @@ class BrowserWorkspaceActions(
     val onUpdateQuickDial: (id: String, title: String, url: String) -> Unit,
     val onDeleteQuickDial: (String) -> Unit,
     val onReorderQuickDials: (List<String>) -> Unit,
-    val onSaveHomeWallpaper: (ByteArray) -> Unit,
+    val onSaveHomeWallpaper: suspend (ByteArray, Int) -> Unit,
     val onClearHomeWallpaper: () -> Unit,
     val onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     val onClearBrowsingData: (ClearDataSelection) -> Unit,
