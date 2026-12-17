@@ -406,14 +406,7 @@ private fun YuukaRootHost(
 
             val workspaceActions = remember(app) {
                 BrowserWorkspaceActions(
-                    onNavigateInput = { input ->
-                        val tabId = app.tabManager.activeTab?.id
-                        if (tabId != null) {
-                            app.tabManager.navigate(tabId, input)
-                        } else {
-                            app.tabManager.createTab(url = input, isIncognito = false, switchTo = true)
-                        }
-                    },
+                    onNavigateInput = app.tabManager::submitAddress,
                     onGoBack = { app.tabManager.activeTab?.id?.let { app.tabManager.goBack(it) } },
                     onGoForward = { app.tabManager.activeTab?.id?.let { app.tabManager.goForward(it) } },
                     onReload = { app.tabManager.activeTab?.id?.let { app.tabManager.reload(it) } },

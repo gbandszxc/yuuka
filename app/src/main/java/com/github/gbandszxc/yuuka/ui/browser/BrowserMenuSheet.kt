@@ -99,8 +99,12 @@ fun BrowserMenuSheet(
     val blockedCount = tab?.blockedAdsCount ?: 0
     var showCustomizeDialog by remember { mutableStateOf(false) }
 
+    val groups = state.menuCommands.groupBy { it.scriptId }
+    var selectedScript by remember(visible, tab?.id) { mutableStateOf<String?>(null) }
+    val commands = groups[selectedScript]
+
     BackHandler(enabled = visible) {
-        onDismiss()
+        if (commands != null) selectedScript = null else onDismiss()
     }
 
     val origin = if (state.isCompactWidth) {
@@ -491,26 +495,30 @@ fun BrowserMenuSheet(
                             .fillMaxWidth()
                             .clip(YuukaShapes.control)
                             .clickable {
-                                onDismiss()
-                                actions.onOpenRoute(AppRoute.Userscripts)
+                                if (commands != null) {
+                                    selectedScript = null
+                                } else {
+                                    onDismiss()
+                                    actions.onOpenRoute(AppRoute.Userscripts)
+                                }
                             }
                             .padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            imageVector = YuukaIcons.Script,
+                            imageVector = if (commands == null) YuukaIcons.Script else YuukaIcons.Back,
                             contentDescription = null,
                             tint = colors.accent,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(YuukaSpacing.sm))
                         Text(
-                            text = "脚本菜单",
+                            text = commands?.first()?.scriptName ?: "脚本菜单",
                             color = colors.textSecondary,
                             style = YuukaType.label,
                             modifier = Modifier.weight(1f),
                         )
-                        ValueChip(text = "${state.menuCommands.size}")
+                        ValueChip(text = (commands?.size ?: groups.size).toString())
                     }
 
                     GlassCard(
@@ -518,40 +526,42 @@ fun BrowserMenuSheet(
                         shape = YuukaShapes.control,
                         contentPadding = PaddingValues(0.dp),
                     ) {
-                        state.menuCommands.forEachIndexed { idx, cmd ->
+                        val rows = commands ?: groups.values.map { it.first() }
+                        rows.forEachIndexed { idx, cmd ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        actions.onInvokeMenuCommand(cmd.commandId)
-                                        onDismiss()
+                                        if (commands == null) {
+                                            selectedScript = cmd.scriptId
+                                        } else {
+                                            actions.onInvokeMenuCommand(cmd.commandId)
+                                            onDismiss()
+                                        }
                                     }
                                     .padding(horizontal = YuukaSpacing.md, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
                             ) {
-                                ValueChip(
-                                    text = cmd.scriptName,
-                                    tint = colors.accentSoft,
-                                    textColor = colors.accent,
-                                    modifier = Modifier.widthIn(max = 120.dp),
-                                )
                                 Text(
-                                    text = cmd.caption,
+                                    text = if (commands == null) cmd.scriptName else cmd.caption,
                                     color = colors.textPrimary,
                                     style = YuukaType.label,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
-                                Icon(
-                                    imageVector = YuukaIcons.ChevronRight,
-                                    contentDescription = null,
-                                    tint = colors.textMuted,
-                                    modifier = Modifier.size(15.dp),
-                                )
+                                if (commands == null) {
+                                    ValueChip(text = groups.getValue(cmd.scriptId).size.toString())
+                                    Icon(
+                                        imageVector = YuukaIcons.ChevronRight,
+                                        contentDescription = null,
+                                        tint = colors.textMuted,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
                             }
-                            if (idx < state.menuCommands.lastIndex) {
+                            if (idx < rows.lastIndex) {
                                 HorizontalDivider(
                                     color = colors.divider,
                                     thickness = 0.5.dp,

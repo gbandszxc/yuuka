@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
+import com.github.gbandszxc.yuuka.userscript.greasyForkPageRegex
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -286,6 +287,15 @@ class BrowserTabManager(
         val webView = getOrCreateWebView(tabId, targetTab.isIncognito)
         webView.onResume()
         callbacks.onAttachWebViewToTab(tabId, webView)
+    }
+
+    fun submitAddress(input: String) {
+        val url = resolveInputToUrl(input, searchEngineUrlTemplate)
+        if (greasyForkPageRegex.matches(url) || isUserscriptInstallUrl(url)) {
+            callbacks.onUserscriptInstallUrlDetected(url)
+        } else {
+            openUrlInActiveOrNewTab(url)
+        }
     }
 
     fun navigate(tabId: String, rawInput: String) {
@@ -708,59 +718,14 @@ class BrowserTabManager(
             }
         }
 
-        // Only consume anchor/image/contact hit types so web/userscript <button> long-presses work natively.
         webView.setOnLongClickListener { view ->
             val wv = view as? WebView ?: return@setOnLongClickListener false
             val hit = wv.hitTestResult
-            when (hit.type) {
-                WebView.HitTestResult.SRC_ANCHOR_TYPE,
-                WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
-                    val hrefHandler = object : Handler(Looper.getMainLooper()) {
-                        override fun handleMessage(msg: Message) {
-                            val data = msg.data
-                            val linkUrl = data.getString("url")
-                                ?: if (hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE) hit.extra else null
-                            val imageUrl = data.getString("src")
-                                ?: if (hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) hit.extra else null
-                            val title = data.getString("title").orEmpty()
-                            callbacks.onLinkLongPressed(
-                                WebLinkContextTarget(
-                                    title = title,
-                                    linkUrl = linkUrl,
-                                    imageUrl = imageUrl,
-                                    hitType = hit.type,
-                                ),
-                            )
-                        }
-                    }
-                    wv.requestFocusNodeHref(hrefHandler.obtainMessage())
-                    true
-                }
-                WebView.HitTestResult.IMAGE_TYPE -> {
-                    callbacks.onLinkLongPressed(
-                        WebLinkContextTarget(
-                            title = "",
-                            linkUrl = null,
-                            imageUrl = hit.extra,
-                            hitType = hit.type,
-                        ),
-                    )
-                    true
-                }
-                WebView.HitTestResult.EMAIL_TYPE,
-                WebView.HitTestResult.PHONE_TYPE -> {
-                    callbacks.onLinkLongPressed(
-                        WebLinkContextTarget(
-                            title = "",
-                            linkUrl = hit.extra,
-                            imageUrl = null,
-                            hitType = hit.type,
-                        ),
-                    )
-                    true
-                }
-                else -> false
+            if (hit.type !in LINK_HIT_TYPES) return@setOnLongClickListener false
+            wv.evaluateJavascript("window.__yuukaPageLongPress?.()") { handled ->
+                if (handled != "true" && activeTab?.id == tabId) showLinkMenu(wv, hit)
             }
+            true
         }
 
         webView.setDownloadListener { url, userAgent, contentDisposition, mimetype, contentLength ->
@@ -786,6 +751,54 @@ class BrowserTabManager(
         return webView
     }
 
+    private fun showLinkMenu(wv: WebView, hit: WebView.HitTestResult) {
+        when (hit.type) {
+            WebView.HitTestResult.SRC_ANCHOR_TYPE,
+            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                val hrefHandler = object : Handler(Looper.getMainLooper()) {
+                    override fun handleMessage(msg: Message) {
+                        val data = msg.data
+                        val linkUrl = data.getString("url")
+                            ?: if (hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE) hit.extra else null
+                        val imageUrl = data.getString("src")
+                            ?: if (hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) hit.extra else null
+                        val title = data.getString("title").orEmpty()
+                        callbacks.onLinkLongPressed(
+                            WebLinkContextTarget(
+                                title = title,
+                                linkUrl = linkUrl,
+                                imageUrl = imageUrl,
+                                hitType = hit.type,
+                            ),
+                        )
+                    }
+                }
+                wv.requestFocusNodeHref(hrefHandler.obtainMessage())
+            }
+            WebView.HitTestResult.IMAGE_TYPE -> {
+                callbacks.onLinkLongPressed(
+                    WebLinkContextTarget(
+                        title = "",
+                        linkUrl = null,
+                        imageUrl = hit.extra,
+                        hitType = hit.type,
+                    ),
+                )
+            }
+            WebView.HitTestResult.EMAIL_TYPE,
+            WebView.HitTestResult.PHONE_TYPE -> {
+                callbacks.onLinkLongPressed(
+                    WebLinkContextTarget(
+                        title = "",
+                        linkUrl = hit.extra,
+                        imageUrl = null,
+                        hitType = hit.type,
+                    ),
+                )
+            }
+        }
+    }
+
     private fun createWebViewClient(tabId: String): WebViewClient = object : WebViewClient() {
         override fun shouldInterceptRequest(
             view: WebView,
@@ -797,7 +810,7 @@ class BrowserTabManager(
             request: WebResourceRequest,
         ): Boolean {
             val url = request.url?.toString() ?: return false
-            if (isUserscriptInstallUrl(url)) {
+            if (request.isForMainFrame && isUserscriptInstallUrl(url)) {
                 callbacks.onUserscriptInstallUrlDetected(url)
                 return true
             }
@@ -842,6 +855,7 @@ class BrowserTabManager(
             }
             clearTabSniffedMedia(tabId)
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                view.evaluateJavascript(PAGE_GESTURES, null)
                 pluginHost.collectDocumentStartJs()?.let { js ->
                     view.evaluateJavascript(js, null)
                 }
@@ -1061,7 +1075,7 @@ class BrowserTabManager(
             runCatching { handler.remove() }
         }
         pooled.scriptHandlers.clear()
-        val scripts = pluginHost.collectDocumentStartScripts()
+        val scripts = listOf("pageGestures" to PAGE_GESTURES) + pluginHost.collectDocumentStartScripts()
         for ((_, js) in scripts) {
             runCatching {
                 WebViewCompat.addDocumentStartJavaScript(pooled.webView, js, ALL_ORIGINS)
@@ -1248,6 +1262,40 @@ class BrowserTabManager(
         private const val MAX_DEVTOOLS_LOGS = 200
         private const val MAX_SNIFFED_MEDIA_PER_TAB = 100
         private val CHROME_MAJOR = Regex("Chrome/[0-9]+")
+
+        private val LINK_HIT_TYPES = setOf(
+            WebView.HitTestResult.SRC_ANCHOR_TYPE, WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
+            WebView.HitTestResult.IMAGE_TYPE, WebView.HitTestResult.EMAIL_TYPE, WebView.HitTestResult.PHONE_TYPE,
+        )
+
+        private val PAGE_GESTURES = """
+            (() => {
+                if (window !== top) return;
+                let down, menu, button;
+                window.addEventListener('pointerdown', event => {
+                    down = event;
+                    menu = null;
+                    button = event.composedPath().some(node =>
+                        node.matches?.('button, [role="button"], input, select, textarea'));
+                }, true);
+                window.addEventListener('contextmenu', event => {
+                    menu = event;
+                    if (button || down?.defaultPrevented) event.preventDefault();
+                }, true);
+                window.__yuukaPageLongPress = () =>
+                    !!(button || down?.defaultPrevented || menu?.defaultPrevented);
+                if (/(^|[.])(greasyfork|sleazyfork)[.]org$/.test(location.hostname)) {
+                    window.addEventListener('click', event => {
+                        const link = event.target.closest?.('a.install-link[href]');
+                        if (!event.isTrusted || !link || !/[.]user[.]js$/i.test(link.pathname)
+                            || !/^https?:$/.test(link.protocol)) return;
+                        event.preventDefault();
+                        event.stopImmediatePropagation();
+                        location.assign(link.href);
+                    }, true);
+                }
+            })();
+        """.trimIndent()
 
         private val ALL_ORIGINS = setOf("*")
         private val INTERNAL_WEB_SCHEMES = setOf("http", "https", "about", "data", "blob", "javascript", "file")

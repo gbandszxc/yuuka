@@ -13,14 +13,15 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+internal val greasyForkPageRegex = Regex(
+    "^https?://(?:www\\.)?(greasyfork\\.org|sleazyfork\\.org)(?:/[a-zA-Z0-9_-]+)?/scripts/(\\d+)(?:-[^/?#]*)?(?:/?(?:[?#].*)?)?$",
+    RegexOption.IGNORE_CASE,
+)
+
 class UserscriptInstaller(
     private val store: UserscriptStore,
     private val okHttpClient: OkHttpClient = OkHttpClient(),
 ) {
-    private val greasyForkPageRegex = Regex(
-        "^https?://(?:www\\.)?(greasyfork\\.org|sleazyfork\\.org)(?:/[a-zA-Z0-9_-]+)?/scripts/(\\d+)(?:-[^/?#]*)?(?:/?(?:[?#].*)?)?$",
-        RegexOption.IGNORE_CASE,
-    )
     private val anchorTagRegex = Regex("<a\\b([^>]*)>", RegexOption.IGNORE_CASE)
     private val classAttrRegex = Regex("\\bclass\\s*=\\s*[\"']([^\"']*)[\"']", RegexOption.IGNORE_CASE)
     private val hrefAttrRegex = Regex("\\bhref\\s*=\\s*[\"']([^\"']*)[\"']", RegexOption.IGNORE_CASE)
