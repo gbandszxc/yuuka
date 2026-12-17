@@ -4,6 +4,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -78,6 +86,7 @@ fun TabSwitcherOverlay(
 ) {
     val colors = LocalYuukaColors.current
     val motion = LocalYuukaMotion.current
+    val listMode = state.settings.tabListMode
 
     var filterMode by remember(visible) {
         mutableStateOf(
@@ -112,7 +121,7 @@ fun TabSwitcherOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(colors.canvas.copy(alpha = 0.86f))
+                    .background(if (listMode) colors.scrim else colors.canvas.copy(alpha = 0.86f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -132,7 +141,11 @@ fun TabSwitcherOverlay(
                     .fillMaxSize()
                     .yuukaSystemBarCutoutInsets(),
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
+                val panel = if (listMode) {
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.78f)
+                        .clip(YuukaShapes.card).background(colors.canvas)
+                } else Modifier.fillMaxSize()
+                Column(modifier = panel) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -226,6 +239,13 @@ fun TabSwitcherOverlay(
                         )
                     }
 
+                    GlassSegmentedPill(
+                        options = listOf(false, true),
+                        selected = listMode,
+                        labelOf = { if (it) "列表" else "卡片" },
+                        onSelect = { mode -> actions.onUpdateSettings { it.copy(tabListMode = mode) } },
+                        modifier = Modifier.align(Alignment.CenterHorizontally).width(168.dp),
+                    )
                     if (displayedTabs.isEmpty()) {
                         Box(
                             modifier = Modifier
@@ -272,34 +292,44 @@ fun TabSwitcherOverlay(
                             }
                         }
                     } else {
-                        val gridColumns = if (state.isCompactWidth) {
-                            GridCells.Fixed(2)
-                        } else {
-                            GridCells.Adaptive(minSize = 210.dp)
-                        }
-                        LazyVerticalGrid(
-                            columns = gridColumns,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            contentPadding = PaddingValues(
-                                start = YuukaSpacing.lg,
-                                end = YuukaSpacing.lg,
-                                top = YuukaSpacing.xs,
-                                bottom = 96.dp,
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-                            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-                        ) {
+                        val activeIndex = displayedTabs.indexOfFirst { it.id == state.activeTab?.id }.coerceAtLeast(0)
+                        val cells: LazyGridScope.() -> Unit = {
                             items(displayedTabs, key = { it.id }) { tab ->
                                 TabThumbnailCard(
                                     tab = tab,
+                                    listMode = listMode,
                                     isActive = tab.id == state.activeTab?.id,
                                     onSelect = {
                                         actions.onSelectTab(tab.id)
                                         onDismiss()
                                     },
                                     onClose = { actions.onCloseTab(tab.id) },
+                                )
+                            }
+                        }
+                        val gridModifier = Modifier.weight(1f).fillMaxWidth()
+                        val spacing = Arrangement.spacedBy(YuukaSpacing.md)
+                        val padding = PaddingValues(YuukaSpacing.lg, YuukaSpacing.md, YuukaSpacing.lg, 90.dp)
+                        androidx.compose.runtime.key(filterMode, listMode) {
+                            val gridState = rememberLazyGridState(activeIndex)
+                            if (listMode) {
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(1),
+                                    state = gridState,
+                                    modifier = gridModifier,
+                                    contentPadding = padding,
+                                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                                    content = cells,
+                                )
+                            } else {
+                                LazyHorizontalGrid(
+                                    rows = GridCells.Adaptive(210.dp),
+                                    state = gridState,
+                                    modifier = gridModifier,
+                                    contentPadding = padding,
+                                    horizontalArrangement = spacing,
+                                    verticalArrangement = spacing,
+                                    content = cells,
                                 )
                             }
                         }
@@ -336,6 +366,7 @@ fun TabSwitcherOverlay(
 @Composable
 private fun TabThumbnailCard(
     tab: BrowserTabState,
+    listMode: Boolean,
     isActive: Boolean,
     onSelect: () -> Unit,
     onClose: () -> Unit,
@@ -350,12 +381,31 @@ private fun TabThumbnailCard(
         }
     }
     val activeAccent = if (tab.isIncognito) Color(0xFF8B5CF6) else colors.accent
-    val cardShape = YuukaShapes.card
+    val cardShape = if (listMode) YuukaShapes.control else YuukaShapes.card
+    var drag by remember(tab.id) { mutableStateOf(0f) }
+    val offset by animateFloatAsState(drag, label = "tab-swipe")
+    val layout = if (listMode) Modifier.fillMaxWidth() else {
+        Modifier.aspectRatio(0.76f, matchHeightConstraintsFirst = true)
+            .graphicsLayer {
+                translationY = offset
+                alpha = (1f + offset / size.height.coerceAtLeast(1f)).coerceIn(0.25f, 1f)
+            }
+            .pointerInput(tab.id) {
+                detectVerticalDragGestures(
+                    onDragCancel = { drag = 0f },
+                    onDragEnd = {
+                        if (-drag >= size.height * 0.3f) onClose()
+                        drag = 0f
+                    },
+                ) { change, delta ->
+                    change.consume()
+                    drag = (drag + delta).coerceAtMost(0f)
+                }
+            }
+    }
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(0.76f)
+        modifier = layout
             .yuukaLiquidGlass(
                 shape = cardShape,
                 tint = if (tab.isIncognito) colors.incognitoTint else colors.glassStrong,
@@ -401,14 +451,14 @@ private fun TabThumbnailCard(
             Text(
                 text = displayTitle,
                 color = colors.textPrimary,
-                style = YuukaType.caption,
+                style = if (listMode) YuukaType.bodyMedium else YuukaType.caption,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(if (listMode) 44.dp else 32.dp)
                     .clip(YuukaShapes.pill)
                     .clickable(role = Role.Button, onClick = onClose),
                 contentAlignment = Alignment.Center,
@@ -421,6 +471,8 @@ private fun TabThumbnailCard(
                 )
             }
         }
+
+        if (listMode) return@Column
 
         Box(
             modifier = Modifier

@@ -1379,6 +1379,7 @@ class YuukaRepository(context: Context) {
             KEY_HOME_SHOW_LOGO to settings.homeShowLogo.toString(),
             KEY_HOME_GRID_COLUMNS to settings.homeGridColumns.coerceIn(4, 6).toString(),
             KEY_HOME_GRID_ROWS to settings.homeGridRows.coerceIn(3, 4).toString(),
+            KEY_TAB_LIST_MODE to settings.tabListMode.toString(),
             KEY_HOME_WALLPAPER_FILE to settings.homeWallpaperFileName.orEmpty(),
             KEY_HOME_WALLPAPER_UPDATED_AT to settings.homeWallpaperUpdatedAt.toString(),
             KEY_MENU_ACTIONS to settings.menuActionIds.joinToString(","),
@@ -1416,6 +1417,7 @@ class YuukaRepository(context: Context) {
                 .coerceIn(4, 6),
             homeGridRows = (map[KEY_HOME_GRID_ROWS]?.toIntOrNull() ?: defaults.homeGridRows)
                 .coerceIn(3, 4),
+            tabListMode = map[KEY_TAB_LIST_MODE]?.toBooleanStrictOrNull() ?: defaults.tabListMode,
             homeWallpaperFileName = map[KEY_HOME_WALLPAPER_FILE]?.takeIf { it.isNotBlank() },
             homeWallpaperUpdatedAt = map[KEY_HOME_WALLPAPER_UPDATED_AT]?.toLongOrNull()
                 ?: defaults.homeWallpaperUpdatedAt,
@@ -1522,6 +1524,7 @@ class YuukaRepository(context: Context) {
         private const val KEY_HOME_SHOW_LOGO = "settings.home_show_logo"
         private const val KEY_HOME_GRID_COLUMNS = "settings.home_grid_columns"
         private const val KEY_HOME_GRID_ROWS = "settings.home_grid_rows"
+        private const val KEY_TAB_LIST_MODE = "settings.tab_list_mode"
         private const val KEY_HOME_WALLPAPER_FILE = "settings.home_wallpaper_file"
         private const val KEY_HOME_WALLPAPER_UPDATED_AT = "settings.home_wallpaper_updated_at"
         private const val KEY_MENU_ACTIONS = "settings.menu_actions"
@@ -1542,6 +1545,7 @@ class YuukaRepository(context: Context) {
             KEY_HOME_SHOW_LOGO,
             KEY_HOME_GRID_COLUMNS,
             KEY_HOME_GRID_ROWS,
+            KEY_TAB_LIST_MODE,
             KEY_HOME_WALLPAPER_FILE,
             KEY_HOME_WALLPAPER_UPDATED_AT,
             KEY_MENU_ACTIONS,
