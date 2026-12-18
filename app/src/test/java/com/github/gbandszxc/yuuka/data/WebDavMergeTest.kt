@@ -158,7 +158,8 @@ class WebDavMergeTest {
             QuickDialEntity("d1", "Remote Old", "https://a.test", 0, updatedAt = 200L),
             QuickDialEntity("d2", "Still Active", "https://b.test", 1, updatedAt = 350L),
             QuickDialEntity("d3", "Recreated Remote", "https://c.test", 0, updatedAt = 500L),
-            QuickDialEntity("d4", "Remote Only", "https://d.test", 3, updatedAt = 250L),
+            QuickDialEntity("d4", "Remote Only", "https://d.test", 3, updatedAt = 250L,
+                favicon = "data:image/webp;base64," + "abcd".repeat(18000)),
         )
 
         val merged = WebDavSyncEngine.mergeQuickDials(local, remote).associateBy { it.id }

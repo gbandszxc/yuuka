@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.gbandszxc.yuuka.browser.WebViewInspector
 import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.data.repository.ThemeMode
+import com.github.gbandszxc.yuuka.data.repository.QuickDialSite
 import com.github.gbandszxc.yuuka.data.repository.UserAccount
 import com.github.gbandszxc.yuuka.data.repository.UserProfile
 import com.github.gbandszxc.yuuka.ui.AppRoute
@@ -450,11 +451,11 @@ private fun YuukaRootHost(
                             }
                         }
                     },
-                    onAddQuickDial = { title, url ->
-                        scope.launch { app.repository.addQuickDial(title, url) }
+                    onAddQuickDial = { title, url, icon ->
+                        scope.launch { app.repository.addQuickDial(title, url, icon) }
                     },
-                    onUpdateQuickDial = { id, title, url ->
-                        scope.launch { app.repository.updateQuickDial(id, title, url) }
+                    onUpdateQuickDial = { id, title, url, icon ->
+                        scope.launch { app.repository.updateQuickDial(id, title, url, icon) }
                     },
                     onDeleteQuickDial = { id ->
                         scope.launch { app.repository.deleteQuickDial(id) }
@@ -821,7 +822,7 @@ private fun YuukaRootHost(
                         val shortcut = quickDials.firstOrNull { it.url == url }
                         scope.launch {
                             if (shortcut == null) app.repository.addQuickDial(title, url)
-                            else app.repository.updateQuickDial(shortcut.id, title, url)
+                            else app.repository.updateQuickDial(shortcut.id, title, url, shortcut.favicon?.takeIf(QuickDialSite::isCustom))
                             app.showToast(if (shortcut == null) "已添加到主页" else "已更新主页图标")
                         }
                     },

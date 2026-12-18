@@ -183,7 +183,7 @@ interface QuickDialDao {
     suspend fun upsertAll(entities: List<QuickDialEntity>)
 
     @Query("""
-        UPDATE quick_dials SET title = :title, favicon = :favicon, updatedAt = :now
+        UPDATE quick_dials SET title = :title, favicon = COALESCE(favicon, :favicon), updatedAt = :now
         WHERE id = :id AND url = :url AND title = :oldTitle AND deletedAt IS NULL
     """)
     suspend fun applySiteInfo(id: String, url: String, oldTitle: String, title: String, favicon: String?, now: Long)

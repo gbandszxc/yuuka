@@ -195,7 +195,7 @@ private fun SliderRow(
 }
 
 @Composable
-internal fun rememberAvatarPicker(onSave: suspend (ByteArray) -> Unit): () -> Unit {
+internal fun rememberAvatarPicker(title: String = "裁切头像", onSave: suspend (ByteArray) -> Unit): () -> Unit {
     var crop by remember { mutableStateOf<CropSelection?>(null) }
     val pick = rememberImagePicker { crop = CropSelection(it, 1f) }
     crop?.let { selected ->
@@ -212,7 +212,7 @@ internal fun rememberAvatarPicker(onSave: suspend (ByteArray) -> Unit): () -> Un
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(if (failed) "保存失败，请重试" else "裁切头像", color = colors.textPrimary, style = YuukaType.headline)
+                Text(if (failed) "保存失败，请重试" else title, color = colors.textPrimary, style = YuukaType.headline)
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Box(Modifier.aspectRatio(1f).pointerInput(selected, saving) {
                         if (!saving) detectTransformGestures { focus, pan, factor, _ ->

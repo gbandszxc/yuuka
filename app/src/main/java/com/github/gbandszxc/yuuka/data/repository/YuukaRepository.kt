@@ -382,15 +382,15 @@ class YuukaRepository(context: Context) {
         }
     }
 
-    suspend fun addQuickDial(title: String, url: String) {
-        saveQuickDial(null, title, url)
+    suspend fun addQuickDial(title: String, url: String, customIcon: String? = null) {
+        saveQuickDial(null, title, url, customIcon)
     }
 
-    suspend fun updateQuickDial(id: String, title: String, url: String) {
-        saveQuickDial(id, title, url)
+    suspend fun updateQuickDial(id: String, title: String, url: String, customIcon: String?) {
+        saveQuickDial(id, title, url, customIcon)
     }
 
-    private suspend fun saveQuickDial(id: String?, title: String, url: String) {
+    private suspend fun saveQuickDial(id: String?, title: String, url: String, customIcon: String?) {
         val accountId = _activeAccountId.value
         ensureAccountSeeded(accountId)
         val dao = dbFor(accountId).quickDialDao()
@@ -403,17 +403,17 @@ class YuukaRepository(context: Context) {
             url = target,
             position = previous?.position ?: ((dao.getActive().maxOfOrNull { it.position } ?: -1) + 1),
             updatedAt = System.currentTimeMillis(),
-            favicon = previous?.takeIf { it.url == target }?.favicon,
+            favicon = customIcon ?: previous?.takeIf { it.url == target && !QuickDialSite.isCustom(it.favicon) }?.favicon,
         )
         dao.upsert(item)
         if (site != null && (title.isBlank() || item.favicon == null)) {
             scope.launch {
                 val info = QuickDialSite.fetch(site)
                 val name = if (title.isBlank()) info.title ?: item.title else item.title
-                val icon = info.icon ?: item.favicon
+                val icon = item.favicon ?: info.icon
                 if (name != item.title || icon != item.favicon) {
                     runCatching {
-                        dao.applySiteInfo(item.id, target, item.title, name, icon, System.currentTimeMillis())
+                        dao.applySiteInfo(item.id, target, item.title, name, info.icon, System.currentTimeMillis())
                     }
                 }
             }

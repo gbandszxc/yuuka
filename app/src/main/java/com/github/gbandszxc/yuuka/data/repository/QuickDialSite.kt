@@ -49,17 +49,23 @@ internal object QuickDialSite {
         return BookmarkHtmlCodec.SiteInfo(info?.title, icon)
     }
 
+    private const val CUSTOM_PREFIX = "data:image/webp;base64,"
+
+    fun customIcon(bytes: ByteArray): String = CUSTOM_PREFIX + Base64.getEncoder().encodeToString(bytes)
+
+    fun isCustom(icon: String?): Boolean = icon?.startsWith(CUSTOM_PREFIX) == true
+
     fun decodeIcon(encoded: String): Bitmap? = runCatching {
-        decode(Base64.getDecoder().decode(encoded))
+        decode(Base64.getDecoder().decode(encoded.removePrefix(CUSTOM_PREFIX)), if (isCustom(encoded)) 200 else 96)
     }.getOrNull()
 
-    private fun decode(bytes: ByteArray): Bitmap? {
+    private fun decode(bytes: ByteArray, maxSize: Int = 96): Bitmap? {
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         if (options.outWidth !in 1..4096 || options.outHeight !in 1..4096) return null
         options.inJustDecodeBounds = false
         options.inSampleSize = 1
-        while (maxOf(options.outWidth, options.outHeight) > 96 * options.inSampleSize) {
+        while (maxOf(options.outWidth, options.outHeight) > maxSize * options.inSampleSize) {
             options.inSampleSize *= 2
         }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)

@@ -292,8 +292,8 @@ fun HomePage(
         onMoveLeft = {},
         onMoveRight = {},
         onDismiss = { showAddDialog = false },
-        onConfirm = { title, url ->
-            actions.onAddQuickDial(title, url)
+        onConfirm = { title, url, icon ->
+            actions.onAddQuickDial(title, url, icon)
             showAddDialog = false
         },
         onDelete = null,
@@ -306,6 +306,7 @@ fun HomePage(
     QuickDialEditorDialog(
         visible = currentEdit != null,
         initialTitle = currentEdit?.title.orEmpty(),
+        initialIcon = currentEdit?.favicon,
         initialUrl = currentEdit?.url.orEmpty(),
         confirmLabel = "保存",
         canMoveLeft = currentIndex > 0,
@@ -321,9 +322,9 @@ fun HomePage(
             }
         },
         onDismiss = { editingDial = null },
-        onConfirm = { title, url ->
+        onConfirm = { title, url, icon ->
             if (currentEdit != null) {
-                actions.onUpdateQuickDial(currentEdit.id, title, url)
+                actions.onUpdateQuickDial(currentEdit.id, title, url, icon)
             }
             editingDial = null
         },
@@ -670,7 +671,7 @@ private fun QuickDialTile(
                 .clip(CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            if (preset != null) {
+            if (preset != null && favicon == null) {
                 Icon(
                     imageVector = presetIcon(preset.id),
                     contentDescription = null,
@@ -779,16 +780,20 @@ private fun QuickDialEditorDialog(
     visible: Boolean,
     initialTitle: String,
     initialUrl: String,
+    initialIcon: String? = null,
     confirmLabel: String,
     canMoveLeft: Boolean,
     canMoveRight: Boolean,
     onMoveLeft: () -> Unit,
     onMoveRight: () -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (title: String, url: String) -> Unit,
+    onConfirm: (title: String, url: String, customIcon: String?) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
     val colors = LocalYuukaColors.current
+    if (!visible) return
+    var customIcon by remember { mutableStateOf(initialIcon?.takeIf(QuickDialSite::isCustom)) }
+    val pickIcon = rememberAvatarPicker("裁切快捷方式图标") { customIcon = QuickDialSite.customIcon(it) }
     var title by remember(visible, initialTitle) { mutableStateOf(initialTitle) }
     var url by remember(visible, initialUrl) { mutableStateOf(initialUrl) }
     var confirmingDelete by remember(visible, initialUrl) { mutableStateOf(false) }
@@ -804,13 +809,14 @@ private fun QuickDialEditorDialog(
     val submit = {
         val cleanUrl = url.trim()
         if (cleanUrl.isNotEmpty()) {
-            onConfirm(title.trim(), cleanUrl)
+            onConfirm(title.trim(), cleanUrl, customIcon)
         }
     }
 
     GlassDialog(
         visible = visible,
         onDismissRequest = onDismiss,
+        modifier = Modifier.verticalScroll(rememberScrollState()),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -880,6 +886,37 @@ private fun QuickDialEditorDialog(
                         style = YuukaType.caption,
                     )
                 }
+            }
+        }
+        Spacer(Modifier.height(YuukaSpacing.md))
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+        ) {
+            val icon = customIcon ?: initialIcon?.takeIf { !QuickDialSite.isCustom(it) && url.trim() == initialUrl }
+            val preview = remember(icon) { icon?.let(QuickDialSite::decodeIcon)?.asImageBitmap() }
+            val preset = HomeQuickDialPresets.byUrl(url.trim())
+            Row(
+                Modifier.weight(1f).clip(YuukaShapes.pill).clickable(role = Role.Button, onClick = pickIcon),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+            ) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).background(preset?.let { Color(it.colorArgb) } ?: colors.accentSoft),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (preview != null) {
+                        Image(preview, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    } else {
+                        Icon(preset?.let { presetIcon(it.id) } ?: YuukaIcons.Image, null,
+                            tint = if (preset != null) Color.White else colors.accent, modifier = Modifier.size(21.dp))
+                    }
+                }
+                Text(if (customIcon == null) "自定义图标" else "更换图片", color = colors.accent, style = YuukaType.label)
+            }
+            if (customIcon != null) {
+                GlassButton("恢复默认", { customIcon = null }, tone = GlassButtonTone.Tonal)
             }
         }
         Spacer(Modifier.height(YuukaSpacing.md))
