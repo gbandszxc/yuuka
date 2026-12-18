@@ -2,9 +2,6 @@ package com.github.gbandszxc.yuuka.ui.browser
 
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
@@ -31,7 +28,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalView
@@ -64,7 +60,6 @@ import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
-import com.github.gbandszxc.yuuka.YuukaApp
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.math.roundToInt
@@ -101,20 +96,6 @@ internal fun Bitmap.homeTextColor(
         }
     }
     return if (luminance / 45 < 0.179f) Color.White else Color.Black
-}
-
-@Composable
-private fun rememberImagePicker(onPicked: (Bitmap) -> Unit): () -> Unit {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch {
-            val image = decodeHomeImage { ImageDecoder.createSource(context.contentResolver, uri) }
-            if (image != null) onPicked(image)
-            else (context.applicationContext as YuukaApp).showToast("无法读取图片，请更换图片重试")
-        }
-    }
-    return { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 }
 
 private class CropSelection(val bitmap: Bitmap, val aspect: Float) {

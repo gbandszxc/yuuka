@@ -57,6 +57,8 @@ import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.browser.BrowserWorkspace
 import com.github.gbandszxc.yuuka.ui.browser.HomeEditor
+import com.github.gbandszxc.yuuka.ui.browser.ImageSourceDialog
+import com.github.gbandszxc.yuuka.ui.browser.isExternalContentUri
 import com.github.gbandszxc.yuuka.ui.components.GlassToastPill
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.rememberAppUpdateChecker
@@ -74,15 +76,20 @@ import com.github.gbandszxc.yuuka.ui.screens.UserscriptsScreen
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaMotion
 import com.github.gbandszxc.yuuka.ui.theme.YuukaTheme
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val app: YuukaApp
         get() = application as YuukaApp
 
     private var pendingFileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private var showImageChooser by mutableStateOf(false)
+    private var imageTypes = emptyList<String>()
+    private var multipleImages = false
     private var navigateToBrowserTrigger by mutableStateOf(0)
     private var exiting = false
 
@@ -90,11 +97,36 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         val callback = pendingFileChooserCallback
-        pendingFileChooserCallback = null
         if (callback == null) return@registerForActivityResult
-        val parsed = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
-            ?: if (result.resultCode == RESULT_OK) extractClipDataUris(result.data) else null
-        callback.onReceiveValue(parsed)
+        val parsed = if (result.resultCode == RESULT_OK) {
+            extractClipDataUris(result.data)
+                ?: WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+        } else null
+        val types = imageTypes
+        val uris = parsed?.filter(::isExternalContentUri).orEmpty()
+        val selected = if (types.isEmpty() || multipleImages) uris else uris.take(1)
+        lifecycleScope.launch {
+            val files = if (types.isEmpty()) selected else withContext(Dispatchers.IO) {
+                selected.filter { uri ->
+                    val mime = runCatching { contentResolver.getType(uri)?.lowercase() }.getOrNull()
+                    mime != null && mime.startsWith("image/") && ("image/*" in types || mime in types)
+                }
+            }
+            if (callback !== pendingFileChooserCallback) return@launch
+            pendingFileChooserCallback = null
+            if (files.size != selected.size) app.showToast("已跳过网页不支持的图片格式")
+            callback.onReceiveValue(files.takeIf { it.isNotEmpty() }?.toTypedArray())
+        }
+    }
+
+    private fun launchFileChooser(intent: Intent?) {
+        showImageChooser = false
+        if (intent != null) {
+            if (runCatching { fileChooserLauncher.launch(intent) }.isSuccess) return
+            app.showToast("无法打开文件选择器")
+        }
+        pendingFileChooserCallback?.onReceiveValue(null)
+        pendingFileChooserCallback = null
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -104,18 +136,24 @@ class MainActivity : ComponentActivity() {
         app.bindFileChooserHandler { callback, params ->
             pendingFileChooserCallback?.onReceiveValue(null)
             pendingFileChooserCallback = callback
+            val types = params?.acceptTypes.orEmpty().flatMap { it.split(',') }
+                .map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
+            if (params != null && !params.isCaptureEnabled && types.isNotEmpty() && types.all { it.startsWith("image/") } &&
+                (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN ||
+                    params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)
+            ) {
+                multipleImages = params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
+                imageTypes = types
+                showImageChooser = true
+                return@bindFileChooserHandler
+            }
+            imageTypes = emptyList()
             val intent = runCatching { params?.createIntent() }.getOrNull()
                 ?: Intent(Intent.ACTION_GET_CONTENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
                 }
-            runCatching {
-                fileChooserLauncher.launch(intent)
-            }.onFailure {
-                pendingFileChooserCallback = null
-                callback?.onReceiveValue(null)
-                app.showToast("无法打开文件选择器")
-            }
+            launchFileChooser(intent)
         }
 
         if (savedInstanceState == null) {
@@ -135,6 +173,16 @@ class MainActivity : ComponentActivity() {
                 isColdStart = savedInstanceState == null,
                 navigateToBrowserTrigger = navigateToBrowserTrigger,
                 onExitApp = ::exitApp,
+                imageChooser = {
+                    if (showImageChooser) {
+                        ImageSourceDialog(
+                            onDismiss = { launchFileChooser(null) },
+                            onLaunch = ::launchFileChooser,
+                            types = imageTypes,
+                            multiple = multipleImages,
+                        )
+                    }
+                },
                 onThemeModeChanged = { themeMode, useDark ->
                     syncSystemTheme(themeMode, useDark)
                 },
@@ -241,6 +289,7 @@ private fun YuukaRootHost(
     isColdStart: Boolean,
     navigateToBrowserTrigger: Int,
     onExitApp: () -> Unit,
+    imageChooser: @Composable () -> Unit,
     onThemeModeChanged: (ThemeMode, Boolean) -> Unit,
     onShareUrl: (title: String, url: String) -> Unit,
 ) {
@@ -405,6 +454,7 @@ private fun YuukaRootHost(
         motionPreset = settings.motionPreset,
     ) {
         val motion = LocalYuukaMotion.current
+        imageChooser()
         val prompt by app.tabManager.passwords.prompt.collectAsStateWithLifecycle()
         prompt?.let { request ->
             if (currentRoute == AppRoute.Browser && request.account == activeAccount.id && request.tab == activeTabId) {
