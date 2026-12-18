@@ -25,22 +25,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -48,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -100,6 +95,7 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaBottomSystemInsets
+import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
 import com.github.gbandszxc.yuuka.ui.theme.yuukaModalBackdropBlur
 import com.github.gbandszxc.yuuka.ui.theme.yuukaSystemBarCutoutInsets
 import com.github.gbandszxc.yuuka.ui.theme.yuukaTopSystemInsets
@@ -604,50 +600,57 @@ private fun PhoneBottomDock(
     val tab = state.activeTab
     val isHome = tab?.isHome != false
     val isIncognito = tab?.isIncognito == true
-    val tint = if (isIncognito) colors.incognitoTint else colors.glassTint
-    Row(
-        modifier = Modifier
-            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-            .navigationBarsPadding()
+    val overWallpaper = isHome && !state.homeWallpaperPath.isNullOrBlank() &&
+        state.settings.homeWallpaperOpacity >= 55 && !isIncognito
+    val iconTint = if (overWallpaper) Color.White else colors.textPrimary
+    val panel = if (isHome) {
+        Modifier
+            .yuukaBottomSystemInsets()
             .widthIn(max = 420.dp)
             .fillMaxWidth()
+            .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm)
+            .height(48.dp)
+            .yuukaLiquidGlass(
+                shape = YuukaShapes.pill,
+                tint = Color.Transparent,
+                shadowElevation = 8.dp,
+                opticalSheen = true,
+            )
+            .clip(YuukaShapes.pill)
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .background(if (isIncognito) colors.incognitoTint else colors.surface)
+            .yuukaBottomSystemInsets()
             .height(PhoneBarHeight)
-            .padding(horizontal = YuukaSpacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        GlassCapsule(Modifier.weight(1f).height(AddressBarHeight), tint, shadowElevation = 8.dp) {
-            Row(
-                Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DockIconButton(YuukaIcons.Back, "后退", state.hasBackTarget(), actions.onGoBack, 22.dp, Modifier.weight(1f).fillMaxSize())
-                DockIconButton(YuukaIcons.Forward, "前进", tab?.canGoForward == true, actions.onGoForward, 22.dp, Modifier.weight(1f).fillMaxSize())
-            }
-        }
-        GlassCircleButton(
-            icon = YuukaIcons.Home,
-            contentDescription = "主页",
-            onClick = { if (!isHome) actions.onGoHome() },
-            size = 44.dp,
-            tint = tint,
-            iconTint = if (isHome) colors.accent else colors.textPrimary,
-            shadowElevation = 8.dp,
-        )
-        GlassCapsule(Modifier.weight(1f).height(AddressBarHeight), tint, shadowElevation = 8.dp) {
-            Row(
-                Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TabCountButton(state.tabs.size, isIncognito, onOpenTabSwitcher, Modifier.weight(1f).fillMaxSize())
-                Box(Modifier.weight(1f)) {
-                    DockIconButton(YuukaIcons.MenuLines, "菜单", true, onOpenMenu, 22.dp, Modifier.fillMaxSize())
-                    if (state.menuCommands.isNotEmpty()) {
-                        Box(
-                            Modifier.align(Alignment.Center).offset(x = 11.dp, y = (-10).dp)
-                                .size(6.dp).clip(CircleShape).background(colors.accent),
-                        )
-                    }
+    }
+
+    Box(modifier = panel) {
+        if (!isHome) HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = YuukaSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val button = Modifier.weight(1f).fillMaxSize()
+            DockIconButton(YuukaIcons.Back, "后退", state.hasBackTarget(), actions.onGoBack, 22.dp, button, iconTint)
+            DockIconButton(YuukaIcons.Forward, "前进", tab?.canGoForward == true, actions.onGoForward, 22.dp, button, iconTint)
+            DockIconButton(
+                icon = YuukaIcons.Home,
+                contentDescription = "主页",
+                enabled = true,
+                onClick = { if (!isHome) actions.onGoHome() },
+                iconSize = 22.dp,
+                modifier = button,
+                tint = if (isHome && !overWallpaper) colors.accent else iconTint,
+            )
+            TabCountButton(state.tabs.size, isIncognito, onOpenTabSwitcher, button, iconTint)
+            Box(button) {
+                DockIconButton(YuukaIcons.MenuLines, "菜单", true, onOpenMenu, 22.dp, Modifier.fillMaxSize(), iconTint)
+                if (state.menuCommands.isNotEmpty()) {
+                    Box(
+                        Modifier.align(Alignment.Center).offset(x = 11.dp, y = (-10).dp)
+                            .size(6.dp).clip(CircleShape).background(colors.accent),
+                    )
                 }
             }
         }
@@ -993,8 +996,8 @@ private fun DockIconButton(
     onClick: () -> Unit,
     iconSize: Dp = 20.dp,
     modifier: Modifier = Modifier,
+    tint: Color = LocalYuukaColors.current.textPrimary,
 ) {
-    val colors = LocalYuukaColors.current
     Box(
         modifier = modifier
             .size(38.dp)
@@ -1010,7 +1013,7 @@ private fun DockIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = colors.textPrimary,
+            tint = tint,
             modifier = Modifier.size(iconSize),
         )
     }
@@ -1022,9 +1025,9 @@ private fun TabCountButton(
     isIncognito: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    tint: Color = LocalYuukaColors.current.textPrimary,
 ) {
-    val colors = LocalYuukaColors.current
-    val borderColor = if (isIncognito) Color(0xFF9D7BFF) else colors.textPrimary
+    val borderColor = if (isIncognito) Color(0xFF9D7BFF) else tint
     val label = if (count > 99) "99+" else count.toString()
 
     Box(

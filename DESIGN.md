@@ -46,7 +46,7 @@ Every modal overlay anchors its `TransformOrigin` to the control that summoned i
 
 ## 4. Responsive Phone & Tablet Layout
 
-- **Compact (`width < 600dp`)**: WebView with persistent 50dp glass bars. The top groups the address and script commands beside a circular refresh button. The bottom groups back/forward and tabs/menu around a circular home button. Settings and manager lists use one column.
+- **Compact (`width < 600dp`)**: The 50dp top bar centers the 40dp address field and refresh button with equal vertical spacing. Home uses one transparent floating pill over the wallpaper. Web pages use a fixed 50dp bottom bar spanning the screen. Both layouts keep the same five navigation actions. Settings and manager lists use one column.
 - **Expanded (`width >= 600dp`)**: Floating glass top tab strip + unified top navigation/omnibox bar, 3–4 column tab grid, master-detail two-pane Settings Hub.
 
 ## 5. UI Copy & Icon Discipline
