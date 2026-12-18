@@ -1372,7 +1372,6 @@ class YuukaRepository(context: Context) {
             KEY_CUSTOM_SEARCH_URL to settings.customSearchUrl,
             KEY_DEFAULT_UA_MODE to settings.defaultUaMode.name,
             KEY_CUSTOM_UA to settings.customUa,
-            KEY_AUTO_HIDE_TOOLBAR to settings.autoHideToolbar.toString(),
             KEY_TEXT_ZOOM_PERCENT to settings.textZoomPercent.coerceIn(50, 200).toString(),
             KEY_JAVASCRIPT_ENABLED to settings.javaScriptEnabled.toString(),
             KEY_ACCEPT_COOKIES to settings.acceptCookies.toString(),
@@ -1407,7 +1406,6 @@ class YuukaRepository(context: Context) {
             customSearchUrl = map[KEY_CUSTOM_SEARCH_URL] ?: defaults.customSearchUrl,
             defaultUaMode = enumOrDefault(map[KEY_DEFAULT_UA_MODE], defaults.defaultUaMode),
             customUa = map[KEY_CUSTOM_UA] ?: defaults.customUa,
-            autoHideToolbar = map[KEY_AUTO_HIDE_TOOLBAR]?.toBooleanStrictOrNull() ?: defaults.autoHideToolbar,
             textZoomPercent = (map[KEY_TEXT_ZOOM_PERCENT]?.toIntOrNull() ?: defaults.textZoomPercent)
                 .coerceIn(50, 200),
             javaScriptEnabled = map[KEY_JAVASCRIPT_ENABLED]?.toBooleanStrictOrNull() ?: defaults.javaScriptEnabled,
@@ -1519,7 +1517,6 @@ class YuukaRepository(context: Context) {
         private const val KEY_CUSTOM_SEARCH_URL = "settings.custom_search_url"
         private const val KEY_DEFAULT_UA_MODE = "settings.default_ua_mode"
         private const val KEY_CUSTOM_UA = "settings.custom_ua"
-        private const val KEY_AUTO_HIDE_TOOLBAR = "settings.auto_hide_toolbar"
         private const val KEY_TEXT_ZOOM_PERCENT = "settings.text_zoom_percent"
         private const val KEY_JAVASCRIPT_ENABLED = "settings.javascript_enabled"
         private const val KEY_ACCEPT_COOKIES = "settings.accept_cookies"
@@ -1541,7 +1538,6 @@ class YuukaRepository(context: Context) {
             KEY_CUSTOM_SEARCH_URL,
             KEY_DEFAULT_UA_MODE,
             KEY_CUSTOM_UA,
-            KEY_AUTO_HIDE_TOOLBAR,
             KEY_TEXT_ZOOM_PERCENT,
             KEY_JAVASCRIPT_ENABLED,
             KEY_ACCEPT_COOKIES,

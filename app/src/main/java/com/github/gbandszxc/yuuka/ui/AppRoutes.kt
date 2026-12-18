@@ -51,7 +51,6 @@ data class BrowserWorkspaceState(
     val canReopenClosedTab: Boolean,
     val isCurrentPageBookmarked: Boolean,
     val isCompactWidth: Boolean,
-    val toolbarVisible: Boolean,
     val pendingLinkContext: WebLinkContextTarget?,
     val pendingJsDialog: WebJsDialogRequest?,
     val fullscreenVideoView: View?,
@@ -97,5 +96,4 @@ class BrowserWorkspaceActions(
     val onCaptureThumbnail: () -> Unit,
     val onOpenRoute: (AppRoute) -> Unit,
     val onShowToast: (String) -> Unit,
-    val onToggleToolbar: (Boolean) -> Unit,
 )

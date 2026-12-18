@@ -243,9 +243,6 @@ fun SettingsHubScreen(
                         }
                     },
                     onOpenCustomUaDialog = { showCustomUaDialog = true },
-                    onAutoHideToolbarChange = { enabled ->
-                        scope.launch { onUpdateSettings { it.copy(autoHideToolbar = enabled) } }
-                    },
                     onTextZoomChange = { zoom ->
                         scope.launch { onUpdateSettings { it.copy(textZoomPercent = zoom) } }
                     },
@@ -383,9 +380,6 @@ fun SettingsHubScreen(
                                         }
                                     },
                                     onOpenCustomUaDialog = { showCustomUaDialog = true },
-                                    onAutoHideToolbarChange = { enabled ->
-                                        scope.launch { onUpdateSettings { it.copy(autoHideToolbar = enabled) } }
-                                    },
                                     onTextZoomChange = { zoom ->
                                         scope.launch { onUpdateSettings { it.copy(textZoomPercent = zoom) } }
                                     },
@@ -936,7 +930,6 @@ private fun BrowsingSettingsCard(
     onOpenSearchEngineDialog: () -> Unit,
     onSelectUaMode: (UserAgentMode) -> Unit,
     onOpenCustomUaDialog: () -> Unit,
-    onAutoHideToolbarChange: (Boolean) -> Unit,
     onTextZoomChange: (Int) -> Unit,
     onJavaScriptChange: (Boolean) -> Unit,
     onAcceptCookiesChange: (Boolean) -> Unit,
@@ -1012,14 +1005,6 @@ private fun BrowsingSettingsCard(
                 }
             }
         }
-        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-
-        SettingSwitchRow(
-            icon = YuukaIcons.MenuLines,
-            title = "自动隐藏工具栏",
-            checked = settings.autoHideToolbar,
-            onCheckedChange = onAutoHideToolbarChange,
-        )
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
 
         Column(

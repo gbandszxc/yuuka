@@ -242,7 +242,6 @@ private fun YuukaRootHost(
     val sniffedMediaByTab by app.tabManager.sniffedMediaByTab.collectAsStateWithLifecycle()
     val devToolsLogs by app.tabManager.devtoolsLogs.collectAsStateWithLifecycle()
     val canReopenClosedTab by app.tabManager.canReopenClosedTab.collectAsStateWithLifecycle()
-    val toolbarVisible by app.toolbarVisible.collectAsStateWithLifecycle()
     val pendingLinkContext by app.pendingLinkContext.collectAsStateWithLifecycle()
     val pendingJsDialog by app.pendingJsDialog.collectAsStateWithLifecycle()
     val fullscreenVideoView by app.fullscreenVideoView.collectAsStateWithLifecycle()
@@ -401,7 +400,6 @@ private fun YuukaRootHost(
                 canReopenClosedTab = canReopenClosedTab,
                 isCurrentPageBookmarked = isCurrentPageBookmarked,
                 isCompactWidth = isCompactWidth,
-                toolbarVisible = toolbarVisible,
                 pendingLinkContext = pendingLinkContext,
                 pendingJsDialog = pendingJsDialog,
                 fullscreenVideoView = fullscreenVideoView,
@@ -522,7 +520,6 @@ private fun YuukaRootHost(
                     onCaptureThumbnail = { app.tabManager.captureActiveThumbnail() },
                     onOpenRoute = { route -> pushRoute(route) },
                     onShowToast = { msg -> app.showToast(msg) },
-                    onToggleToolbar = { visible -> app.setToolbarVisible(visible) },
                 )
             }
 

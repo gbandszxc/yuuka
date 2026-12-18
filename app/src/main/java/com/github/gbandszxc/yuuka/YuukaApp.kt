@@ -82,9 +82,6 @@ class YuukaApp : Application() {
     private val _activeWebView = MutableStateFlow<WebView?>(null)
     val activeWebView: StateFlow<WebView?> = _activeWebView.asStateFlow()
 
-    private val _toolbarVisible = MutableStateFlow(true)
-    val toolbarVisible: StateFlow<Boolean> = _toolbarVisible.asStateFlow()
-
     private val _pendingLinkContext = MutableStateFlow<WebLinkContextTarget?>(null)
     val pendingLinkContext: StateFlow<WebLinkContextTarget?> = _pendingLinkContext.asStateFlow()
 
@@ -103,7 +100,6 @@ class YuukaApp : Application() {
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var fileChooserHandler: ((ValueCallback<Array<Uri>>?, WebChromeClient.FileChooserParams?) -> Unit)? = null
     private var toastJob: Job? = null
-    private var autoHideToolbarEnabled: Boolean = true
     private var previousTabIds: Set<String> = emptySet()
 
     override fun onCreate() {
@@ -344,17 +340,6 @@ class YuukaApp : Application() {
                 showToast(if (scheme.isNotBlank()) "已拦截应用唤醒：$scheme://" else "已拦截外部应用唤醒")
             }
 
-            override fun onScrollDelta(dy: Int) {
-                if (!autoHideToolbarEnabled) {
-                    if (!_toolbarVisible.value) _toolbarVisible.value = true
-                    return
-                }
-                if (dy > 18) {
-                    _toolbarVisible.value = false
-                } else if (dy < -18) {
-                    _toolbarVisible.value = true
-                }
-            }
         }
 
         val webViewUserscriptBridge = object : UserscriptWebViewBridge {
@@ -401,10 +386,6 @@ class YuukaApp : Application() {
 
         appScope.launch {
             repository.settings.collect { settings ->
-                autoHideToolbarEnabled = settings.autoHideToolbar
-                if (!settings.autoHideToolbar) {
-                    _toolbarVisible.value = true
-                }
                 val isSystemDark =
                     (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                         Configuration.UI_MODE_NIGHT_YES
@@ -492,10 +473,6 @@ class YuukaApp : Application() {
                 _toastMessage.value = null
             }
         }
-    }
-
-    fun setToolbarVisible(visible: Boolean) {
-        _toolbarVisible.value = visible
     }
 
     fun dismissLinkContext() {

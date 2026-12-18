@@ -149,7 +149,6 @@ data class BrowserSettings(
     val customSearchUrl: String = "",
     val defaultUaMode: UserAgentMode = UserAgentMode.Mobile,
     val customUa: String = "",
-    val autoHideToolbar: Boolean = true,
     val textZoomPercent: Int = 100,
     val javaScriptEnabled: Boolean = true,
     val acceptCookies: Boolean = true,

@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,7 +48,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -179,20 +179,8 @@ fun BrowserWorkspace(
     }
 
     val colors = LocalYuukaColors.current
-    val webTopClearance by androidx.compose.animation.core.animateDpAsState(
-        targetValue = when {
-            !state.isCompactWidth && state.toolbarVisible && !isHome -> 108.dp
-            state.isCompactWidth && state.toolbarVisible && !isHome -> 56.dp
-            else -> 0.dp
-        },
-        animationSpec = motion.effectsTween(220),
-        label = "web-top-clearance",
-    )
-    val webBottomClearance by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (state.isCompactWidth && state.toolbarVisible && !isHome) 52.5.dp else 0.dp,
-        animationSpec = motion.effectsTween(220),
-        label = "web-bottom-clearance",
-    )
+    val webTopClearance = if (state.isCompactWidth) PhoneBarHeight else 106.dp
+    val webBottomClearance = if (state.isCompactWidth) PhoneBarHeight else 0.dp
 
     Box(modifier = modifier.fillMaxSize().background(colors.canvas)) {
         Box(
@@ -224,8 +212,8 @@ fun BrowserWorkspace(
                     .fillMaxSize()
                     .yuukaSystemBarCutoutInsets()
                     .padding(
-                        top = webTopClearance.coerceAtLeast(0.dp),
-                        bottom = webBottomClearance.coerceAtLeast(0.dp),
+                        top = webTopClearance,
+                        bottom = webBottomClearance,
                     ),
             )
 
@@ -242,7 +230,7 @@ fun BrowserWorkspace(
 
             if (state.isCompactWidth) {
                 AnimatedVisibility(
-                    visible = !isHome && state.toolbarVisible && !anyModalOpen && !findBarVisible,
+                    visible = !isHome && !anyModalOpen && !findBarVisible,
                     enter = fadeIn(motion.effectsTween(160)) + slideInVertically(
                         animationSpec = motion.effectsTween(200),
                         initialOffsetY = { -it / 2 },
@@ -262,7 +250,7 @@ fun BrowserWorkspace(
                 }
 
                 AnimatedVisibility(
-                    visible = (state.toolbarVisible || isHome) && !anyModalOpen && !findBarVisible,
+                    visible = !anyModalOpen && !findBarVisible,
                     enter = motion.dockRevealEnter(),
                     exit = motion.dockHideExit(),
                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -277,24 +265,9 @@ fun BrowserWorkspace(
                         onOpenMenu = { menuSheetVisible = true },
                     )
                 }
-
-                AnimatedVisibility(
-                    visible = !state.toolbarVisible && !isHome && !anyModalOpen && !findBarVisible,
-                    enter = fadeIn(motion.effectsTween(160)),
-                    exit = fadeOut(motion.effectsTween(120)),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = 8.dp),
-                ) {
-                    ToolbarRevealHandle(
-                        pointUp = true,
-                        onClick = { actions.onToggleToolbar(true) },
-                    )
-                }
             } else {
                 AnimatedVisibility(
-                    visible = (state.toolbarVisible || isHome) && !anyModalOpen,
+                    visible = !anyModalOpen,
                     enter = fadeIn(motion.effectsTween(180)) + slideInVertically(
                         animationSpec = motion.spatialSpring<IntOffset>(),
                         initialOffsetY = { -it / 2 },
@@ -315,21 +288,6 @@ fun BrowserWorkspace(
                         },
                         onOpenMenu = { menuSheetVisible = true },
                         onOpenAccountSwitcher = { accountSwitcherVisible = true },
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = !state.toolbarVisible && !isHome && !anyModalOpen && !findBarVisible,
-                    enter = fadeIn(motion.effectsTween(160)),
-                    exit = fadeOut(motion.effectsTween(120)),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .yuukaTopSystemInsets()
-                        .padding(top = 6.dp),
-                ) {
-                    ToolbarRevealHandle(
-                        pointUp = false,
-                        onClick = { actions.onToggleToolbar(true) },
                     )
                 }
             }
@@ -494,6 +452,9 @@ fun BrowserWorkspace(
     }
 }
 
+private val PhoneBarHeight = 50.dp
+private val PhoneGlassHeight = 42.dp
+
 @Composable
 private fun PhoneTopAddressBar(
     state: BrowserWorkspaceState,
@@ -512,18 +473,19 @@ private fun PhoneTopAddressBar(
         else -> extractDisplayHost(tab.url).ifBlank { "正在加载" }
     }
     val scriptBadgeCount = state.menuCommands.size
-    val capsuleTint = if (isIncognito) colors.incognitoTint else colors.glassStrong
+    val capsuleTint = if (isIncognito) colors.incognitoTint else colors.glassTint
 
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .yuukaTopSystemInsets()
-            .padding(horizontal = YuukaSpacing.md, vertical = 4.dp),
+            .height(PhoneBarHeight)
+            .padding(start = YuukaSpacing.md, end = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         GlassCapsule(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp),
+            modifier = Modifier.weight(1f).height(PhoneGlassHeight),
             tint = capsuleTint,
             shadowElevation = 10.dp,
             opticalSheen = true,
@@ -581,7 +543,7 @@ private fun PhoneTopAddressBar(
                         ) {
                             Icon(
                                 imageVector = YuukaIcons.Script,
-                                contentDescription = "油猴脚本",
+                                contentDescription = "脚本菜单，$scriptBadgeCount 条命令",
                                 tint = colors.accent,
                                 modifier = Modifier.size(12.dp),
                             )
@@ -596,13 +558,6 @@ private fun PhoneTopAddressBar(
                             }
                         }
                     }
-
-                    DockIconButton(
-                        icon = if (isLoading) YuukaIcons.Close else YuukaIcons.Refresh,
-                        contentDescription = if (isLoading) "停止" else "刷新",
-                        enabled = true,
-                        onClick = { if (isLoading) actions.onStopLoading() else actions.onReload() },
-                    )
                 }
 
                 if (isLoading) {
@@ -621,6 +576,14 @@ private fun PhoneTopAddressBar(
                 }
             }
         }
+        GlassCircleButton(
+            icon = if (isLoading) YuukaIcons.Close else YuukaIcons.Refresh,
+            contentDescription = if (isLoading) "停止" else "刷新",
+            onClick = { if (isLoading) actions.onStopLoading() else actions.onReload() },
+            size = PhoneGlassHeight,
+            tint = capsuleTint,
+            shadowElevation = 8.dp,
+        )
     }
 }
 
@@ -640,99 +603,53 @@ private fun PhoneBottomDock(
     val tab = state.activeTab
     val isHome = tab?.isHome != false
     val isIncognito = tab?.isIncognito == true
-    val dockColor = when {
-        isIncognito -> colors.incognitoTint.copy(alpha = 0.92f)
-        isHome && !state.homeWallpaperPath.isNullOrBlank() -> colors.glassTint.copy(alpha = 0.72f)
-        else -> colors.glassStrong
-    }
-
-    Column(
+    val tint = if (isIncognito) colors.incognitoTint else colors.glassTint
+    Row(
         modifier = Modifier
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+            .navigationBarsPadding()
+            .widthIn(max = 420.dp)
             .fillMaxWidth()
-            .background(dockColor),
+            .height(PhoneBarHeight)
+            .padding(horizontal = YuukaSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                .height(52.dp)
-                .padding(horizontal = YuukaSpacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                DockIconButton(
-                    icon = YuukaIcons.Back,
-                    contentDescription = "后退",
-                    enabled = state.hasBackTarget(),
-                    onClick = actions.onGoBack,
-                    iconSize = 22.dp,
-                )
+        GlassCapsule(Modifier.weight(1f).height(PhoneGlassHeight), tint, shadowElevation = 8.dp) {
+            Row(
+                Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DockIconButton(YuukaIcons.Back, "后退", state.hasBackTarget(), actions.onGoBack, 22.dp, Modifier.weight(1f).fillMaxSize())
+                DockIconButton(YuukaIcons.Forward, "前进", tab?.canGoForward == true, actions.onGoForward, 22.dp, Modifier.weight(1f).fillMaxSize())
             }
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                DockIconButton(
-                    icon = YuukaIcons.Forward,
-                    contentDescription = "前进",
-                    enabled = tab?.canGoForward == true,
-                    onClick = actions.onGoForward,
-                    iconSize = 22.dp,
-                )
-            }
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(YuukaShapes.pill)
-                        .clickable(
-                            enabled = !isHome,
-                            role = Role.Button,
-                            onClick = actions.onGoHome,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = YuukaIcons.Home,
-                        contentDescription = "主页",
-                        tint = if (isHome) colors.accent else colors.textPrimary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                TabCountButton(
-                    count = state.tabs.size,
-                    isIncognito = isIncognito,
-                    onClick = onOpenTabSwitcher,
-                )
-            }
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(YuukaShapes.pill)
-                        .clickable(role = Role.Button, onClick = onOpenMenu),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = YuukaIcons.MenuLines,
-                        contentDescription = "菜单",
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(22.dp),
-                    )
+        }
+        GlassCircleButton(
+            icon = YuukaIcons.Home,
+            contentDescription = "主页",
+            onClick = { if (!isHome) actions.onGoHome() },
+            size = 44.dp,
+            tint = tint,
+            iconTint = if (isHome) colors.accent else colors.textPrimary,
+            shadowElevation = 8.dp,
+        )
+        GlassCapsule(Modifier.weight(1f).height(PhoneGlassHeight), tint, shadowElevation = 8.dp) {
+            Row(
+                Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TabCountButton(state.tabs.size, isIncognito, onOpenTabSwitcher, Modifier.weight(1f).fillMaxSize())
+                Box(Modifier.weight(1f)) {
+                    DockIconButton(YuukaIcons.MenuLines, "菜单", true, onOpenMenu, 22.dp, Modifier.fillMaxSize())
                     if (state.menuCommands.isNotEmpty()) {
                         Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 7.dp, end = 6.dp)
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(colors.accent),
+                            Modifier.align(Alignment.Center).offset(x = 11.dp, y = (-10).dp)
+                                .size(6.dp).clip(CircleShape).background(colors.accent),
                         )
                     }
                 }
             }
         }
-        Spacer(Modifier.navigationBarsPadding())
     }
 }
 
@@ -808,9 +725,9 @@ private fun TabletTopChrome(
         GlassCapsule(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp),
+                .height(46.dp),
             tint = barTint,
-            shadowElevation = 14.dp,
+            shadowElevation = 9.dp,
             opticalSheen = true,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -1074,10 +991,11 @@ private fun DockIconButton(
     enabled: Boolean,
     onClick: () -> Unit,
     iconSize: Dp = 20.dp,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalYuukaColors.current
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(38.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.34f }
             .clip(YuukaShapes.pill)
@@ -1102,13 +1020,14 @@ private fun TabCountButton(
     count: Int,
     isIncognito: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalYuukaColors.current
     val borderColor = if (isIncognito) Color(0xFF9D7BFF) else colors.textPrimary
     val label = if (count > 99) "99+" else count.toString()
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(40.dp)
             .clip(YuukaShapes.pill)
             .clickable(role = Role.Button, onClick = onClick),
@@ -1127,38 +1046,6 @@ private fun TabCountButton(
                 fontWeight = FontWeight.Bold,
                 lineHeight = 11.sp,
                 maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ToolbarRevealHandle(
-    pointUp: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = LocalYuukaColors.current
-    GlassCapsule(
-        modifier = Modifier
-            .width(68.dp)
-            .height(26.dp),
-        tint = colors.glassTint.copy(alpha = 0.82f),
-        shadowElevation = 6.dp,
-        opticalSheen = false,
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clickable(role = Role.Button, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = YuukaIcons.ChevronRight,
-                contentDescription = "显示工具栏",
-                tint = colors.textSecondary,
-                modifier = Modifier
-                    .size(16.dp)
-                    .graphicsLayer { rotationZ = if (pointUp) -90f else 90f },
             )
         }
     }

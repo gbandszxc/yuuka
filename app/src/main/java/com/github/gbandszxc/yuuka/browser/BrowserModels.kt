@@ -120,7 +120,6 @@ interface BrowserTabHostCallbacks {
     fun onShowCustomFullscreenView(view: View, callback: WebChromeClient.CustomViewCallback)
     fun onHideCustomFullscreenView()
     fun onBlockedAppLink(url: String)
-    fun onScrollDelta(dy: Int)
 }
 
 interface DownloadPersistenceSink {

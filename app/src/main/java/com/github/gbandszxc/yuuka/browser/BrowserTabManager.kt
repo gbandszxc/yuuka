@@ -720,13 +720,6 @@ class BrowserTabManager(
             }
         }
 
-        webView.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
-            val dy = scrollY - oldScrollY
-            if (dy != 0) {
-                callbacks.onScrollDelta(dy)
-            }
-        }
-
         webView.setOnLongClickListener { view ->
             val wv = view as? WebView ?: return@setOnLongClickListener false
             val hit = wv.hitTestResult
