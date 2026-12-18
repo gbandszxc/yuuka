@@ -766,16 +766,16 @@ private fun TabletTopChrome(
                             .padding(start = YuukaSpacing.md, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = when {
-                                isHome -> YuukaIcons.Search
-                                isHttps -> YuukaIcons.Lock
-                                else -> YuukaIcons.Globe
-                            },
-                            contentDescription = null,
-                            tint = if (isHttps) colors.success else colors.textMuted,
-                            modifier = Modifier.size(16.dp),
-                        )
+                        if (isHome) {
+                            SearchEngineLogo(state.settings.searchEngine)
+                        } else {
+                            Icon(
+                                imageVector = if (isHttps) YuukaIcons.Lock else YuukaIcons.Globe,
+                                contentDescription = null,
+                                tint = if (isHttps) colors.success else colors.textMuted,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
                         Spacer(Modifier.width(YuukaSpacing.sm))
                         Text(
                             text = omniboxLabel,

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -245,6 +246,7 @@ fun OmniboxOverlay(
                         onPasteAndGo = pasteAndGo,
                     )
                     OmniboxInputBar(
+                        engine = state.settings.searchEngine,
                         value = fieldValue,
                         onValueChange = { fieldValue = it },
                         focusRequester = focusRequester,
@@ -254,6 +256,7 @@ fun OmniboxOverlay(
                     )
                 } else {
                     OmniboxInputBar(
+                        engine = state.settings.searchEngine,
                         value = fieldValue,
                         onValueChange = { fieldValue = it },
                         focusRequester = focusRequester,
@@ -287,6 +290,7 @@ fun OmniboxOverlay(
 
 @Composable
 private fun OmniboxInputBar(
+    engine: SearchEngine,
     value: TextFieldValue,
     onValueChange: (TextFieldValue) -> Unit,
     focusRequester: FocusRequester,
@@ -309,20 +313,16 @@ private fun OmniboxInputBar(
                 .padding(start = YuukaSpacing.lg, end = YuukaSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = if (value.text.startsWith("https://", ignoreCase = true)) {
-                    YuukaIcons.Lock
-                } else {
-                    YuukaIcons.Search
-                },
-                contentDescription = null,
-                tint = if (value.text.startsWith("https://", ignoreCase = true)) {
-                    colors.success
-                } else {
-                    colors.textMuted
-                },
-                modifier = Modifier.size(18.dp),
-            )
+            if (value.text.startsWith("https://", ignoreCase = true)) {
+                Icon(
+                    imageVector = YuukaIcons.Lock,
+                    contentDescription = null,
+                    tint = colors.success,
+                    modifier = Modifier.size(28.dp).padding(5.dp),
+                )
+            } else {
+                SearchEngineLogo(engine)
+            }
             Spacer(Modifier.width(YuukaSpacing.sm))
             Box(
                 modifier = Modifier.weight(1f),
@@ -434,22 +434,18 @@ private fun SearchEngineAndPasteStrip(
             val selected = engine == currentEngine
             Box(
                 modifier = Modifier
+                    .size(48.dp)
                     .clip(YuukaShapes.pill)
                     .background(if (selected) colors.glassSelected else colors.glassTint)
                     .border(
-                        width = if (selected) 1.dp else 0.75.dp,
+                        width = if (selected) 2.dp else 0.75.dp,
                         color = if (selected) colors.accent else colors.divider,
                         shape = YuukaShapes.pill,
                     )
-                    .clickable(role = Role.Tab) { onSelectEngine(engine) }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .selectable(selected = selected, role = Role.Tab) { onSelectEngine(engine) },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = engine.displayName,
-                    color = if (selected) colors.accent else colors.textSecondary,
-                    style = YuukaType.caption,
-                )
+                SearchEngineLogo(engine)
             }
         }
     }

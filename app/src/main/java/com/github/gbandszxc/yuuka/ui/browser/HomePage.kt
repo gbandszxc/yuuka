@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.repository.HomeQuickDialPresets
 import com.github.gbandszxc.yuuka.data.repository.QuickDialSite
+import com.github.gbandszxc.yuuka.data.repository.SearchEngine
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
@@ -231,7 +232,7 @@ fun HomePage(
                     }
 
                     HomeSearchBar(
-                        engineLabel = state.settings.searchEngine.displayName,
+                        engine = state.settings.searchEngine,
                         contentColor = contentColor,
                         onOpen = onOpenOmnibox,
                         onShowToast = actions.onShowToast,
@@ -358,7 +359,7 @@ private fun HomeBrandBlock(
 
 @Composable
 private fun HomeSearchBar(
-    engineLabel: String,
+    engine: SearchEngine,
     contentColor: Color,
     onOpen: (String) -> Unit,
     onShowToast: (String) -> Unit,
@@ -389,7 +390,7 @@ private fun HomeSearchBar(
                 modifier = Modifier.weight(1f).height(48.dp).clickable(role = Role.Button) { onOpen("") },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(YuukaIcons.Search, null, tint = contentColor, modifier = Modifier.size(19.dp))
+                SearchEngineLogo(engine)
                 Spacer(Modifier.width(YuukaSpacing.sm))
                 Text(
                     text = "搜索或输入网址",
@@ -399,7 +400,6 @@ private fun HomeSearchBar(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Text(engineLabel, color = contentColor, style = YuukaType.caption)
             }
             Icon(
                 imageVector = YuukaIcons.Scan,
