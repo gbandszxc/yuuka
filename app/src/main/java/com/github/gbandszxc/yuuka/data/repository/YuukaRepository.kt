@@ -764,7 +764,9 @@ class YuukaRepository(context: Context) {
         return file.takeIf { it.exists() && it.isFile }
     }
 
-    suspend fun saveHome(draft: BrowserSettings, image: ByteArray?, remove: Boolean) {
+    fun wallpaperSource(accountId: String): File = File(wallpaperDirFor(accountId), "source/home.jpg")
+
+    suspend fun saveHome(draft: BrowserSettings, image: WallpaperEdit?, remove: Boolean) {
         val accountId = activeAccountId.value
         withContext(Dispatchers.IO) {
             settingsMutex.withLock {
@@ -773,8 +775,20 @@ class YuukaRepository(context: Context) {
                 if (image != null) {
                     val target = resolveSafeWallpaperFile(DEFAULT_WALLPAPER_NAME, accountId)
                     val temp = File(target.parentFile, "home_wallpaper.tmp")
-                    temp.writeBytes(image)
-                    check(temp.renameTo(target))
+                    val source = wallpaperSource(accountId)
+                    val pending = File(source.parentFile, "home.tmp")
+                    try {
+                        temp.writeBytes(image.cropped)
+                        if (image.source != null) {
+                            source.parentFile?.mkdirs()
+                            pending.writeBytes(image.source)
+                        }
+                        check(temp.renameTo(target))
+                        if (image.source != null) check(pending.renameTo(source))
+                    } finally {
+                        temp.delete()
+                        pending.delete()
+                    }
                 }
                 val next = current.copy(
                     homeGridRows = draft.homeGridRows,
@@ -785,12 +799,16 @@ class YuukaRepository(context: Context) {
                         image != null -> DEFAULT_WALLPAPER_NAME
                         else -> current.homeWallpaperFileName
                     },
+                    homeWallpaperFrame = if (remove) null else image?.frame ?: current.homeWallpaperFrame,
                     homeWallpaperOpacity = if (remove) 100 else draft.homeWallpaperOpacity,
                     homeTextColor = if (remove) HomeTextColor.Auto else draft.homeTextColor,
                     homeWallpaperUpdatedAt = if (remove || image != null) now else current.homeWallpaperUpdatedAt,
                 )
                 persistSettingsDiff(accountId, current, next, now)
-                if (remove) getWallpaperFile(current.homeWallpaperFileName, accountId)?.delete()
+                if (remove) {
+                    getWallpaperFile(current.homeWallpaperFileName, accountId)?.delete()
+                    wallpaperSource(accountId).delete()
+                }
             }
         }
     }
@@ -1190,6 +1208,11 @@ class YuukaRepository(context: Context) {
 
             settingsMutex.withLock {
                 val ts = snapshot.wallpaper.updatedAt
+                val frame = db.settingDao().getByKey(KEY_LOCAL_WALLPAPER_FRAME)?.value
+                if (targetWallName == null || WallpaperFrame.decode(frame, ts) == null) {
+                    db.settingDao().deleteByKey(KEY_LOCAL_WALLPAPER_FRAME)
+                    withContext(Dispatchers.IO) { wallpaperSource(accountId).delete() }
+                }
                 db.settingDao().upsertAll(
                     listOf(
                         SettingEntity(KEY_HOME_WALLPAPER_FILE, targetWallName.orEmpty()),
@@ -1358,6 +1381,7 @@ class YuukaRepository(context: Context) {
             KEY_TAB_LIST_MODE to settings.tabListMode.toString(),
             KEY_HOME_WALLPAPER_OPACITY to settings.homeWallpaperOpacity.coerceIn(0, 100).toString(),
             KEY_HOME_TEXT_COLOR to settings.homeTextColor.name,
+            KEY_LOCAL_WALLPAPER_FRAME to settings.homeWallpaperFrame?.encode(settings.homeWallpaperUpdatedAt).orEmpty(),
             KEY_HOME_WALLPAPER_FILE to settings.homeWallpaperFileName.orEmpty(),
             KEY_HOME_WALLPAPER_UPDATED_AT to settings.homeWallpaperUpdatedAt.toString(),
             KEY_MENU_ACTIONS to settings.menuActionIds.joinToString(","),
@@ -1367,6 +1391,7 @@ class YuukaRepository(context: Context) {
     private fun mapEntitiesToSettings(entities: List<SettingEntity>): BrowserSettings {
         val map = entities.associate { it.key to it.value }
         val defaults = BrowserSettings()
+        val wallpaperUpdatedAt = map[KEY_HOME_WALLPAPER_UPDATED_AT]?.toLongOrNull() ?: defaults.homeWallpaperUpdatedAt
         val maxTs = SETTING_KEYS.maxOfOrNull { key ->
             map["$SETTING_TS_PREFIX$key"]?.toLongOrNull() ?: 0L
         } ?: 0L
@@ -1402,8 +1427,8 @@ class YuukaRepository(context: Context) {
             homeWallpaperOpacity = map[KEY_HOME_WALLPAPER_OPACITY]?.toIntOrNull()?.coerceIn(0, 100) ?: defaults.homeWallpaperOpacity,
             homeTextColor = enumOrDefault(map[KEY_HOME_TEXT_COLOR], defaults.homeTextColor),
             homeWallpaperFileName = map[KEY_HOME_WALLPAPER_FILE]?.takeIf { it.isNotBlank() },
-            homeWallpaperUpdatedAt = map[KEY_HOME_WALLPAPER_UPDATED_AT]?.toLongOrNull()
-                ?: defaults.homeWallpaperUpdatedAt,
+            homeWallpaperFrame = WallpaperFrame.decode(map[KEY_LOCAL_WALLPAPER_FRAME], wallpaperUpdatedAt),
+            homeWallpaperUpdatedAt = wallpaperUpdatedAt,
             menuActionIds = menuIds,
             updatedAt = maxTs,
         )
@@ -1513,6 +1538,7 @@ class YuukaRepository(context: Context) {
         private const val KEY_TAB_LIST_MODE = "settings.tab_list_mode"
         private const val KEY_HOME_WALLPAPER_OPACITY = "settings.home_wallpaper_opacity"
         private const val KEY_HOME_TEXT_COLOR = "settings.home_text_color"
+        private const val KEY_LOCAL_WALLPAPER_FRAME = "local.wallpaper_frame"
         private const val KEY_HOME_WALLPAPER_FILE = "settings.home_wallpaper_file"
         private const val KEY_HOME_WALLPAPER_UPDATED_AT = "settings.home_wallpaper_updated_at"
         private const val KEY_MENU_ACTIONS = "settings.menu_actions"

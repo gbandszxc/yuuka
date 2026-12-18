@@ -157,6 +157,23 @@ enum class SearchPreview(val bookmarks: Boolean, val history: Boolean) {
         entries.first { it.bookmarks == bookmarks && it.history == history }
 }
 
+data class WallpaperFrame(val zoom: Float, val x: Float, val y: Float) {
+    fun encode(timestamp: Long) = "$timestamp,$zoom,$x,$y"
+
+    companion object {
+        fun decode(raw: String?, timestamp: Long): WallpaperFrame? {
+            val values = raw?.split(',') ?: return null
+            if (values.size != 4 || values[0].toLongOrNull() != timestamp) return null
+            val zoom = values[1].toFloatOrNull() ?: return null
+            val x = values[2].toFloatOrNull() ?: return null
+            val y = values[3].toFloatOrNull() ?: return null
+            return WallpaperFrame(zoom, x, y).takeIf { zoom in 1f..8f && x in 0f..1f && y in 0f..1f }
+        }
+    }
+}
+
+class WallpaperEdit(val cropped: ByteArray, val source: ByteArray?, val frame: WallpaperFrame)
+
 data class BrowserSettings(
     val scriptCheckInterval: ScriptCheckInterval = ScriptCheckInterval.Daily,
     val searchPreview: SearchPreview = SearchPreview.None,
@@ -179,6 +196,7 @@ data class BrowserSettings(
     val homeWallpaperOpacity: Int = 100,
     val homeTextColor: HomeTextColor = HomeTextColor.Auto,
     val homeWallpaperFileName: String? = null,
+    val homeWallpaperFrame: WallpaperFrame? = null,
     val homeWallpaperUpdatedAt: Long = 0L,
     val menuActionIds: List<String> = MenuActionCatalog.defaultIds,
     val updatedAt: Long = 0L,

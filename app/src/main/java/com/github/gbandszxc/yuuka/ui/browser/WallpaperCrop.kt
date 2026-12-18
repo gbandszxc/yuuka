@@ -45,6 +45,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
 import com.github.gbandszxc.yuuka.data.repository.HomeTextColor
+import com.github.gbandszxc.yuuka.data.repository.WallpaperEdit
+import com.github.gbandszxc.yuuka.data.repository.WallpaperFrame
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
@@ -98,14 +100,20 @@ internal fun Bitmap.homeTextColor(
     return if (luminance / 45 < 0.179f) Color.White else Color.Black
 }
 
-private class CropSelection(val bitmap: Bitmap, val aspect: Float) {
+private class CropSelection(val bitmap: Bitmap, private val aspect: Float, initial: WallpaperFrame? = null) {
     val image = bitmap.asImageBitmap()
     private val baseWidth = minOf(bitmap.width.toFloat(), bitmap.height * aspect)
     private val origin = Offset(bitmap.width / 2f, bitmap.height / 2f)
     private var center by mutableStateOf(origin)
     var zoom by mutableFloatStateOf(1f)
         private set
-    val unchanged get() = zoom == 1f && center == origin
+    init {
+        if (initial != null) setZoom(initial.zoom, Offset(initial.x * bitmap.width, initial.y * bitmap.height))
+    }
+
+    private val frame get() = WallpaperFrame(zoom, center.x / bitmap.width, center.y / bitmap.height)
+    private val start = frame
+    val unchanged get() = frame == start
     val width get() = (baseWidth / zoom).roundToInt().coerceIn(1, bitmap.width)
     val height get() = (baseWidth / aspect / zoom).roundToInt().coerceIn(1, bitmap.height)
     val left get() = (center.x - width / 2f).roundToInt().coerceIn(0, bitmap.width - width)
@@ -129,15 +137,21 @@ private class CropSelection(val bitmap: Bitmap, val aspect: Float) {
         setZoom(next, point - (focus - half + pan) * (scale / next))
     }
 
-    suspend fun encode(avatar: Boolean): ByteArray = withContext(Dispatchers.Default) {
-        val crop = Bitmap.createBitmap(bitmap, left, top, width, height)
-        val output = if (avatar) Bitmap.createScaledBitmap(crop, 200, 200, true) else crop
-        val format = if (avatar) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.JPEG
+    private fun cropped() = Bitmap.createBitmap(bitmap, left, top, width, height)
+
+    suspend fun encodeAvatar(): ByteArray = withContext(Dispatchers.Default) {
+        Bitmap.createScaledBitmap(cropped(), 200, 200, true).encode(Bitmap.CompressFormat.WEBP_LOSSY)
+    }
+
+    suspend fun encodeWallpaper(includeSource: Boolean): WallpaperEdit = withContext(Dispatchers.Default) {
+        WallpaperEdit(cropped().encode(), if (includeSource) bitmap.encode() else null, frame)
+    }
+
+    private fun Bitmap.encode(format: Bitmap.CompressFormat = Bitmap.CompressFormat.JPEG) =
         ByteArrayOutputStream().use {
-            if (!output.compress(format, 92, it)) throw java.io.IOException()
+            if (!compress(format, 92, it)) throw java.io.IOException()
             it.toByteArray()
         }
-    }
 }
 
 @Composable
@@ -214,7 +228,7 @@ internal fun rememberAvatarPicker(
                         saving = true
                         scope.launch {
                             try {
-                                onSave(selected.encode(avatar = true))
+                                onSave(selected.encodeAvatar())
                                 crop = null
                             } catch (error: kotlinx.coroutines.CancellationException) {
                                 throw error
@@ -237,7 +251,8 @@ internal fun HomeEditor(
     state: BrowserWorkspaceState,
     actions: BrowserWorkspaceActions,
     onDismiss: () -> Unit,
-    onSave: suspend (BrowserSettings, ByteArray?, Boolean) -> Unit,
+    source: File,
+    onSave: suspend (BrowserSettings, WallpaperEdit?, Boolean) -> Unit,
 ) {
     val window = LocalWindowInfo.current.containerSize
     if (window.width == 0 || window.height == 0) return
@@ -250,13 +265,17 @@ internal fun HomeEditor(
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
+    var restoredFrame by remember { mutableStateOf<WallpaperFrame?>(null) }
     var original by remember { mutableStateOf<Bitmap?>(null) }
     var image by remember { mutableStateOf<Bitmap?>(null) }
     var removing by remember { mutableStateOf(false) }
     var removed by remember { mutableStateOf(false) }
     LaunchedEffect(path) {
         if (path != null) {
-            original = decodeHomeImage { ImageDecoder.createSource(File(path)) }
+            val frame = draft.homeWallpaperFrame
+            val full = frame?.let { decodeHomeImage { ImageDecoder.createSource(source) } }
+            if (full != null) restoredFrame = frame
+            original = full ?: decodeHomeImage { ImageDecoder.createSource(File(path)) }
             image = original
             loading = false
         }
@@ -266,7 +285,9 @@ internal fun HomeEditor(
         image = it
         removed = false
     }
-    val crop = remember(image, aspect) { image?.let { CropSelection(it, aspect) } }
+    val crop = remember(image, aspect) {
+        image?.let { CropSelection(it, aspect, restoredFrame.takeIf { image === original }) }
+    }
     val enabled = !loading && !saving
     val close = { if (expanded) expanded = false else if (!saving) onDismiss() }
     val insets = WindowInsets.safeDrawing.asPaddingValues()
@@ -303,8 +324,9 @@ internal fun HomeEditor(
                     saving = true
                     scope.launch {
                         try {
-                            val bytes = crop?.takeUnless { it.bitmap === original && it.unchanged }?.encode(avatar = false)
-                            onSave(draft, bytes, removed)
+                            val edit = crop?.takeUnless { it.bitmap === original && it.unchanged }
+                                ?.encodeWallpaper(includeSource = image !== original || restoredFrame == null)
+                            onSave(draft, edit, removed)
                             onDismiss()
                             actions.onShowToast("主页已更新")
                         } catch (error: kotlinx.coroutines.CancellationException) {

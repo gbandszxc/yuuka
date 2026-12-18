@@ -884,6 +884,7 @@ private fun YuukaRootHost(
                     state = workspaceState,
                     actions = workspaceActions,
                     onDismiss = { editingHome = false },
+                    source = remember(activeAccount.id) { app.repository.wallpaperSource(activeAccount.id) },
                     onSave = app.repository::saveHome,
                 )
             }
