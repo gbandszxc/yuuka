@@ -1034,19 +1034,23 @@ private fun HelpAboutCard(
     val colors = LocalYuukaColors.current
     GlassCard {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = YuukaSpacing.sm, vertical = YuukaSpacing.xs),
+            Modifier.fillMaxWidth().padding(start = 9.dp, end = YuukaSpacing.sm, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_github),
                 contentDescription = "GitHub 项目主页",
                 tint = colors.textPrimary,
-                modifier = Modifier.size(48.dp).clip(CircleShape)
-                    .clickable { onOpenUrl("https://github.com/gbandszxc/yuuka") }.padding(11.dp),
+                modifier = Modifier.size(48.dp).clip(YuukaShapes.control)
+                    .clickable { onOpenUrl("https://github.com/gbandszxc/yuuka") }
+                    .padding(7.dp)
+                    .clip(YuukaShapes.chip)
+                    .background(colors.textPrimary.copy(alpha = 0.08f))
+                    .padding(7.dp),
             )
             Row(
                 Modifier.weight(1f).clip(YuukaShapes.control).clickable(onClick = onCheckUpdate)
-                    .height(52.dp).padding(horizontal = YuukaSpacing.sm),
+                    .height(52.dp).padding(start = 5.dp, end = YuukaSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("检查更新", style = YuukaType.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
