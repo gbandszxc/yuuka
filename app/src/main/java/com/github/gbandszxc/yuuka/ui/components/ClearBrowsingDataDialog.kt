@@ -1,21 +1,16 @@
 package com.github.gbandszxc.yuuka.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,7 +24,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
-import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
@@ -49,13 +43,6 @@ fun ClearBrowsingDataDialog(
     if (!visible) return
     val colors = LocalYuukaColors.current
     var selection by remember { mutableStateOf(ClearDataSelection()) }
-
-    val allSelected = selection.clearHistory &&
-        selection.clearCache &&
-        selection.clearCookies &&
-        selection.clearSiteStorage &&
-        selection.clearFormData &&
-        selection.clearDownloadRecords
 
     val options = listOf(
         ClearDataOption("浏览历史", selection.clearHistory) {
@@ -107,24 +94,12 @@ fun ClearBrowsingDataDialog(
                 style = YuukaType.headline,
                 modifier = Modifier.weight(1f),
             )
-            ValueChip(
-                text = if (allSelected) "取消全选" else "全选",
-                tint = colors.accentSoft,
-                textColor = colors.accent,
-                modifier = Modifier
-                    .clip(YuukaShapes.pill)
-                    .clickable {
-                        val next = !allSelected
-                        selection = ClearDataSelection(
-                            clearHistory = next,
-                            clearCache = next,
-                            clearCookies = next,
-                            clearSiteStorage = next,
-                            clearFormData = next,
-                            clearDownloadRecords = next,
-                        )
-                    },
-            )
+            SelectAllCheckbox(options.count { it.checked }, options.size) { next ->
+                selection = ClearDataSelection(
+                    clearHistory = next, clearCache = next, clearCookies = next,
+                    clearSiteStorage = next, clearFormData = next, clearDownloadRecords = next,
+                )
+            }
         }
 
         Spacer(Modifier.height(YuukaSpacing.md))
@@ -145,27 +120,7 @@ fun ClearBrowsingDataDialog(
                         .padding(horizontal = YuukaSpacing.md, vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(if (option.checked) colors.accent else colors.surfaceSunken)
-                            .border(
-                                width = if (option.checked) 0.dp else 1.dp,
-                                color = if (option.checked) colors.accent else colors.outline,
-                                shape = CircleShape,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (option.checked) {
-                            Icon(
-                                imageVector = YuukaIcons.Check,
-                                contentDescription = null,
-                                tint = colors.onAccent,
-                                modifier = Modifier.size(13.dp),
-                            )
-                        }
-                    }
+                    androidx.compose.material3.Checkbox(option.checked, onCheckedChange = null)
                     Spacer(Modifier.width(YuukaSpacing.md))
                     Text(
                         text = option.label,

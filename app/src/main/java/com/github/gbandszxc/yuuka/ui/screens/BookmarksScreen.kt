@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
+import com.github.gbandszxc.yuuka.ui.components.SelectAllCheckbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -181,6 +182,11 @@ fun BookmarksScreen(
             title = if (selecting) "已选 ${selectedIds.size}" else "书签",
             onBack = ::back,
             actions = {
+                if (visibleItems.isNotEmpty()) {
+                    SelectAllCheckbox(selectedIds.size, visibleItems.size) { all ->
+                        selectedIds = if (all) visibleItems.mapTo(mutableSetOf()) { it.id } else emptySet()
+                    }
+                }
                 if (selecting) {
                     GlassCircleButton(YuukaIcons.Folder, "移动到", { pendingMove = selectedIds })
                     GlassCircleButton(YuukaIcons.Trash, "删除", { pendingDelete = selectedIds }, iconTint = colors.danger)
@@ -188,30 +194,24 @@ fun BookmarksScreen(
                     GlassCircleButton(YuukaIcons.Folder, "新建文件夹", { showAddFolderDialog = true })
                     GlassCircleButton(YuukaIcons.Plus, "添加书签", { showAddBookmarkDialog = true })
                 }
-                Box {
+                if (!selecting || visibleItems.any { it.isFolder }) Box {
                     GlassCircleButton(YuukaIcons.MenuDots, "更多", { showOverflowMenu = true })
                     DropdownMenu(
                         expanded = showOverflowMenu,
                         onDismissRequest = { showOverflowMenu = false },
                         containerColor = colors.surfaceElevated,
                     ) {
-                        if (visibleItems.isNotEmpty()) {
+                        val folders = visibleItems.filter { it.isFolder }.mapTo(mutableSetOf()) { it.id }
+                        if (folders.isNotEmpty()) {
+                            val checked = selectedIds.containsAll(folders)
                             DropdownMenuItem(
-                                text = { Text("全选", color = colors.textPrimary) },
+                                leadingIcon = { Checkbox(checked, onCheckedChange = null) },
+                                text = { Text("全部文件夹", color = colors.textPrimary) },
                                 onClick = {
                                     showOverflowMenu = false
-                                    selectedIds = visibleItems.mapTo(mutableSetOf()) { it.id }
+                                    selectedIds = if (checked) selectedIds - folders else selectedIds + folders
                                 },
                             )
-                            if (visibleItems.any { it.isFolder }) {
-                                DropdownMenuItem(
-                                    text = { Text("全选文件夹", color = colors.textPrimary) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        selectedIds = visibleItems.filter { it.isFolder }.mapTo(mutableSetOf()) { it.id }
-                                    },
-                                )
-                            }
                         }
                         if (!selecting) {
                             DropdownMenuItem(
@@ -332,22 +332,19 @@ fun BookmarksScreen(
                                         }
                                     },
                                 )
-                                .padding(start = YuukaSpacing.lg, end = YuukaSpacing.xs)
+                                .padding(end = YuukaSpacing.xs)
                                 .heightIn(min = 60.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-                                if (selecting) {
-                                    Checkbox(checked, onCheckedChange = null)
-                                } else {
-                                    Icon(
-                                        imageVector = if (item.isFolder) YuukaIcons.Folder else YuukaIcons.Bookmark,
-                                        contentDescription = if (item.isFolder) "文件夹" else "书签",
-                                        tint = if (item.isFolder) colors.accent else colors.textSecondary,
-                                        modifier = Modifier.size(21.dp),
-                                    )
-                                }
-                            }
+                            Checkbox(checked, onCheckedChange = { next ->
+                                selectedIds = if (next) selectedIds + item.id else selectedIds - item.id
+                            })
+                            Icon(
+                                imageVector = if (item.isFolder) YuukaIcons.Folder else YuukaIcons.Bookmark,
+                                contentDescription = if (item.isFolder) "文件夹" else "书签",
+                                tint = if (item.isFolder) colors.accent else colors.textSecondary,
+                                modifier = Modifier.size(20.dp),
+                            )
                             Spacer(Modifier.width(YuukaSpacing.md))
                             Column(modifier = Modifier.weight(1f).padding(vertical = YuukaSpacing.sm)) {
                                 Text(

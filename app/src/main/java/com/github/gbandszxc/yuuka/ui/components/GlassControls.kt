@@ -34,6 +34,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.TriStateCheckbox
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -235,6 +239,21 @@ fun <T> GlassSegmentedPill(
             }
         }
     }
+}
+
+@Composable
+fun SelectAllCheckbox(selected: Int, total: Int, onSelect: (Boolean) -> Unit) {
+    val all = total > 0 && selected == total
+    TriStateCheckbox(
+        state = when {
+            all -> ToggleableState.On
+            selected == 0 -> ToggleableState.Off
+            else -> ToggleableState.Indeterminate
+        },
+        enabled = total > 0,
+        modifier = Modifier.semantics { contentDescription = if (all) "取消全选" else "全选" },
+        onClick = { onSelect(!all) },
+    )
 }
 
 @Composable
