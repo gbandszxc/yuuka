@@ -47,6 +47,11 @@ import com.composables.icons.lucide.Share
 import com.composables.icons.lucide.Shield
 import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Sparkles
+import com.composables.icons.lucide.Sun
+import com.composables.icons.lucide.SunDim
+import com.composables.icons.lucide.Type
+import com.composables.icons.lucide.ZoomIn
+import com.composables.icons.lucide.ZoomOut
 import com.composables.icons.lucide.SunMoon
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Undo2
@@ -119,6 +124,11 @@ object YuukaIcons {
     val MediaPlay: ImageVector get() = Lucide.Play
     val Edit: ImageVector get() = Lucide.Pencil
     val Copy: ImageVector get() = Lucide.Copy
+    val TextSize: ImageVector get() = Lucide.Type
+    val ZoomIn: ImageVector get() = Lucide.ZoomIn
+    val ZoomOut: ImageVector get() = Lucide.ZoomOut
+    val Sun: ImageVector get() = Lucide.Sun
+    val SunDim: ImageVector get() = Lucide.SunDim
     val SunMoon: ImageVector get() = Lucide.SunMoon
     val MotionWave: ImageVector get() = Lucide.Sparkles
     val Expand: ImageVector get() = Lucide.Expand

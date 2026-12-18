@@ -173,18 +173,19 @@ private fun CropImage(crop: CropSelection, opacity: Int = 100, avatar: Boolean =
 
 @Composable
 private fun SliderRow(
-    label: String,
     value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    percent: Int,
+    opacity: Boolean = false,
     enabled: Boolean,
     onChange: (Float) -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = colors.textPrimary, style = YuukaType.bodyMedium, modifier = Modifier.width(76.dp))
+        val label = if (opacity) "不透明度" else "缩放"
+        val percent = if (opacity) value.roundToInt() else (value * 100).roundToInt()
         GlassSlider(
-            value, onChange, range,
+            value, onChange, if (opacity) 0f..100f else 1f..8f,
+            lowIcon = if (opacity) YuukaIcons.SunDim else YuukaIcons.ZoomOut,
+            highIcon = if (opacity) YuukaIcons.Sun else YuukaIcons.ZoomIn,
             modifier = Modifier.weight(1f).semantics { contentDescription = label },
             enabled = enabled,
         )
@@ -221,7 +222,7 @@ internal fun rememberAvatarPicker(onSave: suspend (ByteArray) -> Unit): () -> Un
                         CropImage(selected, avatar = true)
                     }
                 }
-                SliderRow("缩放", selected.zoom, 1f..8f, (selected.zoom * 100).roundToInt(), !saving) { selected.setZoom(it) }
+                SliderRow(selected.zoom, enabled = !saving) { selected.setZoom(it) }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     GlassButton("取消", { crop = null }, Modifier.weight(1f), GlassButtonTone.Tonal, enabled = !saving)
                     GlassButton("应用", modifier = Modifier.weight(1f), enabled = !saving, onClick = {
@@ -394,9 +395,8 @@ private fun HomeParameters(
     val colors = LocalYuukaColors.current
     GlassCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
         if (crop != null) {
-            SliderRow("缩放", crop.zoom, 1f..8f, (crop.zoom * 100).roundToInt(), enabled) { crop.setZoom(it) }
-            SliderRow("不透明度", draft.homeWallpaperOpacity.toFloat(), 0f..100f,
-                draft.homeWallpaperOpacity, enabled) {
+            SliderRow(crop.zoom, enabled = enabled) { crop.setZoom(it) }
+            SliderRow(draft.homeWallpaperOpacity.toFloat(), opacity = true, enabled = enabled) {
                 onChange(draft.copy(homeWallpaperOpacity = it.roundToInt()))
             }
             EditorRow("文字颜色") {

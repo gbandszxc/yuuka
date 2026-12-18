@@ -11,7 +11,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.material3.Slider
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -379,6 +377,8 @@ fun GlassSlider(
     onValueChange: (Float) -> Unit,
     valueRange: ClosedFloatingPointRange<Float>,
     modifier: Modifier = Modifier,
+    lowIcon: ImageVector = YuukaIcons.TextSize,
+    highIcon: ImageVector = YuukaIcons.TextSize,
     enabled: Boolean = true,
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
@@ -392,38 +392,46 @@ fun GlassSlider(
         label = "slider-pressure",
     )
     val fraction = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
-    Slider(
-        value = value,
-        onValueChange = onValueChange,
-        onValueChangeFinished = onValueChangeFinished,
-        valueRange = valueRange,
-        interactionSource = interactions,
-        enabled = enabled,
-        modifier = modifier.height(48.dp).graphicsLayer { alpha = if (enabled) 1f else 0.5f },
-        thumb = {
-            Box(
-                Modifier.size(32.dp, 24.dp).graphicsLayer {
-                    scaleX = 1f + pressure * 0.22f
-                    scaleY = 1f + pressure * 0.26f
-                }.yuukaLiquidGlass(
-                    shape = YuukaShapes.pill,
-                    tint = Color.White.copy(alpha = 0.94f - 0.26f * pressure),
-                    rimWidth = 1.dp,
-                    shadowElevation = 7.dp + 4.dp * pressure,
-                    opticalSheen = true,
-                ).border(0.75.dp, colors.outline, YuukaShapes.pill),
+    val diameter = 20.dp
+    val thickness = diameter + 3.dp * pressure
+    Row(
+        modifier.height(48.dp).graphicsLayer { alpha = if (enabled) 1f else 0.5f },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(lowIcon, null, tint = colors.textSecondary, modifier = Modifier.size(19.dp))
+        BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.fillMaxWidth().height(thickness).clip(YuukaShapes.pill)
+                .background(colors.textMuted.copy(alpha = if (colors.isDark) 0.26f else 0.15f)))
+            val fill = diameter + (maxWidth - diameter) * fraction
+            Box(Modifier.width(fill).height(thickness).clip(YuukaShapes.pill)
+                .background(if (colors.isDark) colors.accent else Color(0xFF0784F9)))
+            Slider(
+                value = value,
+                onValueChange = onValueChange,
+                onValueChangeFinished = onValueChangeFinished,
+                valueRange = valueRange,
+                interactionSource = interactions,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth(),
+                thumb = {
+                    Box(Modifier.size(diameter), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier.size(12.dp + 6.dp * pressure).yuukaLiquidGlass(
+                                shape = CircleShape,
+                                tint = Color.White.copy(alpha = 1f - 0.22f * pressure),
+                                rimWidth = 0.95.dp,
+                                shadowElevation = 1.dp + 4.dp * pressure,
+                                opticalSheen = true,
+                            ),
+                        )
+                    }
+                },
+                track = { Spacer(Modifier.fillMaxWidth().height(diameter)) },
             )
-        },
-        track = {
-            Box(
-                Modifier.fillMaxWidth().height(7.dp + 3.dp * pressure)
-                    .clip(YuukaShapes.pill).background(colors.textMuted.copy(alpha = 0.26f)),
-            ) {
-                Box(Modifier.fillMaxWidth(fraction).fillMaxHeight()
-                    .background(Brush.horizontalGradient(listOf(colors.accent, colors.accentSecondary))))
-            }
-        },
-    )
+        }
+        Icon(highIcon, null, tint = colors.textSecondary, modifier = Modifier.size(23.dp))
+    }
 }
 
 @Composable
