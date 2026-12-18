@@ -141,7 +141,6 @@ fun BrowserWorkspace(
     var devToolsVisible by remember { mutableStateOf(false) }
     var devToolsInitialTab by remember { mutableIntStateOf(0) }
     var clearDataVisible by remember { mutableStateOf(false) }
-    var accountSwitcherVisible by remember { mutableStateOf(false) }
 
     LaunchedEffect(activeTab?.id, isHome) {
         if (findBarVisible) {
@@ -160,7 +159,6 @@ fun BrowserWorkspace(
         readerVisible ||
         devToolsVisible ||
         clearDataVisible ||
-        accountSwitcherVisible ||
         state.pendingLinkContext != null ||
         state.pendingJsDialog != null
 
@@ -239,7 +237,6 @@ fun BrowserWorkspace(
                         omniboxVisible = true
                     },
                     onOpenHomeCustomize = actions.onEditHome,
-                    onOpenAccountSwitcher = { accountSwitcherVisible = true },
                     actions = actions,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -305,7 +302,6 @@ fun BrowserWorkspace(
                             tabSwitcherVisible = true
                         },
                         onOpenMenu = { menuSheetVisible = true },
-                        onOpenAccountSwitcher = { accountSwitcherVisible = true },
                     )
                 }
             }
@@ -387,18 +383,6 @@ fun BrowserWorkspace(
             },
             onOpenHomeCustomize = actions.onEditHome,
             onOpenClearData = { clearDataVisible = true },
-            onOpenAccountSwitcher = { accountSwitcherVisible = true },
-        )
-
-        AccountSwitcherSheet(
-            visible = accountSwitcherVisible,
-            accounts = state.accounts,
-            activeAccount = state.activeAccount,
-            isCompactWidth = state.isCompactWidth,
-            onSelectAccount = actions.onSwitchAccount,
-            onCreateAccount = actions.onCreateAccount,
-            onManageAccounts = { actions.onOpenRoute(AppRoute.ProfileSync) },
-            onDismiss = { accountSwitcherVisible = false },
         )
 
         ReaderOverlay(
@@ -468,6 +452,18 @@ private val AddressBarHeight = 40.dp
 private val AddressBarShadow = 4.dp
 
 @Composable
+private fun ScriptMenuButton(onOpenMenu: () -> Unit) {
+    val colors = LocalYuukaColors.current
+    Icon(
+        imageVector = YuukaIcons.Script,
+        contentDescription = "脚本菜单",
+        tint = colors.accent,
+        modifier = Modifier.size(30.dp).clip(CircleShape).background(colors.accentSoft)
+            .clickable(role = Role.Button, onClick = onOpenMenu).padding(7.dp),
+    )
+}
+
+@Composable
 private fun PhoneTopAddressBar(
     state: BrowserWorkspaceState,
     actions: BrowserWorkspaceActions,
@@ -484,7 +480,6 @@ private fun PhoneTopAddressBar(
         tab.title.isNotBlank() -> tab.title
         else -> extractDisplayHost(tab.url).ifBlank { "正在加载" }
     }
-    val scriptBadgeCount = state.menuCommands.size
     val capsuleTint = if (isIncognito) colors.incognitoTint else colors.glassTint
 
     Row(
@@ -542,33 +537,8 @@ private fun PhoneTopAddressBar(
                         )
                     }
 
-                    if (scriptBadgeCount > 0) {
-                        Spacer(Modifier.width(4.dp))
-                        Row(
-                            modifier = Modifier
-                                .clip(YuukaShapes.pill)
-                                .background(colors.accentSoft)
-                                .clickable(role = Role.Button, onClick = onOpenMenu)
-                                .padding(horizontal = 7.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Icon(
-                                imageVector = YuukaIcons.Script,
-                                contentDescription = "脚本菜单，$scriptBadgeCount 条命令",
-                                tint = colors.accent,
-                                modifier = Modifier.size(12.dp),
-                            )
-                            if (scriptBadgeCount > 0) {
-                                Text(
-                                    text = "$scriptBadgeCount",
-                                    color = colors.accent,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    lineHeight = 12.sp,
-                                )
-                            }
-                        }
+                    if (state.menuCommands.isNotEmpty()) {
+                        ScriptMenuButton(onOpenMenu)
                     }
                 }
 
@@ -659,7 +629,7 @@ internal fun PhoneBottomDock(
             TabCountButton(state.tabs.size, isIncognito, onOpenTabSwitcher, button, iconTint)
             Box(button) {
                 DockIconButton(YuukaIcons.MenuLines, "菜单", true, onOpenMenu, 22.dp, Modifier.fillMaxSize(), iconTint)
-                if (state.menuCommands.isNotEmpty()) {
+                if (state.scriptUpdates > 0) {
                     Box(
                         Modifier.align(Alignment.Center).offset(x = 11.dp, y = (-10).dp)
                             .size(6.dp).clip(CircleShape).background(colors.accent),
@@ -677,7 +647,6 @@ private fun TabletTopChrome(
     onOpenOmnibox: () -> Unit,
     onOpenTabSwitcher: () -> Unit,
     onOpenMenu: () -> Unit,
-    onOpenAccountSwitcher: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     val motion = LocalYuukaMotion.current
@@ -730,7 +699,7 @@ private fun TabletTopChrome(
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onOpenAccountSwitcher),
+                    .clickable(role = Role.Button, onClickLabel = "账号与同步") { actions.onOpenRoute(AppRoute.ProfileSync) },
             ) {
                 AccountAvatarBadge(
                     account = state.activeAccount,
@@ -817,30 +786,7 @@ private fun TabletTopChrome(
                             modifier = Modifier.weight(1f),
                         )
                         if (state.menuCommands.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(YuukaShapes.pill)
-                                    .background(colors.accentSoft)
-                                    .clickable(role = Role.Button, onClick = onOpenMenu)
-                                    .padding(horizontal = 7.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Icon(
-                                    imageVector = YuukaIcons.Script,
-                                    contentDescription = "油猴脚本",
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(13.dp),
-                                )
-                                if (state.menuCommands.isNotEmpty()) {
-                                    Text(
-                                        text = "${state.menuCommands.size}",
-                                        color = colors.accent,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
+                            ScriptMenuButton(onOpenMenu)
                         }
                         if (!isHome) {
                             Box(

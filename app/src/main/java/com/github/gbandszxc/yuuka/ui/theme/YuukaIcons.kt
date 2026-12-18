@@ -7,7 +7,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Archive
-import com.composables.icons.lucide.ArrowLeftRight
 import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.Bookmark
 import com.composables.icons.lucide.Check
@@ -113,7 +112,6 @@ object YuukaIcons {
     val Profile: ImageVector get() = Lucide.UserRound
     val Users: ImageVector get() = Lucide.Users
     val UserPlus: ImageVector get() = Lucide.UserRoundPlus
-    val SwitchAccount: ImageVector get() = Lucide.ArrowLeftRight
     val WebViewChip: ImageVector get() = Lucide.Cpu
     val Help: ImageVector get() = Lucide.CircleQuestionMark
     val Reader: ImageVector get() = Lucide.BookOpen

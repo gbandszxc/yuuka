@@ -400,7 +400,6 @@ private fun YuukaRootHost(
                 activeTab = activeTab,
                 activeWebView = activeWebView,
                 settings = settings,
-                accounts = accounts,
                 activeAccount = activeAccount,
                 homeWallpaperPath = wallpaperPath,
                 quickDials = quickDials,
@@ -482,12 +481,6 @@ private fun YuukaRootHost(
                         scope.launch {
                             app.repository.updateSettings { it.copy(searchEngine = engine) }
                         }
-                    },
-                    onSwitchAccount = { accountId ->
-                        scope.launch { app.switchAccount(accountId) }
-                    },
-                    onCreateAccount = { nickname, bio, avatarBytes ->
-                        scope.launch { app.createAndSwitchAccount(nickname, bio, avatarBytes) }
                     },
                     onFindInPage = { query ->
                         app.tabManager.activeTab?.id?.let { app.tabManager.findInPage(it, query) }

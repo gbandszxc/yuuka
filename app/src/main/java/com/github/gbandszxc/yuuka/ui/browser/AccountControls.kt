@@ -1,7 +1,6 @@
 package com.github.gbandszxc.yuuka.ui.browser
 
 import android.graphics.BitmapFactory
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,8 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -37,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -49,21 +45,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.data.repository.UserAccount
-import com.github.gbandszxc.yuuka.ui.components.GlassAnchoredSheet
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCard
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
-import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.components.YuukaLogo
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
-import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
-import com.github.gbandszxc.yuuka.ui.theme.yuukaBottomSystemInsets
-import com.github.gbandszxc.yuuka.ui.theme.yuukaTopSystemInsets
 import kotlin.math.absoluteValue
 
 private val AccountPalette = listOf(
@@ -118,7 +109,7 @@ fun AccountAvatarBadge(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            isDefaultLogo -> YuukaLogo(modifier = Modifier.size(size * 0.78f))
+            isDefaultLogo -> YuukaLogo(modifier = Modifier.fillMaxSize())
             else -> Text(
                 text = account.nickname.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "Y",
                 color = Color.White,
@@ -130,95 +121,21 @@ fun AccountAvatarBadge(
 }
 
 @Composable
-fun AccountSwitcherSheet(
-    visible: Boolean,
+fun AccountSwitcherDialog(
     accounts: List<UserAccount>,
     activeAccount: UserAccount,
-    isCompactWidth: Boolean,
     onSelectAccount: (String) -> Unit,
-    onCreateAccount: (nickname: String, bio: String, avatarBytes: ByteArray?) -> Unit,
-    onManageAccounts: () -> Unit,
+    onCreateAccount: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
-    var showCreateDialog by remember { mutableStateOf(false) }
-
-    BackHandler(enabled = visible) {
-        onDismiss()
-    }
-
-    val origin = if (isCompactWidth) {
-        TransformOrigin(0.5f, 0.96f)
-    } else {
-        TransformOrigin(0.92f, 0.06f)
-    }
-
-    val sheetModifier = if (isCompactWidth) {
-        Modifier
-            .fillMaxWidth()
-            .yuukaBottomSystemInsets()
-            .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.sm)
-            .heightIn(max = 560.dp)
-    } else {
-        Modifier
-            .widthIn(max = 380.dp)
-            .fillMaxWidth()
-            .yuukaTopSystemInsets()
-            .padding(top = 74.dp, end = YuukaSpacing.lg, bottom = YuukaSpacing.lg)
-            .heightIn(max = 600.dp)
-    }
-
-    GlassAnchoredSheet(
-        visible = visible,
-        onDismiss = onDismiss,
-        origin = origin,
-        alignment = if (isCompactWidth) Alignment.BottomCenter else Alignment.TopEnd,
-        modifier = sheetModifier,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(YuukaSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                ) {
-                    Icon(
-                        imageVector = YuukaIcons.Users,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = "切换账号",
-                        color = colors.textPrimary,
-                        style = YuukaType.title,
-                    )
-                }
-                ValueChip(
-                    text = "管理与同步",
-                    tint = colors.surfaceElevated,
-                    textColor = colors.textSecondary,
-                    modifier = Modifier
-                        .clip(YuukaShapes.pill)
-                        .clickable {
-                            onDismiss()
-                            onManageAccounts()
-                        },
-                )
-            }
-
+    GlassDialog(visible = true, onDismissRequest = onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md)) {
+            Text("切换账号", color = colors.textPrimary, style = YuukaType.title)
             GlassCard(
                 backgroundColor = colors.surfaceElevated,
                 contentPadding = PaddingValues(0.dp),
-                modifier = Modifier.heightIn(max = 320.dp),
+                modifier = Modifier.weight(1f, fill = false).heightIn(max = 320.dp),
             ) {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     val items = accounts.ifEmpty { listOf(activeAccount) }
@@ -293,21 +210,12 @@ fun AccountSwitcherSheet(
                 tone = GlassButtonTone.Primary,
                 onClick = {
                     onDismiss()
-                    showCreateDialog = true
+                    onCreateAccount()
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
     }
-
-    CreateAccountDialog(
-        visible = showCreateDialog,
-        onDismiss = { showCreateDialog = false },
-        onCreate = { nickname, bio, avatarBytes ->
-            showCreateDialog = false
-            onCreateAccount(nickname, bio, avatarBytes)
-        },
-    )
 }
 
 @Composable

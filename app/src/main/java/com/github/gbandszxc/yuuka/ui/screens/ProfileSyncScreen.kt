@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -40,6 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -55,6 +58,7 @@ import com.github.gbandszxc.yuuka.data.repository.WebDavConfigSummary
 import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.data.sync.WebDavPresets
 import com.github.gbandszxc.yuuka.ui.browser.AccountAvatarBadge
+import com.github.gbandszxc.yuuka.ui.browser.AccountSwitcherDialog
 import com.github.gbandszxc.yuuka.ui.browser.CreateAccountDialog
 import com.github.gbandszxc.yuuka.ui.browser.rememberAvatarPicker
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
@@ -184,6 +188,7 @@ fun ProfileSyncContent(
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
 
+    var switchingAccount by remember(activeAccount.id) { mutableStateOf(false) }
     var showCreateAccountDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
 
@@ -304,85 +309,16 @@ fun ProfileSyncContent(
             .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
         verticalArrangement = Arrangement.spacedBy(YuukaSpacing.lg),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = YuukaSpacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = YuukaIcons.Users,
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(YuukaSpacing.sm))
-                Text(
-                    text = "账号空间",
-                    color = colors.textPrimary,
-                    style = YuukaType.title,
-                    modifier = Modifier.weight(1f),
-                )
-                ValueChip(
-                    text = "新建账号",
-                    tint = colors.accentSoft,
-                    textColor = colors.accent,
-                    modifier = Modifier
-                        .clip(YuukaShapes.pill)
-                        .clickable { showCreateAccountDialog = true },
-                )
-            }
-
-            GlassCard(contentPadding = PaddingValues(YuukaSpacing.md)) {
-                val displayedAccounts = accounts.ifEmpty { listOf(activeAccount) }
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                ) {
-                    displayedAccounts.forEach { acc ->
-                        val selected = acc.id == activeAccount.id
-                        Row(
-                            modifier = Modifier
-                                .clip(YuukaShapes.pill)
-                                .background(if (selected) colors.accent else colors.surfaceElevated)
-                                .border(
-                                    0.75.dp,
-                                    if (selected) colors.accent else colors.divider,
-                                    YuukaShapes.pill,
-                                )
-                                .clickable {
-                                    if (!selected) {
-                                        onSwitchAccount(acc.id)
-                                    }
-                                }
-                                .padding(start = 5.dp, end = YuukaSpacing.md, top = 5.dp, bottom = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            AccountAvatarBadge(account = acc, size = 24.dp)
-                            Text(
-                                text = acc.nickname,
-                                color = if (selected) colors.onAccent else colors.textPrimary,
-                                style = YuukaType.label,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
         GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
             ) {
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .clickable(onClick = avatarPicker),
+                        .clickable(role = Role.Button, onClickLabel = "更换头像", onClick = avatarPicker),
                 ) {
                     AccountAvatarBadge(
                         account = activeAccount.copy(
@@ -393,9 +329,12 @@ fun ProfileSyncContent(
                         size = 64.dp,
                     )
                 }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                Row(
+                    Modifier.weight(1f).clip(YuukaShapes.control)
+                        .clickable(role = Role.Button, onClickLabel = "切换账号") { switchingAccount = true }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
                 ) {
                     Text(
                         text = profile.nickname.ifBlank { "Yuuka" },
@@ -403,43 +342,51 @@ fun ProfileSyncContent(
                         style = YuukaType.title,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-                    ) {
-                        ValueChip(
-                            text = "更换头像",
-                            tint = colors.accentSoft,
-                            textColor = colors.accent,
-                            modifier = Modifier
-                                .clip(YuukaShapes.pill)
-                                .clickable(onClick = avatarPicker),
-                        )
-                        if (profile.avatarPath != null) {
-                            ValueChip(
-                                text = "移除",
-                                tint = colors.dangerSoft,
-                                textColor = colors.danger,
-                                modifier = Modifier
-                                    .clip(YuukaShapes.pill)
-                                    .clickable { removingAvatar = true },
-                            )
-                        }
-                        if (activeAccount.id != AccountIds.DEFAULT) {
-                            ValueChip(
-                                text = "删除账号",
-                                tint = colors.dangerSoft,
-                                textColor = colors.danger,
-                                modifier = Modifier
-                                    .clip(YuukaShapes.pill)
-                                    .clickable { showDeleteAccountDialog = true },
-                            )
+                    Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+                        accounts.filterNot { it.id == activeAccount.id }.take(2).forEach { account ->
+                            AccountAvatarBadge(account, 32.dp, Modifier.border(2.dp, colors.surface, CircleShape))
                         }
                     }
+                    Icon(YuukaIcons.ChevronRight, "切换账号", Modifier.size(18.dp).rotate(90f), tint = colors.textSecondary)
+                }
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).background(colors.accentSoft)
+                        .clickable(role = Role.Button) { showCreateAccountDialog = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(YuukaIcons.Plus, "新建账号", Modifier.size(21.dp), tint = colors.accent)
                 }
             }
-
+            Spacer(Modifier.height(YuukaSpacing.md))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+            ) {
+                ValueChip(
+                    text = "更换头像",
+                    tint = colors.accentSoft,
+                    textColor = colors.accent,
+                    modifier = Modifier.clip(YuukaShapes.pill).clickable(onClick = avatarPicker),
+                )
+                if (profile.avatarPath != null) {
+                    ValueChip(
+                        text = "移除头像",
+                        tint = colors.dangerSoft,
+                        textColor = colors.danger,
+                        modifier = Modifier.clip(YuukaShapes.pill).clickable { removingAvatar = true },
+                    )
+                }
+                if (activeAccount.id != AccountIds.DEFAULT) {
+                    ValueChip(
+                        text = "删除账号",
+                        tint = colors.dangerSoft,
+                        textColor = colors.danger,
+                        modifier = Modifier.clip(YuukaShapes.pill).clickable { showDeleteAccountDialog = true },
+                    )
+                }
+            }
             Spacer(Modifier.height(YuukaSpacing.md))
 
             GlassTextField(
@@ -909,6 +856,16 @@ fun ProfileSyncContent(
         }
 
         Spacer(Modifier.navigationBarsPadding())
+    }
+
+    if (switchingAccount) {
+        AccountSwitcherDialog(
+            accounts = accounts,
+            activeAccount = activeAccount,
+            onSelectAccount = onSwitchAccount,
+            onCreateAccount = { showCreateAccountDialog = true },
+            onDismiss = { switchingAccount = false },
+        )
     }
 
     CreateAccountDialog(

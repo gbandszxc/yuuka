@@ -463,7 +463,6 @@ private fun HomePreview(
                 state = preview,
                 onOpenOmnibox = {},
                 onOpenHomeCustomize = {},
-                onOpenAccountSwitcher = {},
                 actions = actions,
                 previewImage = { if (crop != null) CropImage(crop, opacity) },
                 previewInsets = PaddingValues(top = top, bottom = bottom),

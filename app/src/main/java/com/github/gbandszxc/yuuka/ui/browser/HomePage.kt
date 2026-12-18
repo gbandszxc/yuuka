@@ -119,7 +119,6 @@ fun HomePage(
     state: BrowserWorkspaceState,
     onOpenOmnibox: (String) -> Unit,
     onOpenHomeCustomize: () -> Unit,
-    onOpenAccountSwitcher: () -> Unit,
     actions: BrowserWorkspaceActions,
     modifier: Modifier = Modifier,
     previewImage: (@Composable () -> Unit)? = null,
@@ -270,7 +269,7 @@ fun HomePage(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .clip(CircleShape)
-                        .clickable(role = Role.Button, onClick = onOpenAccountSwitcher),
+                        .clickable(role = Role.Button, onClickLabel = "账号与同步") { actions.onOpenRoute(AppRoute.ProfileSync) },
                 ) {
                     AccountAvatarBadge(
                         account = state.activeAccount,

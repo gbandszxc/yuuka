@@ -87,7 +87,6 @@ fun BrowserMenuSheet(
     onOpenDevTools: (initialTab: Int) -> Unit,
     onOpenHomeCustomize: () -> Unit,
     onOpenClearData: () -> Unit,
-    onOpenAccountSwitcher: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     val context = LocalContext.current
@@ -239,7 +238,6 @@ fun BrowserMenuSheet(
     val devToolsEnabled = state.pluginStates[PluginIds.DEVTOOLS]?.enabled == true
     val mediaSnifferEnabled = state.pluginStates[PluginIds.MEDIA_SNIFFER]?.enabled == true
     val hasActivePlugins = readerEnabled || devToolsEnabled || mediaSnifferEnabled
-    val enabledPluginsCount = state.pluginStates.values.count { it.enabled }
 
     val libraryDestinations = listOf(
         MenuLibraryDestination("书签", YuukaIcons.Bookmark, AppRoute.Bookmarks()),
@@ -251,12 +249,7 @@ fun BrowserMenuSheet(
             AppRoute.Userscripts,
             badgeCount = state.scriptUpdates,
         ),
-        MenuLibraryDestination(
-            "插件",
-            YuukaIcons.Plugin,
-            AppRoute.Plugins,
-            badgeCount = enabledPluginsCount,
-        ),
+        MenuLibraryDestination("插件", YuukaIcons.Plugin, AppRoute.Plugins),
     )
 
     GlassAnchoredSheet(
@@ -278,35 +271,14 @@ fun BrowserMenuSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
             ) {
-                Row(
-                    modifier = Modifier
-                        .clip(YuukaShapes.pill)
-                        .background(colors.surfaceElevated)
-                        .border(0.75.dp, colors.divider, YuukaShapes.pill)
-                        .clickable(role = Role.Button) {
-                            onDismiss()
-                            onOpenAccountSwitcher()
-                        }
-                        .padding(start = 5.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-                ) {
-                    AccountAvatarBadge(account = state.activeAccount, size = 26.dp)
-                    Text(
-                        text = state.activeAccount.nickname,
-                        color = colors.textPrimary,
-                        style = YuukaType.label,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 128.dp),
-                    )
-                    Icon(
-                        imageVector = YuukaIcons.SwitchAccount,
-                        contentDescription = "切换账号",
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(13.dp),
-                    )
-                }
+                AccountAvatarBadge(
+                    account = state.activeAccount,
+                    size = 38.dp,
+                    modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "账号与同步") {
+                        onDismiss()
+                        actions.onOpenRoute(AppRoute.ProfileSync)
+                    },
+                )
 
                 Spacer(Modifier.weight(1f))
 
@@ -518,7 +490,6 @@ fun BrowserMenuSheet(
                             style = YuukaType.label,
                             modifier = Modifier.weight(1f),
                         )
-                        ValueChip(text = (commands?.size ?: groups.size).toString())
                     }
 
                     GlassCard(
@@ -552,7 +523,6 @@ fun BrowserMenuSheet(
                                     modifier = Modifier.weight(1f),
                                 )
                                 if (commands == null) {
-                                    ValueChip(text = groups.getValue(cmd.scriptId).size.toString())
                                     Icon(
                                         imageVector = YuukaIcons.ChevronRight,
                                         contentDescription = null,
@@ -605,7 +575,7 @@ fun BrowserMenuSheet(
                     if (mediaSnifferEnabled) {
                         PluginActionChip(
                             icon = YuukaIcons.MediaPlay,
-                            label = "嗅探 (${state.sniffedMedia.size})",
+                            label = "媒体嗅探",
                             enabled = true,
                             onClick = {
                                 onDismiss()
