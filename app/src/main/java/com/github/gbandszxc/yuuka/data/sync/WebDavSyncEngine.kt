@@ -938,6 +938,7 @@ class WebDavSyncEngine(
                         .put("id", dial.id)
                         .put("title", dial.title)
                         .put("url", dial.url)
+                        .put("favicon", dial.favicon)
                         .put("position", dial.position)
                         .put("updatedAt", dial.updatedAt)
                         .put("deletedAt", dial.deletedAt ?: JSONObject.NULL),
@@ -961,6 +962,7 @@ class WebDavSyncEngine(
                         id = id,
                         title = obj.optString("title", ""),
                         url = obj.optString("url", ""),
+                        favicon = obj.optNullableString("favicon")?.takeIf { it.length <= 65536 },
                         position = obj.optInt("position", 0),
                         updatedAt = obj.optLong("updatedAt", 0L),
                         deletedAt = obj.optNullableLong("deletedAt"),

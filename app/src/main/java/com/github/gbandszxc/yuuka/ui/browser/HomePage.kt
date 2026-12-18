@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
 import com.github.gbandszxc.yuuka.data.repository.HomeQuickDialPresets
+import com.github.gbandszxc.yuuka.data.repository.QuickDialSite
 import com.github.gbandszxc.yuuka.data.repository.HomeTextColor
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
@@ -602,11 +603,13 @@ private fun QuickDialTile(
     val colors = LocalYuukaColors.current
     val host = remember(dial.url) { extractDisplayHost(dial.url) }
     val preset = remember(dial.url) { HomeQuickDialPresets.byUrl(dial.url) }
+    val favicon = remember(dial.favicon) { dial.favicon?.let(QuickDialSite::decodeIcon)?.asImageBitmap() }
     val monogram = remember(dial.title, host) {
         val source = dial.title.trim().ifEmpty { host }
         source.firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
     }
-    val badgeColor = remember(dial.url, dial.title, preset) {
+    val badgeColor = remember(dial.url, dial.title, preset, favicon) {
+        if (favicon != null) return@remember Color.White
         if (preset != null) {
             Color(preset.colorArgb)
         } else {
@@ -664,6 +667,8 @@ private fun QuickDialTile(
                     tint = Color.White,
                     modifier = Modifier.size(22.dp),
                 )
+            } else if (favicon != null) {
+                Image(favicon, contentDescription = null, modifier = Modifier.size(30.dp))
             } else {
                 Text(
                     text = monogram,
@@ -784,9 +789,7 @@ private fun QuickDialEditorDialog(
     val submit = {
         val cleanUrl = url.trim()
         if (cleanUrl.isNotEmpty()) {
-            val preset = HomeQuickDialPresets.byUrl(cleanUrl)
-            val cleanTitle = title.trim().ifEmpty { preset?.title ?: extractDisplayHost(cleanUrl) }
-            onConfirm(cleanTitle, cleanUrl)
+            onConfirm(title.trim(), cleanUrl)
         }
     }
 
@@ -868,7 +871,7 @@ private fun QuickDialEditorDialog(
         GlassTextField(
             value = title,
             onValueChange = { title = it },
-            placeholder = "名称",
+            placeholder = "名称（留空自动获取）",
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth(),
         )

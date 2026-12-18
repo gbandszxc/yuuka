@@ -10,6 +10,16 @@ import org.junit.Test
 
 class BookmarkHtmlCodecTest {
     @Test
+    fun dialMetadataUsesOnlyThePageHeadAndDecodesHtmlEntities() {
+        val head = BookmarkHtmlCodec.siteInfo(
+            """<HTML><TITLE lang="en">A &amp; B</TITLE><!-- <link rel=icon href="/ad"> -->
+                <link href="../a.png?x=1&amp;y=2" rel="shortcut icon"><body><link rel=icon href="/ignore">""",
+        )
+        assertEquals("A & B", head.title)
+        assertEquals("../a.png?x=1&y=2", head.icon)
+    }
+
+    @Test
     fun parsesMultiLevelChromeAndFirefoxHtmlWithEntitiesAndUnclosedTags() {
         val html = """
             <!DOCTYPE NETSCAPE-Bookmark-file-1>

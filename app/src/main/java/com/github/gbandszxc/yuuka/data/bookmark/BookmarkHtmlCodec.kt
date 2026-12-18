@@ -386,6 +386,34 @@ object BookmarkHtmlCodec {
         return if (parsed < 10_000_000_000L) parsed * 1000L else parsed
     }
 
+    internal data class SiteInfo(val title: String?, val icon: String?)
+
+    internal fun siteInfo(html: String): SiteInfo {
+        var title: String? = null
+        var icon: String? = null
+        var inTitle = false
+        for (token in tokenize(html)) {
+            when (token) {
+                is HtmlToken.StartTag -> when (token.name) {
+                    "body" -> break
+                    "title" -> inTitle = true
+                    "link" -> {
+                        val rel = token.attrs["rel"]?.lowercase()?.split(' ').orEmpty()
+                        val href = token.attrs["href"] ?: continue
+                        if (("icon" in rel || "apple-touch-icon" in rel) && !href.endsWith(".svg", true)) {
+                            icon = unescapeHtml(href.trim())
+                        }
+                    }
+                }
+                is HtmlToken.EndTag -> if (token.name == "title") inTitle = false
+                is HtmlToken.Text -> if (inTitle && title == null) {
+                    title = unescapeHtml(token.content.trim().take(180)).takeIf { it.isNotEmpty() }
+                }
+            }
+        }
+        return SiteInfo(title, icon)
+    }
+
     private fun tokenize(html: String): List<HtmlToken> {
         val tokens = mutableListOf<HtmlToken>()
         val len = html.length

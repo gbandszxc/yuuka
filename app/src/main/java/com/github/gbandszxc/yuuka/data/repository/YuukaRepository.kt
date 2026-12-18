@@ -372,39 +372,42 @@ class YuukaRepository(context: Context) {
         }
     }
 
-    suspend fun addQuickDial(title: String, url: String): QuickDialEntity {
-        val accountId = _activeAccountId.value
-        ensureAccountSeeded(accountId)
-        val dao = dbFor(accountId).quickDialDao()
-        val now = System.currentTimeMillis()
-        val current = dao.getActive()
-        val nextPos = (current.maxOfOrNull { it.position } ?: -1) + 1
-        val item = QuickDialEntity(
-            id = UUID.randomUUID().toString(),
-            title = title.trim().ifEmpty { url.trim() },
-            url = url.trim(),
-            position = nextPos,
-            updatedAt = now,
-            deletedAt = null,
-        )
-        dao.upsert(item)
-        return item
+    suspend fun addQuickDial(title: String, url: String) {
+        saveQuickDial(null, title, url)
     }
 
     suspend fun updateQuickDial(id: String, title: String, url: String) {
+        saveQuickDial(id, title, url)
+    }
+
+    private suspend fun saveQuickDial(id: String?, title: String, url: String) {
         val accountId = _activeAccountId.value
         ensureAccountSeeded(accountId)
         val dao = dbFor(accountId).quickDialDao()
-        val now = System.currentTimeMillis()
-        val existing = dao.getById(id) ?: return
-        dao.upsert(
-            existing.copy(
-                title = title.trim().ifEmpty { url.trim() },
-                url = url.trim(),
-                updatedAt = now,
-                deletedAt = null,
-            ),
+        val previous = id?.let { dao.getById(it)?.takeIf { row -> row.deletedAt == null } ?: return }
+        val site = QuickDialSite.address(url)
+        val target = site?.toString() ?: url.trim()
+        val item = QuickDialEntity(
+            id = id ?: UUID.randomUUID().toString(),
+            title = title.trim().ifEmpty { HomeQuickDialPresets.byUrl(target)?.title ?: site?.host ?: target },
+            url = target,
+            position = previous?.position ?: ((dao.getActive().maxOfOrNull { it.position } ?: -1) + 1),
+            updatedAt = System.currentTimeMillis(),
+            favicon = previous?.takeIf { it.url == target }?.favicon,
         )
+        dao.upsert(item)
+        if (site != null && (title.isBlank() || item.favicon == null)) {
+            scope.launch {
+                val info = QuickDialSite.fetch(site)
+                val name = if (title.isBlank()) info.title ?: item.title else item.title
+                val icon = info.icon ?: item.favicon
+                if (name != item.title || icon != item.favicon) {
+                    runCatching {
+                        dao.applySiteInfo(item.id, target, item.title, name, icon, System.currentTimeMillis())
+                    }
+                }
+            }
+        }
     }
 
     suspend fun deleteQuickDial(id: String) {

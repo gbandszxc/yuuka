@@ -150,7 +150,7 @@ class WebDavMergeTest {
     @Test
     fun mergeQuickDialsAndHomePayloadRoundTrip() {
         val local = listOf(
-            QuickDialEntity("d1", "Local New", "https://a.test", 2, updatedAt = 300L),
+            QuickDialEntity("d1", "Local New", "https://a.test", 2, updatedAt = 300L, favicon = "d2VicA=="),
             QuickDialEntity("d2", "Deleted Local", "https://b.test", 1, updatedAt = 400L, deletedAt = 400L),
             QuickDialEntity("d3", "Old Delete", "https://c.test", 2, updatedAt = 100L, deletedAt = 100L),
         )

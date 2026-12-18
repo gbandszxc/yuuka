@@ -52,6 +52,7 @@ data class QuickDialEntity(
     val position: Int,
     val updatedAt: Long = 0L,
     val deletedAt: Long? = null,
+    val favicon: String? = null,
 )
 
 @Entity(tableName = "userscripts")

@@ -596,7 +596,7 @@ internal fun BookmarkEditor(
                         else -> normalizeBookmarkUrl(url)
                     }
                     val name = title.trim().ifEmpty { cleanUrl.orEmpty() }
-                    if (home && cleanUrl != null) onAddHome?.invoke(name, cleanUrl)
+                    if (home && cleanUrl != null) onAddHome?.invoke(title.trim(), cleanUrl)
                     else onSave(name, cleanUrl, parent)
                 },
             )
