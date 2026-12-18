@@ -1334,6 +1334,7 @@ class YuukaRepository(context: Context) {
             KEY_HOME_SHOW_LOGO to settings.homeShowLogo.toString(),
             KEY_HOME_GRID_COLUMNS to settings.homeGridColumns.coerceIn(4, 6).toString(),
             KEY_HOME_GRID_ROWS to settings.homeGridRows.coerceIn(3, 4).toString(),
+            KEY_SEARCH_PREVIEW to settings.searchPreview.name,
             KEY_TAB_LIST_MODE to settings.tabListMode.toString(),
             KEY_HOME_WALLPAPER_OPACITY to settings.homeWallpaperOpacity.coerceIn(0, 100).toString(),
             KEY_HOME_TEXT_COLOR to settings.homeTextColor.name,
@@ -1373,6 +1374,7 @@ class YuukaRepository(context: Context) {
                 .coerceIn(4, 6),
             homeGridRows = (map[KEY_HOME_GRID_ROWS]?.toIntOrNull() ?: defaults.homeGridRows)
                 .coerceIn(3, 4),
+            searchPreview = enumOrDefault(map[KEY_SEARCH_PREVIEW], defaults.searchPreview),
             tabListMode = map[KEY_TAB_LIST_MODE]?.toBooleanStrictOrNull() ?: defaults.tabListMode,
             homeWallpaperOpacity = map[KEY_HOME_WALLPAPER_OPACITY]?.toIntOrNull()?.coerceIn(0, 100) ?: defaults.homeWallpaperOpacity,
             homeTextColor = enumOrDefault(map[KEY_HOME_TEXT_COLOR], defaults.homeTextColor),
@@ -1481,6 +1483,7 @@ class YuukaRepository(context: Context) {
         private const val KEY_HOME_SHOW_LOGO = "settings.home_show_logo"
         private const val KEY_HOME_GRID_COLUMNS = "settings.home_grid_columns"
         private const val KEY_HOME_GRID_ROWS = "settings.home_grid_rows"
+        private const val KEY_SEARCH_PREVIEW = "settings.search_preview"
         private const val KEY_TAB_LIST_MODE = "settings.tab_list_mode"
         private const val KEY_HOME_WALLPAPER_OPACITY = "settings.home_wallpaper_opacity"
         private const val KEY_HOME_TEXT_COLOR = "settings.home_text_color"
@@ -1503,6 +1506,7 @@ class YuukaRepository(context: Context) {
             KEY_HOME_SHOW_LOGO,
             KEY_HOME_GRID_COLUMNS,
             KEY_HOME_GRID_ROWS,
+            KEY_SEARCH_PREVIEW,
             KEY_TAB_LIST_MODE,
             KEY_HOME_WALLPAPER_OPACITY,
             KEY_HOME_TEXT_COLOR,

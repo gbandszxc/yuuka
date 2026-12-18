@@ -146,7 +146,12 @@ object HomeQuickDialPresets {
     fun byUrl(url: String): HomeQuickDialPreset? = byUrlMap[url.trim()]
 }
 
+enum class SearchPreview(val label: String) {
+    None("不显示"), Bookmarks("书签"), History("历史记录"),
+}
+
 data class BrowserSettings(
+    val searchPreview: SearchPreview = SearchPreview.None,
     val themeMode: ThemeMode = ThemeMode.System,
     val motionPreset: MotionSpeedPreset = MotionSpeedPreset.Balanced,
     val searchEngine: SearchEngine = SearchEngine.Google,

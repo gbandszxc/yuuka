@@ -36,6 +36,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.github.gbandszxc.yuuka.data.repository.SearchPreview
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -138,8 +139,10 @@ fun OmniboxOverlay(
     }
 
     val query = fieldValue.text.trim()
-    val suggestions = remember(query, state.bookmarks, state.history) {
-        buildOmniboxSuggestions(query, state)
+    val preview = if (state.activeTab?.isIncognito == true) SearchPreview.None else state.settings.searchPreview
+    val suggestionQuery = if (query == initialText && scannedText.isEmpty()) "" else query
+    val suggestions = remember(suggestionQuery, state.bookmarks, state.history, preview) {
+        buildOmniboxSuggestions(suggestionQuery, state, preview)
     }
 
     val submit: (String) -> Unit = { raw ->
@@ -567,6 +570,7 @@ private fun OmniboxSuggestionRow(
 private fun buildOmniboxSuggestions(
     query: String,
     state: BrowserWorkspaceState,
+    preview: SearchPreview,
 ): List<OmniboxSuggestion> {
     val result = ArrayList<OmniboxSuggestion>(16)
     val seenUrls = HashSet<String>()
@@ -582,7 +586,7 @@ private fun buildOmniboxSuggestions(
     }
 
     val lowerQuery = query.lowercase()
-    state.bookmarks
+    if (query.isNotEmpty() || preview == SearchPreview.Bookmarks) state.bookmarks
         .asSequence()
         .filter { !it.isFolder && it.deletedAt == null && !it.url.isNullOrBlank() }
         .filter {
@@ -604,7 +608,7 @@ private fun buildOmniboxSuggestions(
             }
         }
 
-    state.history
+    if (query.isNotEmpty() || preview == SearchPreview.History) state.history
         .asSequence()
         .filter { it.url.isNotBlank() }
         .filter {

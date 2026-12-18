@@ -56,6 +56,7 @@ import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
 import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
 import com.github.gbandszxc.yuuka.data.repository.MotionSpeedPreset
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
+import com.github.gbandszxc.yuuka.data.repository.SearchPreview
 import com.github.gbandszxc.yuuka.data.repository.SyncResult
 import com.github.gbandszxc.yuuka.data.repository.ThemeMode
 import com.github.gbandszxc.yuuka.data.repository.UserAccount
@@ -226,6 +227,7 @@ fun SettingsHubScreen(
 
                 BrowsingSettingsCard(
                     settings = settings,
+                    onSearchPreview = { mode -> scope.launch { onUpdateSettings { it.copy(searchPreview = mode) } } },
                     onOpenSearchEngineDialog = { showSearchEngineDialog = true },
                     onSelectUaMode = { mode ->
                         scope.launch { onUpdateSettings { it.copy(defaultUaMode = mode) } }
@@ -355,6 +357,7 @@ fun SettingsHubScreen(
                             ) {
                                 BrowsingSettingsCard(
                                     settings = settings,
+                                    onSearchPreview = { mode -> scope.launch { onUpdateSettings { it.copy(searchPreview = mode) } } },
                                     onOpenSearchEngineDialog = { showSearchEngineDialog = true },
                                     onSelectUaMode = { mode ->
                                         scope.launch { onUpdateSettings { it.copy(defaultUaMode = mode) } }
@@ -888,6 +891,7 @@ private fun AppearanceMotionCard(
 @Composable
 private fun BrowsingSettingsCard(
     settings: BrowserSettings,
+    onSearchPreview: (SearchPreview) -> Unit,
     onOpenSearchEngineDialog: () -> Unit,
     onSelectUaMode: (UserAgentMode) -> Unit,
     onOpenCustomUaDialog: () -> Unit,
@@ -905,6 +909,17 @@ private fun BrowsingSettingsCard(
             valueBadge = searchEngineLabel(settings.searchEngine),
             onClick = onOpenSearchEngineDialog,
         )
+        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+        Column(Modifier.fillMaxWidth().padding(YuukaSpacing.lg), verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+            Text("打开搜索框时显示", color = colors.textPrimary, style = YuukaType.bodyMedium)
+            GlassSegmentedPill(
+                options = SearchPreview.entries,
+                selected = settings.searchPreview,
+                labelOf = { it.label },
+                onSelect = onSearchPreview,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
 
         Column(
