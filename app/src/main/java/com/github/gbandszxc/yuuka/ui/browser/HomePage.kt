@@ -3,7 +3,16 @@ package com.github.gbandszxc.yuuka.ui.browser
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.Image
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -101,9 +110,8 @@ private val QuickDialPalette = listOf(
     Color(0xFF06B6D4),
 )
 
-private sealed interface HomeGridSlot {
-    data class Dial(val entity: QuickDialEntity, val index: Int) : HomeGridSlot
-    data object Add : HomeGridSlot
+private fun <T> List<T>.moveDial(from: Int, to: Int): List<T> = toMutableList().apply {
+    add(to, removeAt(from))
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -141,13 +149,6 @@ fun HomePage(
 
     val cols = state.settings.homeGridColumns.coerceIn(4, 6)
     val rows = state.settings.homeGridRows.coerceIn(3, 4)
-    val perPage = cols * rows
-    val slots = remember(state.quickDials) {
-        state.quickDials.mapIndexed { index, dial -> HomeGridSlot.Dial(dial, index) } + HomeGridSlot.Add
-    }
-    val pages = remember(slots, perPage) { slots.chunked(perPage) }
-    val pagerState = rememberPagerState(pageCount = { pages.size.coerceAtLeast(1) })
-
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -184,10 +185,9 @@ fun HomePage(
             )
         }
 
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .yuukaSystemBarCutoutInsets()
+                .matchParentSize()
                 .combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -196,7 +196,12 @@ fun HomePage(
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onOpenHomeCustomize()
                     },
-                )
+                ),
+        )
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .yuukaSystemBarCutoutInsets()
                 .padding(
                     start = if (state.isCompactWidth) YuukaSpacing.lg else YuukaSpacing.xxxl,
                     end = if (state.isCompactWidth) YuukaSpacing.lg else YuukaSpacing.xxxl,
@@ -263,84 +268,12 @@ fun HomePage(
 
                     Spacer(Modifier.height(YuukaSpacing.lg))
 
-                    Box(
-                        modifier = Modifier
-                            .widthIn(max = if (state.isCompactWidth) 480.dp else 640.dp)
-                            .fillMaxWidth()
-                            .height(gridHeight),
-                    ) {
-                        HorizontalPager(
-                            state = pagerState,
-                            modifier = Modifier.fillMaxSize(),
-                        ) { pageIndex ->
-                            val pageSlots = pages.getOrElse(pageIndex) { emptyList() }
-                            Column(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(rowSpacing),
-                            ) {
-                                for (rowIndex in 0 until rows) {
-                                    val rowStart = rowIndex * cols
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(rowHeight),
-                                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-                                        verticalAlignment = Alignment.Top,
-                                    ) {
-                                        for (colIndex in 0 until cols) {
-                                            val slot = pageSlots.getOrNull(rowStart + colIndex)
-                                            Box(modifier = Modifier.weight(1f)) {
-                                                when (slot) {
-                                                    is HomeGridSlot.Dial -> QuickDialTile(
-                                                        dial = slot.entity,
-                                                        onWallpaper = hasWallpaper,
-                                                        onClick = {
-                                                            dispatchQuickDial(slot.entity, actions)
-                                                        },
-                                                        onLongClick = {
-                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                            editingDial = slot.entity
-                                                        },
-                                                    )
-                                                    HomeGridSlot.Add -> AddQuickDialTile(
-                                                        onWallpaper = hasWallpaper,
-                                                        onClick = { showAddDialog = true },
-                                                    )
-                                                    null -> Unit
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (pages.size > 1) {
-                        Spacer(Modifier.height(YuukaSpacing.sm))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            repeat(pages.size) { index ->
-                                val selected = index == pagerState.currentPage
-                                Box(
-                                    modifier = Modifier
-                                        .size(if (selected) 7.dp else 5.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                selected -> colors.accent
-                                                hasWallpaper -> Color.White.copy(alpha = 0.55f)
-                                                else -> colors.outline
-                                            },
-                                        ),
-                                )
-                            }
-                        }
-                    } else {
-                        Spacer(Modifier.height(YuukaSpacing.sm))
-                    }
+                    QuickDialGrid(
+                        state, actions, cols, rows, rowHeight, gridHeight, hasWallpaper,
+                        onEdit = { editingDial = it },
+                        onAdd = { showAddDialog = true },
+                        onOpenHomeCustomize = onOpenHomeCustomize,
+                    )
                 }
             }
 
@@ -402,18 +335,12 @@ fun HomePage(
         canMoveRight = currentIndex >= 0 && currentIndex < state.quickDials.lastIndex,
         onMoveLeft = {
             if (currentIndex > 0) {
-                val reordered = state.quickDials.map { it.id }.toMutableList()
-                val item = reordered.removeAt(currentIndex)
-                reordered.add(currentIndex - 1, item)
-                actions.onReorderQuickDials(reordered)
+                actions.onReorderQuickDials(state.quickDials.moveDial(currentIndex, currentIndex - 1).map { it.id })
             }
         },
         onMoveRight = {
             if (currentIndex >= 0 && currentIndex < state.quickDials.lastIndex) {
-                val reordered = state.quickDials.map { it.id }.toMutableList()
-                val item = reordered.removeAt(currentIndex)
-                reordered.add(currentIndex + 1, item)
-                actions.onReorderQuickDials(reordered)
+                actions.onReorderQuickDials(state.quickDials.moveDial(currentIndex, currentIndex + 1).map { it.id })
             }
         },
         onDismiss = { editingDial = null },
@@ -526,11 +453,177 @@ private fun HomeSearchBar(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
+private fun QuickDialGrid(
+    state: BrowserWorkspaceState,
+    actions: BrowserWorkspaceActions,
+    cols: Int,
+    rows: Int,
+    rowHeight: androidx.compose.ui.unit.Dp,
+    gridHeight: androidx.compose.ui.unit.Dp,
+    hasWallpaper: Boolean,
+    onEdit: (QuickDialEntity) -> Unit,
+    onAdd: () -> Unit,
+    onOpenHomeCustomize: () -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    val haptic = LocalHapticFeedback.current
+    val rowSpacing = YuukaSpacing.md
+    val perPage = cols * rows
+    val dials = state.quickDials
+    val pageCount = dials.size / perPage + 1
+    val pagerState = rememberPagerState(pageCount = { pageCount })
+    var from by remember(dials, perPage) { mutableStateOf(-1) }
+    var target by remember(dials, perPage) { mutableStateOf(-1) }
+    var finger by remember { mutableStateOf(Offset.Zero) }
+    var edge by remember { mutableStateOf(0) }
+    val preview = remember(dials, from, target) {
+        if (from >= 0 && target >= 0) dials.moveDial(from, target) else dials
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .widthIn(max = if (state.isCompactWidth) 480.dp else 640.dp)
+            .fillMaxWidth()
+            .height(gridHeight),
+    ) {
+        val cellWidth = (maxWidth - YuukaSpacing.xs * (cols - 1)) / cols
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val strideX = with(density) { (cellWidth + YuukaSpacing.xs).toPx() }
+        val strideY = with(density) { (rowHeight + rowSpacing).toPx() }
+        fun indexAt(point: Offset): Int {
+            val col = (point.x / strideX).toInt().coerceIn(0, cols - 1)
+            val row = (point.y / strideY).toInt().coerceIn(0, rows - 1)
+            return pagerState.currentPage * perPage + row * cols + col
+        }
+        LaunchedEffect(edge, from, pagerState.currentPage) {
+            if (from < 0 || edge == 0) return@LaunchedEffect
+            val next = pagerState.currentPage + edge
+            if (next !in 0..dials.lastIndex / perPage) return@LaunchedEffect
+            delay(500)
+            pagerState.scrollToPage(next)
+            target = indexAt(finger).coerceAtMost(dials.lastIndex)
+        }
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize().pointerInput(dials, cols, rows, strideX, strideY) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val press = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                    val start = indexAt(press.position)
+                    if (start !in dials.indices) {
+                        onOpenHomeCustomize()
+                        return@awaitEachGesture
+                    }
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    var moved = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.singleOrNull() ?: break
+                            if (change.id != press.id || change.isConsumed) break
+                            change.consume()
+                            if (!change.pressed) {
+                                if (!moved) onEdit(dials[start])
+                                else if (target != start && target >= 0) {
+                                    actions.onReorderQuickDials(dials.moveDial(start, target).map { it.id })
+                                }
+                                break
+                            }
+                            finger = change.position
+                            if (!moved && (finger - press.position).getDistance() < viewConfiguration.touchSlop) continue
+                            moved = true
+                            from = start
+                            target = indexAt(finger).coerceAtMost(dials.lastIndex)
+                            edge = when {
+                                finger.x < 20.dp.toPx() -> -1
+                                finger.x > size.width - 20.dp.toPx() -> 1
+                                else -> 0
+                            }
+                        }
+                    } finally {
+                        from = -1
+                        target = -1
+                        edge = 0
+                    }
+                }
+            },
+        ) { pageIndex ->
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(rowSpacing)) {
+                repeat(rows) { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(rowHeight),
+                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                    ) {
+                        repeat(cols) { col ->
+                            val index = pageIndex * perPage + row * cols + col
+                            val dial = preview.getOrNull(index)
+                            Box(Modifier.weight(1f)) {
+                                when {
+                                    dial != null -> QuickDialTile(
+                                        dial = dial,
+                                        onWallpaper = hasWallpaper,
+                                        onClick = { dispatchQuickDial(dial, actions) },
+                                        onLongClick = { onEdit(dial) },
+                                        modifier = Modifier.graphicsLayer { alpha = if (index == target) 0.2f else 1f },
+                                    )
+                                    index == preview.size -> AddQuickDialTile(
+                                        onWallpaper = hasWallpaper,
+                                        onClick = onAdd,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        dials.getOrNull(from)?.let { dial ->
+            QuickDialTile(
+                dial, hasWallpaper, {}, {},
+                modifier = Modifier.width(cellWidth).graphicsLayer {
+                    translationX = finger.x - size.width / 2
+                    translationY = finger.y - size.height / 2
+                    scaleX = 1.12f
+                    scaleY = 1.12f
+                },
+            )
+        }
+    }
+
+    if (pageCount > 1) {
+        Spacer(Modifier.height(YuukaSpacing.sm))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            repeat(pageCount) { index ->
+                val selected = index == pagerState.currentPage
+                Box(
+                    modifier = Modifier
+                        .size(if (selected) 7.dp else 5.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                selected -> colors.accent
+                                hasWallpaper -> Color.White.copy(alpha = 0.55f)
+                                else -> colors.outline
+                            },
+                        ),
+                )
+            }
+        }
+    } else {
+        Spacer(Modifier.height(YuukaSpacing.sm))
+    }
+}
+
+@Composable
 private fun QuickDialTile(
     dial: QuickDialEntity,
     onWallpaper: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalYuukaColors.current
     val host = remember(dial.url) { extractDisplayHost(dial.url) }
@@ -564,13 +657,16 @@ private fun QuickDialTile(
     }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
-            )
+            .clickable(onClick = onClick)
+            .semantics {
+                onLongClick("编辑") {
+                    onLongClick()
+                    true
+                }
+            }
             .padding(horizontal = 2.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

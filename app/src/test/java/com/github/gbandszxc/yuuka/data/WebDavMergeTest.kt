@@ -150,14 +150,14 @@ class WebDavMergeTest {
     @Test
     fun mergeQuickDialsAndHomePayloadRoundTrip() {
         val local = listOf(
-            QuickDialEntity("d1", "Local New", "https://a.test", 0, updatedAt = 300L),
+            QuickDialEntity("d1", "Local New", "https://a.test", 2, updatedAt = 300L),
             QuickDialEntity("d2", "Deleted Local", "https://b.test", 1, updatedAt = 400L, deletedAt = 400L),
             QuickDialEntity("d3", "Old Delete", "https://c.test", 2, updatedAt = 100L, deletedAt = 100L),
         )
         val remote = listOf(
             QuickDialEntity("d1", "Remote Old", "https://a.test", 0, updatedAt = 200L),
             QuickDialEntity("d2", "Still Active", "https://b.test", 1, updatedAt = 350L),
-            QuickDialEntity("d3", "Recreated Remote", "https://c.test", 2, updatedAt = 500L),
+            QuickDialEntity("d3", "Recreated Remote", "https://c.test", 0, updatedAt = 500L),
             QuickDialEntity("d4", "Remote Only", "https://d.test", 3, updatedAt = 250L),
         )
 
@@ -173,6 +173,8 @@ class WebDavMergeTest {
             WebDavSyncEngine.serializeQuickDialsJson(merged.values.toList()),
         )
         assertEquals(merged.values.toList(), roundTrippedDials)
+        val synced = WebDavSyncEngine.mergeQuickDials(remote, roundTrippedDials)
+        assertEquals(listOf("d3", "d1", "d4"), synced.filter { it.deletedAt == null }.map { it.id })
 
         val wall = HomeWallpaperSyncPayload(fileName = "home_wallpaper.jpg", updatedAt = 888L)
         val parsedWall = WebDavSyncEngine.parseWallpaperMetaJson(
