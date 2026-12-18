@@ -116,7 +116,9 @@ class PasswordStore internal constructor(
         if (create) {
             val root = credentials() ?: error("请先保存 WebDAV 配置")
             val config = root.forAccount(id)
-            check(client.getBytes(config, FILE).getOrThrow() == null) { "云端已有密码库，请重新同步并解锁" }
+            check(client.getBytes(config, FILE, SealedVault.MAX_BYTES).getOrThrow() == null) {
+                "云端已有密码库，请重新同步并解锁"
+            }
             if (id != AccountIds.DEFAULT) registerAccount(root, id)
             val file = SealedVault.seal(id, salt, key, vault)
             client.putBytes(config, FILE, file.encode().encodeToByteArray(), "application/json", "If-None-Match" to "*").getOrThrow()
@@ -158,7 +160,7 @@ class PasswordStore internal constructor(
     ): SyncResult = withContext(Dispatchers.IO) {
         val local = local(id)
         var tag: String? = null
-        val bytes = client.getBytes(config, FILE) { tag = it }.getOrThrow()
+        val bytes = client.getBytes(config, FILE, SealedVault.MAX_BYTES) { tag = it }.getOrThrow()
         val remote = bytes?.let { SealedVault.decode(it.decodeToString()) }
         val downloaded = if (remote == null) 0 else 1
         var uploaded = 0

@@ -81,7 +81,9 @@ class PasswordVault(
 
 class SealedVault private constructor(val salt: String, val enabled: Boolean, private val payload: String) {
     fun encode(): String = JSONObject().put("v", 1).put("salt", salt)
-        .put("enabled", enabled).put("data", payload).toString()
+        .put("enabled", enabled).put("data", payload).toString().also {
+            check(it.length <= MAX_BYTES) { "加密密码库超过 1 MiB，无法保存" }
+        }
 
     fun open(account: String, key: ByteArray): PasswordVault {
         val bytes = Base64.getDecoder().decode(payload)
@@ -92,6 +94,9 @@ class SealedVault private constructor(val salt: String, val enabled: Boolean, pr
     }
 
     companion object {
+        // Android CursorWindow 需要容纳完整的本机密文记录及设备密钥封装。
+        const val MAX_BYTES = 1024 * 1024
+
         private fun header(account: String, salt: String, enabled: Boolean) =
             "yuuka:v1:$account:$salt:$enabled".encodeToByteArray()
 

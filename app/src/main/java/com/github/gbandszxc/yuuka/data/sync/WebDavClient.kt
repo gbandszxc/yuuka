@@ -112,6 +112,7 @@ class WebDavClient(
     suspend fun getBytes(
         config: ResolvedWebDavCredentials,
         fileName: String,
+        maxBytes: Int? = null,
         onVersion: ((String?) -> Unit)? = null,
     ): Result<ByteArray?> {
         return executeIo {
@@ -131,7 +132,10 @@ class WebDavClient(
                     response.code == 404 -> null
                     response.isSuccessful -> {
                         onVersion?.invoke(response.header("ETag"))
-                        response.body?.bytes() ?: ByteArray(0)
+                        if (maxBytes == null) response.body?.bytes() ?: ByteArray(0)
+                        else response.peekBody(maxBytes + 1L).bytes().also {
+                            check(it.size <= maxBytes) { "云端 $fileName 文件过大，已停止同步" }
+                        }
                     }
                     else -> throw IOException("WebDAV 下载 $fileName 失败 (HTTP ${response.code})")
                 }

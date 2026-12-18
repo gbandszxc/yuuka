@@ -209,7 +209,10 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                             color = colors.danger, style = YuukaType.bodyMedium,
                         )
                     }
-                    SecretField(master, { master = it }, if (create) "主密码（至少 12 位）" else "输入原主密码")
+                    SecretField(master, {
+                        master = it
+                        saved = false
+                    }, if (create) "主密码（至少 12 位）" else "输入原主密码")
                     if (create) {
                         SecretField(repeat, { repeat = it }, "再次输入主密码")
                         Row(Modifier.clickable { saved = !saved }, verticalAlignment = Alignment.CenterVertically) {
