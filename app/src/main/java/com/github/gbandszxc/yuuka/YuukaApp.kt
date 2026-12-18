@@ -260,6 +260,7 @@ class YuukaApp : Application() {
         userscriptRuntimeBridge = UserscriptRuntimeBridge(
             store = userscriptStore,
             hostActions = hostActions,
+            activeAccountId = repository.activeAccountId,
             scope = appScope,
         )
 

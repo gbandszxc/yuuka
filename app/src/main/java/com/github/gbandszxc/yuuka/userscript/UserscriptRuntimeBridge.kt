@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Credentials
@@ -43,14 +45,18 @@ import org.json.JSONTokener
 class UserscriptRuntimeBridge(
     private val store: UserscriptStore,
     private val hostActions: UserscriptHostActions,
+    private val activeAccountId: StateFlow<String>,
     private val okHttpClient: OkHttpClient = OkHttpClient(),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     private class TabRuntime(
         val tabId: String,
+        val accountId: String,
         val runtimeToken: String,
         var webViewRef: WeakReference<WebView>,
         val scriptHandlers: MutableList<ScriptHandler> = mutableListOf(),
+        var storage: JSONObject = JSONObject(),
+        var storageHandler: ScriptHandler? = null,
         val activeRequests: ConcurrentHashMap<String, Call> = ConcurrentHashMap(),
         val activeDownloads: ConcurrentHashMap<String, Job> = ConcurrentHashMap(),
         var listenerAttached: Boolean = false,
@@ -59,6 +65,7 @@ class UserscriptRuntimeBridge(
     )
 
     private val tabs = ConcurrentHashMap<String, TabRuntime>()
+    private val storageLock = Mutex()
     private val detachedWebViews: MutableSet<WebView> =
         Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
     private val _menuCommandsByTab = MutableStateFlow<Map<String, List<RegisteredMenuCommand>>>(emptyMap())
@@ -67,17 +74,20 @@ class UserscriptRuntimeBridge(
     @Volatile
     private var cachedBootstrapJs: String? = null
 
-    fun attachToWebView(tabId: String, webView: WebView) {
-        if (detachedWebViews.contains(webView)) return
-        val runtime = tabs.compute(tabId) { _, existing ->
+    private fun runtimeFor(tabId: String, webView: WebView): TabRuntime =
+        tabs.compute(tabId) { _, existing ->
             existing?.takeUnless { it.detached }?.apply { webViewRef = WeakReference(webView) }
                 ?: TabRuntime(
                     tabId = tabId,
+                    accountId = activeAccountId.value,
                     runtimeToken = UUID.randomUUID().toString(),
                     webViewRef = WeakReference(webView),
                 )
         }!!
 
+    fun attachToWebView(tabId: String, webView: WebView) {
+        if (detachedWebViews.contains(webView)) return
+        val runtime = runtimeFor(tabId, webView)
         runOnMain {
             if (runtime.detached || detachedWebViews.contains(webView)) return@runOnMain
             if (!runtime.listenerAttached &&
@@ -101,14 +111,7 @@ class UserscriptRuntimeBridge(
 
     fun refreshScriptsForWebView(tabId: String, webView: WebView): Job {
         if (detachedWebViews.contains(webView)) return Job().apply { complete() }
-        val runtime = tabs.compute(tabId) { _, existing ->
-            existing?.takeUnless { it.detached }?.apply { webViewRef = WeakReference(webView) }
-                ?: TabRuntime(
-                    tabId = tabId,
-                    runtimeToken = UUID.randomUUID().toString(),
-                    webViewRef = WeakReference(webView),
-                )
-        }!!
+        val runtime = runtimeFor(tabId, webView)
         runtime.refreshJob?.cancel()
 
         val job = scope.launch {
@@ -123,39 +126,72 @@ class UserscriptRuntimeBridge(
                 scripts = enabledScripts,
             )
 
-            withContext(Dispatchers.Main) {
-                if (
-                    runtime.detached ||
-                    tabs[tabId] !== runtime ||
-                    runtime.webViewRef.get() !== webView ||
-                    detachedWebViews.contains(webView)
-                ) {
-                    return@withContext
-                }
-                runtime.scriptHandlers.forEach { runCatching { it.remove() } }
-                runtime.scriptHandlers.clear()
-
-                if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                    prepared.forEach { jsCode ->
-                        val handler = WebViewCompat.addDocumentStartJavaScript(
-                            webView,
-                            jsCode,
-                            setOf("*"),
-                        )
-                        runtime.scriptHandlers.add(handler)
+            storageLock.withLock {
+                val storage = JSONObject()
+                for (script in enabledScripts) {
+                    val values = JSONObject()
+                    for ((key, raw) in store.getValues(script.id)) {
+                        values.put(key, runCatching { JSONTokener(raw).nextValue() }.getOrDefault(raw))
                     }
+                    storage.put(script.id, values)
                 }
-
-                val currentUrl = webView.url
-                if (!currentUrl.isNullOrBlank() && currentUrl != "about:blank") {
-                    prepared.forEach { jsCode ->
-                        webView.evaluateJavascript(jsCode, null)
-                    }
-                }
+                installScripts(runtime, webView, prepared, storage)
             }
         }
         runtime.refreshJob = job
         return job
+    }
+
+    private suspend fun installScripts(
+        runtime: TabRuntime,
+        webView: WebView,
+        prepared: List<String>,
+        storage: JSONObject,
+    ) = withContext(Dispatchers.Main) {
+        if (
+            runtime.detached ||
+            runtime.accountId != activeAccountId.value ||
+            tabs[runtime.tabId] !== runtime ||
+            runtime.webViewRef.get() !== webView ||
+            detachedWebViews.contains(webView)
+        ) {
+            return@withContext
+        }
+        runtime.scriptHandlers.forEach { runCatching { it.remove() } }
+        runtime.scriptHandlers.clear()
+
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            prepared.forEach { jsCode ->
+                val handler = WebViewCompat.addDocumentStartJavaScript(
+                    webView,
+                    jsCode,
+                    setOf("*"),
+                )
+                runtime.scriptHandlers.add(handler)
+            }
+        }
+
+        runtime.storage = storage
+        val currentUrl = webView.url
+        if (!currentUrl.isNullOrBlank() && currentUrl != "about:blank") {
+            prepared.forEach { jsCode ->
+                webView.evaluateJavascript(jsCode, null)
+            }
+        }
+        updateStorageScript(runtime, webView)
+    }
+
+    private fun updateStorageScript(runtime: TabRuntime, webView: WebView, applyNow: Boolean = true) {
+        val stateKey = JSONObject.quote("__yuuka_state_" + runtime.runtimeToken)
+        val storage = JSONObject.quote(runtime.storage.toString())
+        val code = "window[Symbol.for($stateKey)]?.applyStorage(JSON.parse($storage));"
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            runtime.storageHandler?.remove()
+            runtime.storageHandler = WebViewCompat.addDocumentStartJavaScript(webView, code, setOf("*"))
+        }
+        if (applyNow && !webView.url.isNullOrBlank() && webView.url != "about:blank") {
+            webView.evaluateJavascript(code, null)
+        }
     }
 
     fun onPageStarted(tabId: String) {
@@ -194,6 +230,7 @@ class UserscriptRuntimeBridge(
         // Chromium ScriptHandler.remove() dereferences null native AwContents and SIGSEGVs if called after WebView.destroy().
         runOnMain {
             handlers.forEach { runCatching { it.remove() } }
+            runtime.storageHandler?.let { runCatching { it.remove() } }
             if (runtime.listenerAttached &&
                 WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
             ) {
@@ -223,7 +260,6 @@ class UserscriptRuntimeBridge(
 
         for (script in scripts) {
             val cached = store.getCachedResources(script.id)
-            val kvValues = store.getValues(script.id)
 
             val requiresText = cached
                 .filter { it.kind == CachedUserscriptResource.KIND_REQUIRE }
@@ -252,14 +288,6 @@ class UserscriptRuntimeBridge(
                 }
             }
 
-            val storageObj = JSONObject()
-            for ((k, rawJson) in kvValues) {
-                val parsed = runCatching {
-                    if (rawJson.isEmpty()) "" else JSONTokener(rawJson).nextValue()
-                }.getOrDefault(rawJson)
-                storageObj.put(k, parsed)
-            }
-
             val meta = script.metadata
             scriptsJsonArray.put(
                 JSONObject().apply {
@@ -285,7 +313,6 @@ class UserscriptRuntimeBridge(
                     put("runAt", meta.runAt.wire)
                     put("noFrames", meta.noFrames)
                     put("metaHeaderText", meta.metaHeaderText)
-                    put("storage", storageObj)
                     put("resourceTexts", resourceTexts)
                     put("resourceDataUris", resourceDataUris)
                 },
@@ -365,23 +392,23 @@ class UserscriptRuntimeBridge(
                 clearMenuCommands(tabId)
             }
 
-            "gm_set_value" -> {
+            "gm_set_value", "gm_delete_value" -> {
                 val scriptId = msg.optString("scriptId")
                 val key = msg.optString("key")
-                val valueJson = msg.optString("valueJson")
-                if (scriptId.isNotEmpty() && key.isNotEmpty()) {
-                    scope.launch(Dispatchers.IO) {
-                        store.setValue(scriptId, key, valueJson)
-                    }
-                }
-            }
-
-            "gm_delete_value" -> {
-                val scriptId = msg.optString("scriptId")
-                val key = msg.optString("key")
-                if (scriptId.isNotEmpty() && key.isNotEmpty()) {
-                    scope.launch(Dispatchers.IO) {
-                        store.deleteValue(scriptId, key)
+                if (!runtime.storage.has(scriptId) || key.isEmpty()) return
+                val raw = msg.optString("valueJson").takeIf { msg.optString("type") == "gm_set_value" }
+                val value = raw?.let { runCatching { JSONTokener(it).nextValue() }.getOrNull() ?: return }
+                scope.launch(Dispatchers.Main.immediate) {
+                    storageLock.withLock {
+                        if (runtime.accountId != activeAccountId.value) return@withLock
+                        for (tab in tabs.values) {
+                            if (tab.detached || tab.accountId != runtime.accountId) continue
+                            val webView = tab.webViewRef.get() ?: continue
+                            val values = tab.storage.optJSONObject(scriptId) ?: continue
+                            values.put(key, value)
+                            updateStorageScript(tab, webView, applyNow = tab !== runtime)
+                        }
+                        if (raw == null) store.deleteValue(scriptId, key) else store.setValue(scriptId, key, raw)
                     }
                 }
             }

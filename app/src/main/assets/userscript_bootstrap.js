@@ -950,10 +950,20 @@
     return el;
   }
 
-  function buildScriptApis(runtime, script) {
-    if (!runtime.kvByScript.has(script.id)) {
-      runtime.kvByScript.set(script.id, Object.assign({}, script.storage || {}));
+  function notifyListeners(listeners, key, oldVal, newVal, remote = false) {
+    if (!listeners) return;
+    for (const item of listeners.values()) {
+      if (item.name === key) {
+        try {
+          item.callback(key, cloneValue(oldVal), cloneValue(newVal), remote);
+        } catch (err) {
+          console.error("[Yuuka Userscript] value listener error:", err);
+        }
+      }
     }
+  }
+
+  function buildScriptApis(runtime, script) {
     if (!runtime.listenersByScript.has(script.id)) {
       runtime.listenersByScript.set(script.id, new Map());
     }
@@ -961,18 +971,6 @@
     const listeners = runtime.listenersByScript.get(script.id);
     const resTexts = script.resourceTexts || {};
     const resDataUris = script.resourceDataUris || {};
-
-    function notifyListeners(key, oldVal, newVal) {
-      for (const item of listeners.values()) {
-        if (item.name === key) {
-          try {
-            item.callback(key, cloneValue(oldVal), cloneValue(newVal), false);
-          } catch (err) {
-            console.error("[Yuuka Userscript] value listener error:", err);
-          }
-        }
-      }
-    }
 
     function GM_getValue(key, defaultValue) {
       const k = String(key);
@@ -994,7 +992,7 @@
         key: k,
         valueJson: JSON.stringify(stored),
       });
-      notifyListeners(k, oldVal, stored);
+      notifyListeners(listeners, k, oldVal, stored);
     }
 
     function GM_deleteValue(key) {
@@ -1008,7 +1006,7 @@
         key: k,
       });
       if (had) {
-        notifyListeners(k, oldVal, undefined);
+        notifyListeners(listeners, k, oldVal, undefined);
       }
     }
 
@@ -1211,6 +1209,7 @@
   }
 
   function executeNow(runtime, script) {
+    if (!runtime.kvByScript.has(script.id)) return;
     if (runtime.executedIds.has(script.id)) return;
     if (script.noFrames && window !== window.top) return;
     if (!matchesScriptUrl(script, location.href)) return;
@@ -1331,9 +1330,6 @@
   for (const script of cfg.scripts) {
     nextIds.add(script.id);
     runtime.scriptsById.set(script.id, script);
-    if (!runtime.kvByScript.has(script.id)) {
-      runtime.kvByScript.set(script.id, Object.assign({}, script.storage || {}));
-    }
   }
   for (const existingId of Array.from(runtime.scriptsById.keys())) {
     if (!nextIds.has(existingId)) {
@@ -1341,5 +1337,22 @@
     }
   }
 
-  evaluateAllScripts(runtime);
+  runtime.applyStorage = function (storage) {
+    for (const [id, values] of Object.entries(storage)) {
+      const kv = runtime.kvByScript.get(id);
+      if (!kv) {
+        runtime.kvByScript.set(id, Object.assign(Object.create(null), values));
+        continue;
+      }
+      const next = Object.assign(Object.create(null), values);
+      for (const key of new Set([...Object.keys(kv), ...Object.keys(next)])) {
+        const old = kv[key];
+        if (JSON.stringify(old) === JSON.stringify(next[key])) continue;
+        if (hasOwn.call(next, key)) kv[key] = next[key];
+        else delete kv[key];
+        notifyListeners(runtime.listenersByScript.get(id), key, old, next[key], true);
+      }
+    }
+    evaluateAllScripts(runtime);
+  };
 })();
