@@ -116,7 +116,7 @@ private val FAQ_ENTRIES = listOf(
     FaqEntry(
         id = "webdav_custom",
         category = "WebDAV 同步",
-        question = "自建 Nextcloud / OwnCloud 或其它 WebDAV 的同步策略是什么？",
+        question = "自定义 WebDAV 的同步策略是什么？",
         answer = "• 在「个人资料与同步」选择对应预设或「自定义 WebDAV」，输入完整的 WebDAV 根地址与远程目录名称（默认 Yuuka）。\n" +
             "• 双向同步基于各条记录的时间戳与墓碑删除标记（LWW）自动合并设置、书签树、个人资料头像与油猴脚本，不会因单端删除而误复活旧书签。\n" +
             "• 你也可以勾选需要参与同步的数据类型，或按需执行单向「上传备份」与「从云端恢复」。",

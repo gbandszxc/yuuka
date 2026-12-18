@@ -214,7 +214,7 @@ fun ProfileSyncContent(
     var liveResult by remember { mutableStateOf<SyncResult?>(null) }
 
     LaunchedEffect(Unit) {
-        val editable = onLoadEditableConfig()
+        val editable = onLoadEditableConfig()?.let { it.copy(presetId = WebDavPresets.byId(it.presetId).id) }
         savedSnapshot = editable
         if (editable != null) {
             presetId = editable.presetId

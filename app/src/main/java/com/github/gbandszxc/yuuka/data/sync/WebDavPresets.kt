@@ -18,20 +18,6 @@ object WebDavPresets {
             defaultRemotePath = "Yuuka",
         ),
         WebDavPreset(
-            id = "nextcloud",
-            displayName = "Nextcloud",
-            defaultUrl = "",
-            urlPlaceholder = "https://your-host/remote.php/dav/files/username/",
-            defaultRemotePath = "Yuuka",
-        ),
-        WebDavPreset(
-            id = "owncloud",
-            displayName = "OwnCloud",
-            defaultUrl = "",
-            urlPlaceholder = "https://your-host/remote.php/webdav/",
-            defaultRemotePath = "Yuuka",
-        ),
-        WebDavPreset(
             id = "koofr",
             displayName = "Koofr",
             defaultUrl = "https://app.koofr.net/dav/Koofr/",
