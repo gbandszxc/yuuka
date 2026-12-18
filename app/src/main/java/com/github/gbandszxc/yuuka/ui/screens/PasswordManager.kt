@@ -86,12 +86,16 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
     var selected by remember { mutableStateOf<SiteLogin?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var requestedMode by remember { mutableStateOf<Boolean?>(null) }
     fun open(next: Panel?) {
         panel = next
         error = ""
-        if (next == null) selected = null
+        if (next == null) {
+            selected = null
+            requestedMode = null
+        }
     }
-    fun execute(action: suspend () -> SyncResult) {
+    fun execute(preparing: Boolean = false, action: suspend () -> SyncResult) {
         if (busy) return
         busy = true
         error = ""
@@ -99,7 +103,7 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
             val result = action()
             busy = false
             if (!result.success) error = result.message
-            else if (result.message.isEmpty()) open(if (result.downloadedCount == 0) Panel.Create else Panel.Unlock)
+            else if (preparing) open(if (result.downloadedCount == 0) Panel.Create else Panel.Unlock)
             else {
                 open(null)
                 onShowToast(result.message)
@@ -144,7 +148,10 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                         if (!state.enabled) "✓ 系统密码管理器" else "系统密码管理器",
                         {
                             if (!state.enabled) open(null)
-                            else if (state.locked) open(Panel.Unlock)
+                            else if (state.locked) {
+                                requestedMode = false
+                                open(Panel.Unlock)
+                            }
                             else execute { store.select(account, false) }
                         },
                         Modifier.fillMaxWidth(),
@@ -155,9 +162,15 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                         if (state.enabled) "✓ Yuuka · WebDAV 自动同步" else "Yuuka · WebDAV 自动同步",
                         {
                             when {
-                                state.locked -> open(Panel.Unlock)
+                                state.locked -> {
+                                    requestedMode = true
+                                    open(Panel.Unlock)
+                                }
                                 !configured -> error = "请先保存 WebDAV 配置"
-                                !state.exists -> execute { store.prepare(account) }
+                                !state.exists -> {
+                                    requestedMode = true
+                                    execute(preparing = true) { store.prepare(account) }
+                                }
                                 !state.enabled -> execute { store.select(account, true) }
                                 else -> open(null)
                             }
@@ -208,7 +221,13 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                         if (create) "开启并同步" else "解锁",
                         {
                             if (create && master != repeat) error = "两次输入的主密码不一致"
-                            else execute { store.unlock(account, master, create) }
+                            else execute {
+                                val target = requestedMode
+                                val unlock = store.unlock(account, master, create)
+                                if (unlock.success && !create && target != null && target != state.enabled) {
+                                    store.select(account, target)
+                                } else unlock
+                            }
                         },
                         Modifier.fillMaxWidth(),
                         enabled = !busy && master.isNotBlank() && (!create || saved && repeat.isNotEmpty()),

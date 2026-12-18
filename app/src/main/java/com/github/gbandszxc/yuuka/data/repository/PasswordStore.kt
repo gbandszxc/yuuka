@@ -61,6 +61,7 @@ class PasswordStore internal constructor(
     private val credentials: suspend () -> ResolvedWebDavCredentials?,
     private val client: WebDavClient,
     private val mutex: Mutex,
+    private val registerAccount: suspend (ResolvedWebDavCredentials, String) -> Unit,
 ) {
     @OptIn(ExperimentalCoroutinesApi::class)
     val states = account.flatMapLatest { id ->
@@ -97,7 +98,6 @@ class PasswordStore internal constructor(
         val config = server(id)
         client.ensureRemoteDirectory(config).getOrThrow()
         sync(id, config, restoreOnly = true)
-        SyncResult(true, "", downloadedCount = if (local(id) == null) 0 else 1)
     }
 
     suspend fun unlock(id: String, master: String, create: Boolean) = run(id) {
@@ -114,8 +114,10 @@ class PasswordStore internal constructor(
         val wrapped = SecretCrypto.vault.encrypt(Base64.getEncoder().encodeToString(key))
         check(wrapped.isNotBlank()) { "无法使用设备密钥，请稍后再试" }
         if (create) {
-            val config = server(id)
+            val root = credentials() ?: error("请先保存 WebDAV 配置")
+            val config = root.forAccount(id)
             check(client.getBytes(config, FILE).getOrThrow() == null) { "云端已有密码库，请重新同步并解锁" }
+            if (id != AccountIds.DEFAULT) registerAccount(root, id)
             val file = SealedVault.seal(id, salt, key, vault)
             client.putBytes(config, FILE, file.encode().encodeToByteArray(), "application/json", "If-None-Match" to "*").getOrThrow()
             dao(id).upsert(LocalVault(file, wrapped).entity())

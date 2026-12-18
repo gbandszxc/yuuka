@@ -75,7 +75,13 @@ class YuukaRepository(context: Context) {
 
     private val _activeAccountId = MutableStateFlow(AccountIds.DEFAULT)
     val activeAccountId: StateFlow<String> = _activeAccountId.asStateFlow()
-    val passwords = PasswordStore(activeAccountId, { dbFor(it).settingDao() }, ::getResolvedWebDavCredentials, webDavClient, syncMutex)
+    val passwords = PasswordStore(
+        activeAccountId, { dbFor(it).settingDao() }, ::getResolvedWebDavCredentials, webDavClient, syncMutex,
+    ) { config, id ->
+        val account = registryDb.accountDao().getById(id) ?: error("账号不存在")
+        val manifest = webDavSyncEngine.syncAccountsManifest(config, listOf(account.syncRecord())).getOrThrow()
+        check(manifest.accounts.any { it.id == id && it.deletedAt == null }) { "云端账号已删除，请先同步" }
+    }
 
     val settings: StateFlow<BrowserSettings> = observeSettings()
         .stateIn(scope, SharingStarted.Eagerly, BrowserSettings())
@@ -914,6 +920,10 @@ class YuukaRepository(context: Context) {
         )
     }
 
+    private fun AccountEntity.syncRecord() = AccountSyncRecord(
+        id, nickname, bio, avatarFileName, position, createdAt, updatedAt, deletedAt,
+    )
+
     private suspend fun executeSync(
         restoreOnly: Boolean = false,
         manifestOp: suspend (
@@ -950,18 +960,7 @@ class YuukaRepository(context: Context) {
                 syncHistory = config.syncHistory,
             )
 
-            val localAccounts = registryDb.accountDao().getAll().map { entity ->
-                AccountSyncRecord(
-                    id = entity.id,
-                    nickname = entity.nickname,
-                    bio = entity.bio,
-                    avatarFileName = entity.avatarFileName,
-                    position = entity.position,
-                    createdAt = entity.createdAt,
-                    updatedAt = entity.updatedAt,
-                    deletedAt = entity.deletedAt,
-                )
-            }
+            val localAccounts = registryDb.accountDao().getAll().map { it.syncRecord() }
             val manifestResult = manifestOp(rootCredentials, localAccounts).getOrElse { error ->
                 val message = error.message ?: "WebDAV 同步失败"
                 configDao.upsert(config.copy(lastSyncStatus = message))
