@@ -16,7 +16,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -41,6 +47,27 @@ internal fun rememberWallpaperPicker(
     onSave: suspend (ByteArray, Int) -> Unit,
     onShowToast: (String) -> Unit,
 ): () -> Unit {
+    return rememberImagePicker(initialOpacity, avatar = false, onShowToast) { bytes, opacity ->
+        onSave(bytes, opacity)
+        onShowToast("主页壁纸已更新")
+    }
+}
+
+@Composable
+internal fun rememberAvatarPicker(onSave: suspend (ByteArray) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    return rememberImagePicker(100, avatar = true, onShowToast = {
+        android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+    }) { bytes, _ -> onSave(bytes) }
+}
+
+@Composable
+private fun rememberImagePicker(
+    initialOpacity: Int,
+    avatar: Boolean,
+    onShowToast: (String) -> Unit,
+    onSave: suspend (ByteArray, Int) -> Unit,
+): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var image by remember { mutableStateOf<Bitmap?>(null) }
@@ -56,14 +83,13 @@ internal fun rememberWallpaperPicker(
                     }
                 }.getOrNull()
             }
-            if (image == null) onShowToast("无法读取壁纸图片")
+            if (image == null) onShowToast("无法读取图片，请更换图片重试")
         }
     }
     image?.let { bitmap ->
-        WallpaperCrop(bitmap, initialOpacity, onDismiss = { image = null }) { bytes, opacity ->
+        ImageCrop(bitmap, avatar, initialOpacity, onDismiss = { image = null }) { bytes, opacity ->
             onSave(bytes, opacity)
             image = null
-            onShowToast("主页壁纸已更新")
         }
     }
     return { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
@@ -94,15 +120,16 @@ internal fun WallpaperOpacity(value: Int, onPreview: (Int) -> Unit = {}, onCommi
 }
 
 @Composable
-private fun WallpaperCrop(
+private fun ImageCrop(
     bitmap: Bitmap,
+    avatar: Boolean,
     initialOpacity: Int,
     onDismiss: () -> Unit,
     onSave: suspend (ByteArray, Int) -> Unit,
 ) {
     val window = LocalWindowInfo.current.containerSize
     if (window.width == 0 || window.height == 0) return
-    val aspect = window.width.toFloat() / window.height
+    val aspect = if (avatar) 1f else window.width.toFloat() / window.height
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
     val image = remember(bitmap) { bitmap.asImageBitmap() }
@@ -136,7 +163,12 @@ private fun WallpaperCrop(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(if (failed) "壁纸保存失败，请重试" else "裁切壁纸", color = colors.textPrimary, style = YuukaType.headline)
+            val title = when {
+                failed -> "保存失败，请重试"
+                avatar -> "裁切头像"
+                else -> "裁切壁纸"
+            }
+            Text(title, color = colors.textPrimary, style = YuukaType.headline)
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Canvas(
                     Modifier.aspectRatio(aspect).border(1.dp, colors.outline)
@@ -157,6 +189,7 @@ private fun WallpaperCrop(
                         dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
                         alpha = opacity / 100f,
                     )
+                    if (avatar) drawAvatarMask()
                 }
             }
             Row(
@@ -174,7 +207,7 @@ private fun WallpaperCrop(
                 )
                 Text("${(zoom * 100).roundToInt()}%", color = colors.textSecondary, style = YuukaType.label)
             }
-            WallpaperOpacity(opacity, onPreview = { opacity = it }) { opacity = it }
+            if (!avatar) WallpaperOpacity(opacity, onPreview = { opacity = it }) { opacity = it }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 GlassButton("取消", onDismiss, Modifier.weight(1f), GlassButtonTone.Tonal, enabled = !saving)
                 GlassButton("应用", modifier = Modifier.weight(1f), enabled = !saving, onClick = {
@@ -183,8 +216,10 @@ private fun WallpaperCrop(
                         try {
                             val bytes = withContext(Dispatchers.Default) {
                                 val crop = Bitmap.createBitmap(bitmap, left, top, width, height)
+                                val output = if (avatar) Bitmap.createScaledBitmap(crop, 200, 200, true) else crop
+                                val format = if (avatar) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.JPEG
                                 ByteArrayOutputStream().use {
-                                    if (!crop.compress(Bitmap.CompressFormat.JPEG, 92, it)) throw java.io.IOException()
+                                    if (!output.compress(format, 92, it)) throw java.io.IOException()
                                     it.toByteArray()
                                 }
                             }
@@ -200,5 +235,22 @@ private fun WallpaperCrop(
                 })
             }
         }
+    }
+}
+
+private fun DrawScope.drawAvatarMask() {
+    val bounds = Rect(Offset.Zero, size)
+    val mask = Path().apply {
+        fillType = PathFillType.EvenOdd
+        addRect(bounds)
+        addOval(bounds)
+    }
+    drawPath(mask, Color.Gray.copy(alpha = 0.72f))
+    drawCircle(Color.White, style = Stroke(1.dp.toPx()))
+    val grid = Color.White.copy(alpha = 0.65f)
+    for (i in 1..2) {
+        val p = size.width * i / 3
+        drawLine(grid, Offset(p, 0f), Offset(p, size.height), 0.75.dp.toPx())
+        drawLine(grid, Offset(0f, p), Offset(size.width, p), 0.75.dp.toPx())
     }
 }

@@ -1,11 +1,5 @@
 package com.github.gbandszxc.yuuka.ui.screens
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,9 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -65,6 +56,8 @@ import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.data.sync.WebDavPresets
 import com.github.gbandszxc.yuuka.ui.browser.AccountAvatarBadge
 import com.github.gbandszxc.yuuka.ui.browser.CreateAccountDialog
+import com.github.gbandszxc.yuuka.ui.browser.rememberAvatarPicker
+import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCard
@@ -80,13 +73,10 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
-import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 fun ProfileSyncScreen(
@@ -191,7 +181,6 @@ fun ProfileSyncContent(
     onShowToast: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
 
@@ -286,32 +275,25 @@ fun ProfileSyncContent(
         }
     }
 
-    val avatarBitmap = remember(profile.avatarPath, profile.updatedAt) {
-        profile.avatarPath?.let { path ->
-            runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
-        }
+    val avatarPicker = rememberAvatarPicker { bytes ->
+        onSaveAvatarBytes(bytes, "avatar.webp")
+        onShowToast("头像已更新")
     }
-
-    val avatarPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val bytes = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openInputStream(uri)?.use { stream ->
-                            decodeAndScaleAvatarPng(stream.readBytes())
-                        }
-                    }.getOrNull()
+    var removingAvatar by remember(activeAccount.id) { mutableStateOf(false) }
+    if (removingAvatar) {
+        DeleteConfirmDialog(
+            title = "移除头像？",
+            name = profile.nickname,
+            onDismiss = { removingAvatar = false },
+            onConfirm = {
+                removingAvatar = false
+                scope.launch {
+                    onClearAvatar()
+                    onShowToast("已清除头像")
                 }
-                if (bytes != null) {
-                    onSaveAvatarBytes(bytes, "avatar.png")
-                    onShowToast("头像已更新")
-                } else {
-                    onShowToast("无法读取图片")
-                }
-            }
-        }
+            },
+            confirmLabel = "移除",
+        )
     }
 
     Column(
@@ -400,11 +382,7 @@ fun ProfileSyncContent(
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .clickable {
-                            avatarPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                            )
-                        },
+                        .clickable(onClick = avatarPicker),
                 ) {
                     AccountAvatarBadge(
                         account = activeAccount.copy(
@@ -436,25 +414,16 @@ fun ProfileSyncContent(
                             textColor = colors.accent,
                             modifier = Modifier
                                 .clip(YuukaShapes.pill)
-                                .clickable {
-                                    avatarPicker.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                    )
-                                },
+                                .clickable(onClick = avatarPicker),
                         )
-                        if (avatarBitmap != null) {
+                        if (profile.avatarPath != null) {
                             ValueChip(
                                 text = "移除",
                                 tint = colors.dangerSoft,
                                 textColor = colors.danger,
                                 modifier = Modifier
                                     .clip(YuukaShapes.pill)
-                                    .clickable {
-                                        scope.launch {
-                                            onClearAvatar()
-                                            onShowToast("已清除头像")
-                                        }
-                                    },
+                                    .clickable { removingAvatar = true },
                             )
                         }
                         if (activeAccount.id != AccountIds.DEFAULT) {
@@ -1040,24 +1009,4 @@ private fun PasswordGlassField(
 private fun formatSyncTime(millis: Long): String {
     val formatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
     return Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(formatter)
-}
-
-internal fun decodeAndScaleAvatarPng(rawBytes: ByteArray): ByteArray? {
-    val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return null
-    val maxDim = 512
-    val scaled = if (decoded.width > maxDim || decoded.height > maxDim) {
-        val ratio = minOf(maxDim.toFloat() / decoded.width, maxDim.toFloat() / decoded.height)
-        Bitmap.createScaledBitmap(
-            decoded,
-            (decoded.width * ratio).toInt().coerceAtLeast(1),
-            (decoded.height * ratio).toInt().coerceAtLeast(1),
-            true,
-        )
-    } else {
-        decoded
-    }
-    return ByteArrayOutputStream().use { out ->
-        scaled.compress(Bitmap.CompressFormat.PNG, 95, out)
-        out.toByteArray()
-    }
 }

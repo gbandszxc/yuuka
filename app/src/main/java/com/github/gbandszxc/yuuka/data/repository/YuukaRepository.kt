@@ -1505,7 +1505,7 @@ class YuukaRepository(context: Context) {
         private const val AVATARS_DIR = "avatars"
         private const val WALLPAPERS_DIR = "wallpapers"
         private const val ACCOUNTS_DIR = "accounts"
-        private const val DEFAULT_AVATAR_NAME = "avatar.png"
+        private const val DEFAULT_AVATAR_NAME = "avatar.webp"
         private const val DEFAULT_WALLPAPER_NAME = "home_wallpaper.jpg"
         private const val META_ACTIVE_ACCOUNT = "active_account_id"
         private const val KEY_QUICK_DIAL_SEEDED = "internal.quick_dial_seeded"

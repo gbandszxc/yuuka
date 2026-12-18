@@ -180,7 +180,7 @@ class WebDavSyncEngine(
                 if (nextProfile.avatarFileName != null) {
                     val remoteWon = remoteProfile != null && remoteProfile.updatedAt > local.profile.updatedAt
                     if (remoteWon || local.avatarBytes == null) {
-                        val fetchedAvatar = client.getBytes(credentials, FILE_AVATAR).getOrThrow()
+                        val fetchedAvatar = client.getBytes(credentials, avatarFile(nextProfile)).getOrThrow()
                         if (fetchedAvatar != null) {
                             downloaded++
                             nextAvatarBytes = fetchedAvatar
@@ -194,9 +194,9 @@ class WebDavSyncEngine(
                     ) {
                         client.putBytes(
                             credentials,
-                            FILE_AVATAR,
+                            avatarFile(local.profile),
                             local.avatarBytes,
-                            MEDIA_TYPE_PNG,
+                            avatarMimeType(local.profile),
                         ).getOrThrow()
                         uploaded++
                     }
@@ -399,9 +399,9 @@ class WebDavSyncEngine(
                 if (local.profile.avatarFileName != null && local.avatarBytes != null) {
                     client.putBytes(
                         credentials,
-                        FILE_AVATAR,
+                        avatarFile(local.profile),
                         local.avatarBytes,
-                        MEDIA_TYPE_PNG,
+                        avatarMimeType(local.profile),
                     ).getOrThrow()
                     uploaded++
                 }
@@ -498,11 +498,8 @@ class WebDavSyncEngine(
                     nextProfile = parseProfileJson(bytes.toString(Charsets.UTF_8))
                     downloaded++
                     if (nextProfile.avatarFileName != null) {
-                        val avatar = client.getBytes(credentials, FILE_AVATAR).getOrThrow()
-                        if (avatar != null) {
-                            nextAvatarBytes = avatar
-                            downloaded++
-                        }
+                        nextAvatarBytes = client.getBytes(credentials, avatarFile(nextProfile)).getOrThrow()
+                        if (nextAvatarBytes != null) downloaded++
                     } else {
                         nextAvatarBytes = null
                     }
@@ -663,7 +660,6 @@ class WebDavSyncEngine(
         const val FILE_BOOKMARKS = "bookmarks.json"
         const val FILE_PROFILE = "profile.json"
         const val FILE_USERSCRIPTS = "userscripts.json"
-        const val FILE_AVATAR = "avatar.png"
         const val FILE_QUICK_DIALS = "quick_dials.json"
         const val FILE_WALLPAPER_META = "home_wallpaper.json"
         const val FILE_WALLPAPER = "home_wallpaper.jpg"
@@ -673,8 +669,13 @@ class WebDavSyncEngine(
         const val MAX_SYNC_HISTORY = 500
 
         private const val MEDIA_TYPE_JSON = "application/json; charset=utf-8"
-        private const val MEDIA_TYPE_PNG = "image/png"
         private const val MEDIA_TYPE_JPEG = "image/jpeg"
+
+        private fun avatarFile(profile: UserProfileSyncPayload) =
+            if (profile.avatarFileName == "avatar.webp") "avatar.webp" else "avatar.png"
+
+        private fun avatarMimeType(profile: UserProfileSyncPayload) =
+            if (avatarFile(profile) == "avatar.webp") "image/webp" else "image/png"
 
         fun mergeBookmarks(
             local: List<BookmarkEntity>,

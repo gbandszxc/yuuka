@@ -2,9 +2,6 @@ package com.github.gbandszxc.yuuka.ui.browser
 
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,7 +32,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +40,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -62,7 +57,6 @@ import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.components.YuukaLogo
-import com.github.gbandszxc.yuuka.ui.screens.decodeAndScaleAvatarPng
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
@@ -71,9 +65,6 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaBottomSystemInsets
 import com.github.gbandszxc.yuuka.ui.theme.yuukaTopSystemInsets
 import kotlin.math.absoluteValue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private val AccountPalette = listOf(
     Color(0xFF3B82F6),
@@ -327,8 +318,6 @@ fun CreateAccountDialog(
 ) {
     if (!visible) return
     val colors = LocalYuukaColors.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
     var nickname by remember(visible) { mutableStateOf("") }
     var bio by remember(visible) { mutableStateOf("") }
@@ -340,24 +329,7 @@ fun CreateAccountDialog(
         }
     }
 
-    val avatarPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val bytes = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openInputStream(uri)?.use { stream ->
-                            decodeAndScaleAvatarPng(stream.readBytes())
-                        }
-                    }.getOrNull()
-                }
-                if (bytes != null) {
-                    avatarBytes = bytes
-                }
-            }
-        }
-    }
+    val avatarPicker = rememberAvatarPicker { avatarBytes = it }
 
     val submit = {
         val cleanName = nickname.trim()
@@ -387,11 +359,7 @@ fun CreateAccountDialog(
                     .clip(CircleShape)
                     .background(colors.surfaceElevated)
                     .border(1.dp, colors.outline, CircleShape)
-                    .clickable {
-                        avatarPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
-                    },
+                    .clickable(onClick = avatarPicker),
                 contentAlignment = Alignment.Center,
             ) {
                 if (previewBitmap != null) {
