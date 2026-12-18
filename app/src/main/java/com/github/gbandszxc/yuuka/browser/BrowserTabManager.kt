@@ -32,6 +32,7 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.github.gbandszxc.yuuka.data.db.AccountIds
+import com.github.gbandszxc.yuuka.data.repository.PasswordState
 import com.github.gbandszxc.yuuka.plugin.ConsoleLogEntry
 import com.github.gbandszxc.yuuka.plugin.ExternalSchemeDecision
 import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
@@ -125,6 +126,15 @@ class BrowserTabManager(
     private val savedWebViewBundles = HashMap<String, Bundle>()
     private val closedTabStack = ArrayDeque<ClosedTabEntry>()
     private val accountSessions = HashMap<String, AccountTabSession>()
+
+    val passwords = PasswordBridge { id, view ->
+        activeTabId.value == id && liveWebViews[id]?.webView === view && view.isShown
+    }
+
+    fun updatePasswords(state: PasswordState) {
+        if (state.account != activeAccountId || !passwords.update(state)) return
+        liveWebViews.values.filterNot { it.isIncognito }.forEach { passwords.configure(it.webView) }
+    }
 
     init {
         pluginHost.onAdBlockedListener = { tabId ->
@@ -286,6 +296,7 @@ class BrowserTabManager(
                 callbacks.onDetachWebViewFromTab(previousId, oldPooled.webView)
             }
         }
+        passwords.dismiss()
         _activeTabId.value = tabId
         val webView = getOrCreateWebView(tabId, targetTab.isIncognito)
         webView.onResume()
@@ -607,6 +618,7 @@ class BrowserTabManager(
         closedTabStack.clear()
 
         activeAccountId = safeAccountId
+        passwords.update(PasswordState(safeAccountId))
         val targetSession = accountSessions.remove(safeAccountId)
         if (targetSession != null && targetSession.tabs.isNotEmpty()) {
             savedWebViewBundles.putAll(targetSession.savedBundles)
@@ -714,6 +726,7 @@ class BrowserTabManager(
         }
 
         webView.addJavascriptInterface(PluginJsBridge(tabId), JS_BRIDGE_NAME)
+        if (!isIncognito) passwords.attach(tabId, webView)
         userscriptBridge?.attachToWebView(tabId, webView)
 
         webView.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
@@ -889,6 +902,7 @@ class BrowserTabManager(
                 )
             }
             if (isRealPage && tab?.isIncognito == false) {
+                passwords.configure(view)
                 callbacks.onPageVisited(finishedUrl, finishedTitle)
             }
             pluginHost.collectDocumentEndJs()?.let { js ->

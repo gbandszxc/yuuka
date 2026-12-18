@@ -385,6 +385,16 @@ class YuukaApp : Application() {
         )
 
         appScope.launch {
+            repository.passwords.states.collect { state ->
+                withContext(Dispatchers.Main) {
+                    if (state.account == repository.activeAccountId.value) {
+                        tabManager.switchAccount(state.account)
+                        tabManager.updatePasswords(state)
+                    }
+                }
+            }
+        }
+        appScope.launch {
             repository.observePluginStates().collect { savedEntities ->
                 pluginHost.restoreStates(
                     savedEntities.map {

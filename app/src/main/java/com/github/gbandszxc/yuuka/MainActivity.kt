@@ -66,6 +66,7 @@ import com.github.gbandszxc.yuuka.ui.screens.DownloadsScreen
 import com.github.gbandszxc.yuuka.ui.screens.HelpFaqScreen
 import com.github.gbandszxc.yuuka.ui.screens.HistoryScreen
 import com.github.gbandszxc.yuuka.ui.screens.PluginsScreen
+import com.github.gbandszxc.yuuka.ui.screens.PasswordPromptDialog
 import com.github.gbandszxc.yuuka.ui.screens.ProfileSyncScreen
 import com.github.gbandszxc.yuuka.ui.screens.SettingsHubScreen
 import com.github.gbandszxc.yuuka.ui.screens.UserscriptInstallDialog
@@ -404,6 +405,19 @@ private fun YuukaRootHost(
         motionPreset = settings.motionPreset,
     ) {
         val motion = LocalYuukaMotion.current
+        val prompt by app.tabManager.passwords.prompt.collectAsStateWithLifecycle()
+        prompt?.let { request ->
+            if (currentRoute == AppRoute.Browser && request.account == activeAccount.id && request.tab == activeTabId) {
+                PasswordPromptDialog(request, app.tabManager.passwords::dismiss) { login ->
+                    scope.launch {
+                        val result = app.repository.passwords.save(request.account, login)
+                        app.showToast(result.message)
+                    }
+                }
+            } else {
+                LaunchedEffect(request) { app.tabManager.passwords.dismiss() }
+            }
+        }
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isCompactWidth = maxWidth < 600.dp
             val wallpaperPath = remember(

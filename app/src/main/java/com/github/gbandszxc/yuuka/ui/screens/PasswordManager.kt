@@ -14,7 +14,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -24,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.github.gbandszxc.yuuka.browser.PasswordPrompt
 import com.github.gbandszxc.yuuka.data.crypto.SiteLogin
 import com.github.gbandszxc.yuuka.data.repository.PasswordState
 import com.github.gbandszxc.yuuka.data.repository.SyncResult
@@ -44,10 +44,42 @@ import kotlinx.coroutines.launch
 private enum class Panel { Choose, Create, Unlock, Edit, Delete }
 
 @Composable
-internal fun PasswordManagerSetting(account: String, configured: Boolean, onShowToast: (String) -> Unit) = key(account) {
+internal fun PasswordPromptDialog(request: PasswordPrompt, dismiss: () -> Unit, save: (SiteLogin) -> Unit) {
+    val colors = LocalYuukaColors.current
+    val login = request.proposed
+    val action = when {
+        login == null -> "填充"
+        request.choices.any { it.id == login.id } -> "更新"
+        else -> "保存"
+    }
+    GlassDialog(true, dismiss, secure = true) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md)) {
+            Text("Yuuka · ${action}网站密码？", color = colors.textPrimary, style = YuukaType.headline)
+            Text(request.origin, color = colors.textPrimary, style = YuukaType.bodyMedium)
+            if (login == null) {
+                for (item in request.choices) {
+                    GlassButton(item.username.ifBlank { "填充密码" }, {
+                        request.fill(item)
+                        dismiss()
+                    }, Modifier.fillMaxWidth())
+                }
+            } else {
+                if (login.username.isNotEmpty()) Text(login.username, color = colors.textSecondary)
+                GlassButton("${action}并同步", {
+                    dismiss()
+                    save(login)
+                }, Modifier.fillMaxWidth())
+            }
+            GlassButton("取消", dismiss, Modifier.fillMaxWidth(), GlassButtonTone.Tonal)
+        }
+    }
+}
+
+@Composable
+internal fun PasswordManagerSetting(account: String, configured: Boolean, onShowToast: (String) -> Unit) {
     val store = YuukaRepository.getInstance(LocalContext.current).passwords
     val state by store.states.collectAsStateWithLifecycle(PasswordState(account))
-    if (state.account != account) return@key
+    if (state.account != account) return
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
     var panel by remember { mutableStateOf<Panel?>(null) }
@@ -89,7 +121,7 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
             },
         )
     }
-    val current = panel ?: return@key
+    val current = panel ?: return
     val dismiss = { if (!busy) open(null) }
     GlassDialog(true, dismiss, secure = true) {
         Column(
@@ -183,7 +215,7 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                     )
                 }
                 Panel.Edit, Panel.Delete -> {
-                    val item = selected ?: return@Column
+                    val item = checkNotNull(selected)
                     Text(item.origin, color = colors.textPrimary, style = YuukaType.bodyMedium)
                     if (current == Panel.Edit) {
                         var user by remember { mutableStateOf(item.username) }

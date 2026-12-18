@@ -426,11 +426,13 @@ fun ProfileSyncContent(
             )
         }
 
-        PasswordManagerSetting(
-            account = activeAccount.id,
-            configured = webDavSummary != null && !hasUnsavedWebDav,
-            onShowToast = onShowToast,
-        )
+        androidx.compose.runtime.key(activeAccount.id) {
+            PasswordManagerSetting(
+                account = activeAccount.id,
+                configured = webDavSummary != null && !hasUnsavedWebDav,
+                onShowToast = onShowToast,
+            )
+        }
 
         Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
             Row(
