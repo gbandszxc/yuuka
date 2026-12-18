@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.net.URLEncoder
+import java.io.ByteArrayInputStream
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.UUID
@@ -763,8 +764,12 @@ class BrowserTabManager(
             val wv = view as? WebView ?: return@setOnLongClickListener false
             val hit = wv.hitTestResult
             if (hit.type !in LINK_HIT_TYPES) return@setOnLongClickListener false
-            wv.evaluateJavascript("window.__yuukaPageLongPress?.()") { handled ->
-                if (handled != "true" && activeTab?.id == tabId) showLinkMenu(wv, hit)
+            if (hit.type == WebView.HitTestResult.IMAGE_TYPE || hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) {
+                showLinkMenu(wv, hit)
+            } else {
+                wv.evaluateJavascript("window.__yuukaPageLongPress?.()") { handled ->
+                    if (handled != "true" && activeTab?.id == tabId) showLinkMenu(wv, hit)
+                }
             }
             true
         }
@@ -793,15 +798,17 @@ class BrowserTabManager(
     }
 
     private fun showLinkMenu(wv: WebView, hit: WebView.HitTestResult) {
+        val page = wv.url
         when (hit.type) {
             WebView.HitTestResult.SRC_ANCHOR_TYPE,
             WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
                 val hrefHandler = object : Handler(Looper.getMainLooper()) {
                     override fun handleMessage(msg: Message) {
+                        if (liveWebViews[activeTab?.id]?.webView !== wv || wv.url != page) return
                         val data = msg.data
                         val linkUrl = data.getString("url")
                             ?: if (hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE) hit.extra else null
-                        val imageUrl = data.getString("src")
+                        val imageUrl = data.getString("src")?.takeIf { it.isNotBlank() }
                             ?: if (hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) hit.extra else null
                         val title = data.getString("title").orEmpty()
                         callbacks.onLinkLongPressed(
@@ -844,7 +851,25 @@ class BrowserTabManager(
         override fun shouldInterceptRequest(
             view: WebView,
             request: WebResourceRequest,
-        ): WebResourceResponse? = pluginHost.onInterceptRequest(tabId, request)
+        ): WebResourceResponse? {
+            if (!request.isForMainFrame) {
+                val tab = _tabs.value.firstOrNull { it.id == tabId }
+                if (tab != null) {
+                    val rules = if (tab.isIncognito) tab.privateSites else sites
+                    val blocked = if (rules.isEmpty()) null else rules[siteHost(tab.url)]?.blockedImages
+                    if (!blocked.isNullOrEmpty() && imageRuleKey(request.url.toString()) in blocked) {
+                        scope.launch {
+                            if (liveWebViews[tabId]?.webView === view && view.url == tab.url) {
+                                updateTab(tabId) { it.copy(blockedAdsCount = it.blockedAdsCount + 1) }
+                                view.hideMarkedImage(request.url.toString())
+                            }
+                        }
+                        return WebResourceResponse("image/png", null, ByteArrayInputStream(byteArrayOf()))
+                    }
+                }
+            }
+            return pluginHost.onInterceptRequest(tabId, request)
+        }
 
         override fun shouldOverrideUrlLoading(
             view: WebView,

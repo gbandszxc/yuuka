@@ -63,6 +63,7 @@ class BrowserWorkspaceActions(
     val onStopLoading: () -> Unit,
     val onGoHome: () -> Unit,
     val onCreateTab: (url: String?, isIncognito: Boolean) -> Unit,
+    val onOpenInBackground: (String, Boolean) -> Unit,
     val onSelectTab: (String) -> Unit,
     val onCloseTab: (String) -> Unit,
     val onReopenClosedTab: () -> Unit,

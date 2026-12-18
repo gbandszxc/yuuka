@@ -118,6 +118,7 @@ internal fun SiteDialog(state: BrowserWorkspaceState, actions: BrowserWorkspaceA
             HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
             SettingSwitchRow(YuukaIcons.Image, "加载网络图片", !rule.blockImages, { enabled ->
                 actions.onUpdateSite(host) { it.copy(blockImages = !enabled) }
+                actions.onShowToast("刷新页面后生效")
             })
             if (state.settings.acceptCookies) {
                 SettingSwitchRow(YuukaIcons.Shield, "拦截第三方 Cookie",
@@ -138,6 +139,12 @@ internal fun SiteDialog(state: BrowserWorkspaceState, actions: BrowserWorkspaceA
                 onValueChangeFinished = { actions.onUpdateSite(host) { it.copy(textZoom = zoom) } },
             )
             if (rule != SiteSettings()) {
+                if (rule.blockedImages.isNotEmpty()) {
+                    SettingActionRow(YuukaIcons.Shield, "取消图片屏蔽", {
+                        actions.onUpdateSite(host) { it.copy(blockedImages = emptySet()) }
+                        actions.onShowToast("已取消屏蔽，刷新网页即可恢复")
+                    }, valueBadge = "${rule.blockedImages.size} 张", showChevron = false)
+                }
                 GlassButton("恢复默认设置", { actions.onUpdateSite(host) { SiteSettings() } },
                     Modifier.fillMaxWidth(), tone = GlassButtonTone.Tonal)
             }

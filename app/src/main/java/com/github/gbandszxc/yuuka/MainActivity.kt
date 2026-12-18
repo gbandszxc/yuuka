@@ -462,6 +462,10 @@ private fun YuukaRootHost(
                     onCreateTab = { url, isIncognito ->
                         app.tabManager.createTab(url = url, isIncognito = isIncognito, switchTo = true)
                     },
+                    onOpenInBackground = { url, isIncognito ->
+                        app.tabManager.createTab(url, isIncognito = isIncognito, switchTo = false)
+                        app.showToast("已在后台打开")
+                    },
                     onSelectTab = { tabId -> app.tabManager.selectTab(tabId) },
                     onCloseTab = { tabId -> app.tabManager.closeTab(tabId) },
                     onReopenClosedTab = { app.tabManager.reopenLastClosedTab() },

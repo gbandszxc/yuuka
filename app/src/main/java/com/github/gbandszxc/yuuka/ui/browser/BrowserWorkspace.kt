@@ -80,7 +80,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.github.gbandszxc.yuuka.browser.BrowserTabState
 import com.github.gbandszxc.yuuka.browser.WebJsDialogRequest
 import com.github.gbandszxc.yuuka.browser.WebJsDialogType
-import com.github.gbandszxc.yuuka.browser.WebLinkContextTarget
 import com.github.gbandszxc.yuuka.plugin.ReaderArticle
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
@@ -127,8 +126,6 @@ fun BrowserWorkspace(
     val motion = LocalYuukaMotion.current
     val activeTab = state.activeTab
     val isHome = activeTab?.isHome != false
-    val isIncognito = activeTab?.isIncognito == true
-
     var scannedText by remember { mutableStateOf("") }
     var omniboxVisible by remember { mutableStateOf(false) }
     var tabSwitcherVisible by remember { mutableStateOf(false) }
@@ -406,11 +403,7 @@ fun BrowserWorkspace(
             SiteDialog(state, actions) { siteVisible = false }
         }
 
-        LinkContextDialog(
-            target = state.pendingLinkContext,
-            isIncognito = isIncognito,
-            actions = actions,
-        )
+        LinkContextDialog(state, actions)
 
         JsPromptDialog(
             request = state.pendingJsDialog,
@@ -1126,131 +1119,6 @@ private fun FindInPageBar(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun LinkContextDialog(
-    target: WebLinkContextTarget?,
-    isIncognito: Boolean,
-    actions: BrowserWorkspaceActions,
-) {
-    val colors = LocalYuukaColors.current
-    val context = LocalContext.current
-    val currentTarget = target ?: return
-    val linkUrl = currentTarget.linkUrl?.takeIf { it.isNotBlank() }
-    val imageUrl = currentTarget.imageUrl?.takeIf { it.isNotBlank() }
-    val headerText = currentTarget.title.ifBlank { linkUrl ?: imageUrl.orEmpty() }
-
-    GlassDialog(
-        visible = true,
-        onDismissRequest = actions.onDismissLinkContext,
-    ) {
-        Text(
-            text = headerText,
-            color = colors.textPrimary,
-            style = YuukaType.title,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(YuukaSpacing.md))
-        Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs)) {
-            if (linkUrl != null) {
-                ContextActionRow(
-                    icon = YuukaIcons.Plus,
-                    label = "新标签页打开",
-                    onClick = {
-                        actions.onCreateTab(linkUrl, isIncognito)
-                        actions.onDismissLinkContext()
-                    },
-                )
-                ContextActionRow(
-                    icon = YuukaIcons.Incognito,
-                    label = "无痕标签页打开",
-                    onClick = {
-                        actions.onCreateTab(linkUrl, true)
-                        actions.onDismissLinkContext()
-                    },
-                )
-                ContextActionRow(
-                    icon = YuukaIcons.Copy,
-                    label = "复制链接",
-                    onClick = {
-                        copyToClipboard(context, linkUrl)
-                        actions.onShowToast("已复制链接")
-                        actions.onDismissLinkContext()
-                    },
-                )
-                ContextActionRow(
-                    icon = YuukaIcons.Share,
-                    label = "分享链接",
-                    onClick = {
-                        actions.onShareUrl(currentTarget.title, linkUrl)
-                        actions.onDismissLinkContext()
-                    },
-                )
-            }
-            if (imageUrl != null) {
-                ContextActionRow(
-                    icon = YuukaIcons.Download,
-                    label = "保存图片",
-                    onClick = {
-                        actions.onDownloadMedia(
-                            imageUrl,
-                            currentTarget.title.ifBlank { "image" },
-                        )
-                        actions.onDismissLinkContext()
-                    },
-                )
-                ContextActionRow(
-                    icon = YuukaIcons.Copy,
-                    label = "复制图片链接",
-                    onClick = {
-                        copyToClipboard(context, imageUrl)
-                        actions.onShowToast("已复制图片链接")
-                        actions.onDismissLinkContext()
-                    },
-                )
-            }
-        }
-        Spacer(Modifier.height(YuukaSpacing.lg))
-        GlassButton(
-            text = "取消",
-            onClick = actions.onDismissLinkContext,
-            tone = GlassButtonTone.Tonal,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
-
-@Composable
-private fun ContextActionRow(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-) {
-    val colors = LocalYuukaColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(YuukaShapes.control)
-            .background(colors.surfaceElevated)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = YuukaSpacing.md, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = colors.accent,
-            modifier = Modifier.size(18.dp),
-        )
-        Text(
-            text = label,
-            color = colors.textPrimary,
-            style = YuukaType.bodyMedium,
-        )
     }
 }
 
