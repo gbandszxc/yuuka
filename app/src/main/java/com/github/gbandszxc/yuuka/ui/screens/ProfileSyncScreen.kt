@@ -5,6 +5,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,7 +23,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -41,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.KeyboardType
@@ -70,7 +71,6 @@ import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
 import com.github.gbandszxc.yuuka.ui.components.SettingSwitchRow
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
-import com.github.gbandszxc.yuuka.ui.components.YuukaLogo
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
@@ -89,10 +89,10 @@ fun ProfileSyncScreen(
     profile: UserProfile,
     webDavSummary: WebDavConfigSummary?,
     onSwitchAccount: (String) -> Unit,
-    onCreateAccount: suspend (nickname: String, bio: String, avatarBytes: ByteArray?) -> Unit,
+    onCreateAccount: suspend (nickname: String, avatarBytes: ByteArray?) -> Unit,
     onDeleteAccount: suspend (String) -> Unit,
     onLoadEditableConfig: suspend () -> WebDavConfigEditable?,
-    onSaveProfile: suspend (nickname: String, bio: String) -> Unit,
+    onSaveProfile: suspend (nickname: String) -> Unit,
     onSaveAvatarBytes: suspend (ByteArray, String) -> Unit,
     onClearAvatar: suspend () -> Unit,
     onSaveWebDavConfig: suspend (
@@ -158,10 +158,10 @@ fun ProfileSyncContent(
     profile: UserProfile,
     webDavSummary: WebDavConfigSummary?,
     onSwitchAccount: (String) -> Unit,
-    onCreateAccount: suspend (nickname: String, bio: String, avatarBytes: ByteArray?) -> Unit,
+    onCreateAccount: suspend (nickname: String, avatarBytes: ByteArray?) -> Unit,
     onDeleteAccount: suspend (String) -> Unit,
     onLoadEditableConfig: suspend () -> WebDavConfigEditable?,
-    onSaveProfile: suspend (nickname: String, bio: String) -> Unit,
+    onSaveProfile: suspend (nickname: String) -> Unit,
     onSaveAvatarBytes: suspend (ByteArray, String) -> Unit,
     onClearAvatar: suspend () -> Unit,
     onSaveWebDavConfig: suspend (
@@ -192,14 +192,7 @@ fun ProfileSyncContent(
     var showCreateAccountDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
 
-    var nickname by remember(activeAccount.id) { mutableStateOf(profile.nickname) }
-    var bio by remember(activeAccount.id) { mutableStateOf(profile.bio) }
-    LaunchedEffect(activeAccount.id, profile.nickname, profile.bio, profile.updatedAt) {
-        nickname = profile.nickname
-        bio = profile.bio
-    }
-    val hasUnsavedProfile = nickname.trim() != profile.nickname.trim() || bio.trim() != profile.bio.trim()
-
+    var editing by remember(activeAccount.id) { mutableStateOf(false) }
     val defaultPreset = WebDavPresets.all.first()
     val draftUrlsByPreset = remember { mutableStateMapOf<String, String>() }
     var savedSnapshot by remember { mutableStateOf<WebDavConfigEditable?>(null) }
@@ -309,30 +302,24 @@ fun ProfileSyncContent(
             .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
         verticalArrangement = Arrangement.spacedBy(YuukaSpacing.lg),
     ) {
-        GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
+        GlassCard {
             Row(
-                modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(YuukaSpacing.lg),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(role = Role.Button, onClickLabel = "更换头像", onClick = avatarPicker),
-                ) {
-                    AccountAvatarBadge(
-                        account = activeAccount.copy(
-                            nickname = profile.nickname,
-                            avatarPath = profile.avatarPath,
-                            updatedAt = profile.updatedAt,
-                        ),
-                        size = 64.dp,
-                    )
-                }
+                AccountAvatarBadge(
+                    account = activeAccount.copy(
+                        nickname = profile.nickname,
+                        avatarPath = profile.avatarPath,
+                        updatedAt = profile.updatedAt,
+                    ),
+                    size = 52.dp,
+                    modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "更换头像", onClick = avatarPicker),
+                )
                 Row(
-                    Modifier.weight(1f).clip(YuukaShapes.control)
-                        .clickable(role = Role.Button, onClickLabel = "切换账号") { switchingAccount = true }
-                        .padding(vertical = 8.dp),
+                    Modifier.weight(1f).height(48.dp).clip(YuukaShapes.control)
+                        .clickable(role = Role.Button, onClickLabel = "编辑资料") { editing = true },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
                 ) {
@@ -342,96 +329,74 @@ fun ProfileSyncContent(
                         style = YuukaType.title,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f, fill = false),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
-                        accounts.filterNot { it.id == activeAccount.id }.take(2).forEach { account ->
-                            AccountAvatarBadge(account, 32.dp, Modifier.border(2.dp, colors.surface, CircleShape))
-                        }
-                    }
-                    Icon(YuukaIcons.ChevronRight, "切换账号", Modifier.size(18.dp).rotate(90f), tint = colors.textSecondary)
+                    Icon(YuukaIcons.Edit, "编辑资料", Modifier.size(16.dp), tint = colors.textSecondary)
                 }
-                Box(
-                    Modifier.size(44.dp).clip(CircleShape).background(colors.accentSoft)
-                        .clickable(role = Role.Button) { showCreateAccountDialog = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(YuukaIcons.Plus, "新建账号", Modifier.size(21.dp), tint = colors.accent)
-                }
+                GlassButton("切换账号", { switchingAccount = true }, tone = GlassButtonTone.Tonal)
             }
-            Spacer(Modifier.height(YuukaSpacing.md))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-            ) {
-                ValueChip(
-                    text = "更换头像",
-                    tint = colors.accentSoft,
-                    textColor = colors.accent,
-                    modifier = Modifier.clip(YuukaShapes.pill).clickable(onClick = avatarPicker),
+            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+            androidx.compose.runtime.key(activeAccount.id) {
+                PasswordManagerSetting(
+                    account = activeAccount.id,
+                    configured = webDavSummary != null && !hasUnsavedWebDav,
+                    onShowToast = onShowToast,
                 )
-                if (profile.avatarPath != null) {
-                    ValueChip(
-                        text = "移除头像",
-                        tint = colors.dangerSoft,
-                        textColor = colors.danger,
-                        modifier = Modifier.clip(YuukaShapes.pill).clickable { removingAvatar = true },
-                    )
-                }
-                if (activeAccount.id != AccountIds.DEFAULT) {
-                    ValueChip(
-                        text = "删除账号",
-                        tint = colors.dangerSoft,
-                        textColor = colors.danger,
-                        modifier = Modifier.clip(YuukaShapes.pill).clickable { showDeleteAccountDialog = true },
-                    )
-                }
             }
-            Spacer(Modifier.height(YuukaSpacing.md))
-
-            GlassTextField(
-                value = nickname,
-                onValueChange = { nickname = it },
-                placeholder = "昵称",
-                leadingIcon = YuukaIcons.Profile,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(Modifier.height(YuukaSpacing.sm))
-
-            GlassTextField(
-                value = bio,
-                onValueChange = { bio = it },
-                placeholder = "签名",
-                leadingIcon = YuukaIcons.Edit,
-                singleLine = false,
-                maxLines = 2,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(Modifier.height(YuukaSpacing.md))
-
-            GlassButton(
-                text = "保存资料",
-                leadingIcon = YuukaIcons.Check,
-                tone = if (hasUnsavedProfile) GlassButtonTone.Primary else GlassButtonTone.Tonal,
-                enabled = hasUnsavedProfile,
-                onClick = {
-                    scope.launch {
-                        onSaveProfile(nickname, bio)
-                        onShowToast("个人资料已保存")
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
 
-        androidx.compose.runtime.key(activeAccount.id) {
-            PasswordManagerSetting(
-                account = activeAccount.id,
-                configured = webDavSummary != null && !hasUnsavedWebDav,
-                onShowToast = onShowToast,
-            )
+        if (editing) {
+            var nickname by remember { mutableStateOf(profile.nickname) }
+            GlassDialog(visible = true, onDismissRequest = { editing = false }) {
+                Text("编辑资料", color = colors.textPrimary, style = YuukaType.title)
+                Spacer(Modifier.height(YuukaSpacing.lg))
+                GlassTextField(
+                    value = nickname,
+                    onValueChange = { nickname = it },
+                    placeholder = "昵称",
+                    leadingIcon = YuukaIcons.Profile,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(YuukaSpacing.md))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                ) {
+                    ValueChip(
+                        text = "更换头像",
+                        tint = colors.accentSoft,
+                        textColor = colors.accent,
+                        modifier = Modifier.clip(YuukaShapes.pill).clickable(onClick = avatarPicker),
+                    )
+                    if (profile.avatarPath != null) {
+                        ValueChip(
+                            text = "移除头像",
+                            tint = colors.dangerSoft,
+                            textColor = colors.danger,
+                            modifier = Modifier.clip(YuukaShapes.pill).clickable { editing = false; removingAvatar = true },
+                        )
+                    }
+                    if (activeAccount.id != AccountIds.DEFAULT) {
+                        ValueChip(
+                            text = "删除账号",
+                            tint = colors.dangerSoft,
+                            textColor = colors.danger,
+                            modifier = Modifier.clip(YuukaShapes.pill).clickable { editing = false; showDeleteAccountDialog = true },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(YuukaSpacing.lg))
+                Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+                    GlassButton("取消", { editing = false }, Modifier.weight(1f), tone = GlassButtonTone.Tonal)
+                    GlassButton("保存", {
+                        scope.launch {
+                            onSaveProfile(nickname)
+                            editing = false
+                            onShowToast("个人资料已保存")
+                        }
+                    }, Modifier.weight(1f), enabled = nickname.isNotBlank())
+                }
+            }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
@@ -454,60 +419,34 @@ fun ProfileSyncContent(
                     style = YuukaType.title,
                     modifier = Modifier.weight(1f),
                 )
-                if (accounts.size > 1) {
-                    ValueChip(
-                        text = "${accounts.size} 账号",
-                        tint = colors.surfaceElevated,
-                        textColor = colors.textSecondary,
-                    )
-                    Spacer(Modifier.width(YuukaSpacing.xs))
-                }
-                val statusLabel = when {
-                    liveResult != null -> if (liveResult!!.success) "同步正常" else "同步异常"
-                    webDavSummary?.lastSyncAt != null -> formatSyncTime(webDavSummary.lastSyncAt)
-                    webDavSummary != null -> "已配置"
-                    else -> "未配置"
-                }
-                val statusTint = when {
-                    liveResult != null && !liveResult!!.success -> colors.dangerSoft
-                    liveResult != null && liveResult!!.success -> colors.accentSoft
-                    webDavSummary?.lastSyncAt != null -> colors.accentSoft
-                    else -> colors.surfaceElevated
-                }
-                val statusTextColor = when {
-                    liveResult != null && !liveResult!!.success -> colors.danger
-                    liveResult != null && liveResult!!.success -> colors.accent
-                    webDavSummary?.lastSyncAt != null -> colors.accent
-                    else -> colors.textSecondary
-                }
+                val error = liveResult?.success == false
                 ValueChip(
-                    text = statusLabel,
-                    tint = statusTint,
-                    textColor = statusTextColor,
+                    text = when {
+                        hasUnsavedWebDav -> "未保存"
+                        error -> "同步异常"
+                        webDavSummary == null -> "未配置"
+                        else -> selectedPreset.displayName
+                    },
+                    tint = if (error) colors.dangerSoft else colors.accentSoft,
+                    textColor = if (error) colors.danger else colors.accent,
                 )
             }
 
             if (webDavSummary != null) {
                 GlassCard(contentPadding = PaddingValues(YuukaSpacing.md)) {
                     val statusMessage = liveResult?.message ?: webDavSummary.lastSyncStatus
-                    if (!statusMessage.isNullOrBlank()) {
-                        val isError = liveResult?.success == false
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(YuukaShapes.control)
-                                .background(if (isError) colors.dangerSoft else colors.surfaceElevated)
-                                .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.sm),
-                        ) {
-                            Text(
-                                text = statusMessage,
-                                color = if (isError) colors.danger else colors.textSecondary,
-                                style = YuukaType.label,
-                            )
-                        }
+                    webDavSummary.lastSyncAt?.let {
+                        Text("上次同步  ${formatSyncTime(it)}", color = colors.textSecondary, style = YuukaType.label)
                         Spacer(Modifier.height(YuukaSpacing.sm))
                     }
-
+                    if (!statusMessage.isNullOrBlank()) {
+                        Text(
+                            text = statusMessage,
+                            color = if (liveResult?.success == false) colors.danger else colors.textPrimary,
+                            style = YuukaType.body,
+                        )
+                        Spacer(Modifier.height(YuukaSpacing.md))
+                    }
                     GlassButton(
                         text = if (isBusy) "正在同步..." else "立即同步",
                         tone = GlassButtonTone.Primary,
@@ -576,62 +515,36 @@ fun ProfileSyncContent(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = YuukaSpacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "服务器配置",
-                    color = colors.textSecondary,
-                    style = YuukaType.label,
-                    modifier = Modifier.weight(1f),
-                )
-                if (hasUnsavedWebDav) {
-                    ValueChip(
-                        text = "未保存",
-                        tint = colors.accentSoft,
-                        textColor = colors.accent,
-                    )
-                }
-            }
-
             GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                ) {
-                    WebDavPresets.all.forEach { preset ->
-                        val selected = preset.id == presetId
-                        Box(
-                            modifier = Modifier
-                                .clip(YuukaShapes.pill)
-                                .background(if (selected) colors.accent else colors.surfaceElevated)
-                                .border(
-                                    0.75.dp,
-                                    if (selected) colors.accent else colors.divider,
-                                    YuukaShapes.pill,
+                Text("服务器配置", color = colors.textPrimary, style = YuukaType.bodyMedium)
+                Spacer(Modifier.height(YuukaSpacing.sm))
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val columns = if (maxWidth >= 440.dp) 4 else 2
+                    FlowRow(maxItemsInEachRow = columns) {
+                        WebDavPresets.all.forEach { preset ->
+                            val selected = preset.id == presetId
+                            Box(
+                                modifier = Modifier.weight(1f).padding(2.dp).clip(YuukaShapes.control)
+                                    .background(if (selected) colors.accentSoft else colors.surfaceSunken)
+                                    .selectable(selected = selected, role = Role.RadioButton) {
+                                        draftUrlsByPreset[presetId] = serverUrl
+                                        presetId = preset.id
+                                        val savedForTarget = savedSnapshot?.takeIf { it.presetId == preset.id }
+                                        serverUrl = draftUrlsByPreset[preset.id]
+                                            ?: savedForTarget?.serverUrl?.takeIf { it.isNotBlank() }
+                                            ?: preset.defaultUrl
+                                        if (remotePath.isBlank()) {
+                                            remotePath = preset.defaultRemotePath
+                                        }
+                                    }.heightIn(min = 48.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    preset.displayName,
+                                    color = if (selected) colors.accent else colors.textSecondary,
+                                    style = YuukaType.label,
                                 )
-                                .clickable {
-                                    draftUrlsByPreset[presetId] = serverUrl
-                                    presetId = preset.id
-                                    val savedForTarget = savedSnapshot?.takeIf { it.presetId == preset.id }
-                                    serverUrl = draftUrlsByPreset[preset.id]
-                                        ?: savedForTarget?.serverUrl?.takeIf { it.isNotBlank() }
-                                        ?: preset.defaultUrl
-                                    if (remotePath.isBlank()) {
-                                        remotePath = preset.defaultRemotePath
-                                    }
-                                }
-                                .padding(horizontal = YuukaSpacing.md, vertical = 6.dp),
-                        ) {
-                            Text(
-                                text = preset.displayName,
-                                color = if (selected) colors.onAccent else colors.textPrimary,
-                                style = YuukaType.label,
-                            )
+                            }
                         }
                     }
                 }
@@ -774,8 +687,8 @@ fun ProfileSyncContent(
         Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
             Text(
                 text = "同步内容",
-                color = colors.textSecondary,
-                style = YuukaType.label,
+                color = colors.textPrimary,
+                style = YuukaType.title,
                 modifier = Modifier.padding(horizontal = YuukaSpacing.xs),
             )
             GlassCard(contentPadding = PaddingValues(0.dp)) {
@@ -879,10 +792,10 @@ fun ProfileSyncContent(
     CreateAccountDialog(
         visible = showCreateAccountDialog,
         onDismiss = { showCreateAccountDialog = false },
-        onCreate = { newName, newBio, avatar ->
+        onCreate = { newName, avatar ->
             showCreateAccountDialog = false
             scope.launch {
-                onCreateAccount(newName, newBio, avatar)
+                onCreateAccount(newName, avatar)
             }
         },
     )

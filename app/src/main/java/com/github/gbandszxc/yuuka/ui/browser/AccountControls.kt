@@ -166,15 +166,6 @@ fun AccountSwitcherDialog(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                if (account.bio.isNotBlank()) {
-                                    Text(
-                                        text = account.bio,
-                                        color = colors.textSecondary,
-                                        style = YuukaType.caption,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
                             }
                             if (isCurrent) {
                                 Box(
@@ -222,13 +213,12 @@ fun AccountSwitcherDialog(
 fun CreateAccountDialog(
     visible: Boolean,
     onDismiss: () -> Unit,
-    onCreate: (nickname: String, bio: String, avatarBytes: ByteArray?) -> Unit,
+    onCreate: (nickname: String, avatarBytes: ByteArray?) -> Unit,
 ) {
     if (!visible) return
     val colors = LocalYuukaColors.current
 
     var nickname by remember(visible) { mutableStateOf("") }
-    var bio by remember(visible) { mutableStateOf("") }
     var avatarBytes by remember(visible) { mutableStateOf<ByteArray?>(null) }
 
     val previewBitmap = remember(avatarBytes) {
@@ -242,7 +232,7 @@ fun CreateAccountDialog(
     val submit = {
         val cleanName = nickname.trim()
         if (cleanName.isNotEmpty()) {
-            onCreate(cleanName, bio.trim(), avatarBytes)
+            onCreate(cleanName, avatarBytes)
         }
     }
 
@@ -295,15 +285,6 @@ fun CreateAccountDialog(
             onValueChange = { nickname = it },
             placeholder = "账号名称",
             leadingIcon = YuukaIcons.Profile,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(YuukaSpacing.sm))
-        GlassTextField(
-            value = bio,
-            onValueChange = { bio = it },
-            placeholder = "签名",
-            leadingIcon = YuukaIcons.Edit,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),
             modifier = Modifier.fillMaxWidth(),

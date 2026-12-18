@@ -630,13 +630,13 @@ class YuukaRepository(context: Context) {
         return mapEntityToProfile(dbFor(accountId).userProfileDao().get(), accountId)
     }
 
-    suspend fun updateUserProfile(nickname: String, bio: String) {
+    suspend fun updateUserProfile(nickname: String) {
         ensureInitialized()
         val accountId = _activeAccountId.value
         val existing = dbFor(accountId).userProfileDao().get()
         val now = System.currentTimeMillis()
         val cleanNickname = nickname.trim().ifEmpty { "Yuuka" }
-        val cleanBio = bio.trim()
+        val cleanBio = existing?.bio.orEmpty()
         dbFor(accountId).userProfileDao().upsert(
             UserProfileEntity(
                 id = 1,

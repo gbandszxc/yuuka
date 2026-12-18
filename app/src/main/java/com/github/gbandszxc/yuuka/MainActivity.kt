@@ -712,8 +712,8 @@ private fun YuukaRootHost(
                                 onEditHome = workspaceActions.onEditHome,
                                 isCompactWidth = isCompactWidth,
                                 onSwitchAccount = { accountId -> scope.launch { app.switchAccount(accountId) } },
-                                onCreateAccount = { nick, bio, avatar ->
-                                    app.createAndSwitchAccount(nick, bio, avatar)
+                                onCreateAccount = { nick, avatar ->
+                                    app.createAndSwitchAccount(nick, avatarBytes = avatar)
                                 },
                                 onDeleteAccount = { accountId -> app.deleteAccount(accountId) },
                                 onUpdateSettings = { transform -> app.repository.updateSettings(transform) },
@@ -734,7 +734,7 @@ private fun YuukaRootHost(
                                     webViewDiagnostics = WebViewInspector.inspectSystemWebView(context)
                                 },
                                 onLoadEditableWebDav = { app.repository.getDecryptedWebDavConfig() },
-                                onSaveProfile = { nick, bio -> app.repository.updateUserProfile(nick, bio) },
+                                onSaveProfile = app.repository::updateUserProfile,
                                 onSaveAvatarBytes = { bytes, name ->
                                     app.repository.saveAvatarBytes(bytes, name)
                                 },
@@ -770,12 +770,12 @@ private fun YuukaRootHost(
                                 profile = profile,
                                 webDavSummary = webDavSummary,
                                 onSwitchAccount = { accountId -> scope.launch { app.switchAccount(accountId) } },
-                                onCreateAccount = { nick, bio, avatar ->
-                                    app.createAndSwitchAccount(nick, bio, avatar)
+                                onCreateAccount = { nick, avatar ->
+                                    app.createAndSwitchAccount(nick, avatarBytes = avatar)
                                 },
                                 onDeleteAccount = { accountId -> app.deleteAccount(accountId) },
                                 onLoadEditableConfig = { app.repository.getDecryptedWebDavConfig() },
-                                onSaveProfile = { nick, bio -> app.repository.updateUserProfile(nick, bio) },
+                                onSaveProfile = app.repository::updateUserProfile,
                                 onSaveAvatarBytes = { bytes, name ->
                                     app.repository.saveAvatarBytes(bytes, name)
                                 },

@@ -30,7 +30,6 @@ import com.github.gbandszxc.yuuka.data.repository.SyncResult
 import com.github.gbandszxc.yuuka.data.repository.YuukaRepository
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
-import com.github.gbandszxc.yuuka.ui.components.GlassCard
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.SettingActionRow
@@ -114,17 +113,15 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
     LaunchedEffect(state.locked, state.enabled) {
         if (state.enabled && state.locked && panel == null) open(Panel.Unlock)
     }
-    GlassCard {
-        SettingActionRow(
-            YuukaIcons.Lock, "密码管理器", { open(Panel.Choose) },
-            valueBadge = when {
-                state.pending -> "待同步"
-                !state.enabled -> "系统"
-                state.locked -> "待解锁"
-                else -> "Yuuka · WebDAV"
-            },
-        )
-    }
+    SettingActionRow(
+        YuukaIcons.Lock, "密码管理器", { open(Panel.Choose) },
+        valueBadge = when {
+            state.pending -> "待同步"
+            !state.enabled -> "系统"
+            state.locked -> "待解锁"
+            else -> "Yuuka · WebDAV"
+        },
+    )
     val current = panel ?: return
     val dismiss = { if (!busy) open(null) }
     GlassDialog(true, dismiss, secure = true) {

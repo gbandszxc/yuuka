@@ -119,7 +119,7 @@ fun SettingsHubScreen(
     onEditHome: () -> Unit,
     isCompactWidth: Boolean,
     onSwitchAccount: (String) -> Unit,
-    onCreateAccount: suspend (String, String, ByteArray?) -> Unit,
+    onCreateAccount: suspend (String, ByteArray?) -> Unit,
     onDeleteAccount: suspend (String) -> Unit,
     onUpdateSettings: suspend ((BrowserSettings) -> BrowserSettings) -> Unit,
     onClearBrowsingData: (ClearDataSelection) -> Unit,
@@ -127,7 +127,7 @@ fun SettingsHubScreen(
     onOpenUrl: (String) -> Unit,
     onRefreshWebViewDiagnostics: () -> Unit,
     onLoadEditableWebDav: suspend () -> WebDavConfigEditable?,
-    onSaveProfile: suspend (String, String) -> Unit,
+    onSaveProfile: suspend (String) -> Unit,
     onSaveAvatarBytes: suspend (ByteArray, String) -> Unit,
     onClearAvatar: suspend () -> Unit,
     onSaveWebDavConfig: suspend (
