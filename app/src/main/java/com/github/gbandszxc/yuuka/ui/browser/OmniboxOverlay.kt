@@ -143,16 +143,15 @@ fun OmniboxOverlay(
 
     val pasteAndGo: () -> Unit = {
         val clipboard = context.getSystemService(ClipboardManager::class.java)
-        val clipText = clipboard?.primaryClip
+        val item = clipboard?.primaryClip
             ?.takeIf { it.itemCount > 0 }
             ?.getItemAt(0)
-            ?.coerceToText(context)
-            ?.toString()
-            ?.trim()
-        if (!clipText.isNullOrEmpty()) {
-            submit(clipText)
-        } else {
-            actions.onShowToast("剪贴板为空")
+        val clipText = item?.text?.toString()?.trim()
+            ?: item?.uri?.takeIf { it.scheme == "https" || it.scheme == "http" }?.toString()
+        when {
+            clipText.isNullOrEmpty() -> actions.onShowToast("剪贴板中没有文字或网址")
+            clipText.startsWith("javascript:", ignoreCase = true) -> actions.onShowToast("无法直接运行剪贴板中的脚本")
+            else -> submit(clipText)
         }
     }
 
@@ -202,7 +201,7 @@ fun OmniboxOverlay(
                     .yuukaSystemBarCutoutInsets()
                     .imePadding()
                     .padding(
-                        horizontal = if (state.isCompactWidth) YuukaSpacing.md else YuukaSpacing.xl,
+                        horizontal = if (state.isCompactWidth) YuukaSpacing.sm else YuukaSpacing.xl,
                         vertical = if (state.isCompactWidth) YuukaSpacing.sm else YuukaSpacing.lg,
                     )
                     .clickable(
@@ -383,7 +382,7 @@ private fun SearchEngineAndPasteStrip(
     val colors = LocalYuukaColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GlassButton(
@@ -393,7 +392,6 @@ private fun SearchEngineAndPasteStrip(
         )
         Row(
             modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
         ) {
             SearchEngine.entries.forEach { engine ->
                 val selected = engine == currentEngine
@@ -401,13 +399,14 @@ private fun SearchEngineAndPasteStrip(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(YuukaShapes.pill)
-                        .background(if (selected) colors.glassSelected else colors.glassTint)
+                        .selectable(selected = selected, role = Role.Tab) { onSelectEngine(engine) }
+                        .padding(2.dp)
+                        .background(if (selected) colors.glassSelected else colors.glassTint, YuukaShapes.pill)
                         .border(
                             width = if (selected) 2.dp else 0.75.dp,
                             color = if (selected) colors.accent else colors.divider,
                             shape = YuukaShapes.pill,
-                        )
-                        .selectable(selected = selected, role = Role.Tab) { onSelectEngine(engine) },
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     SearchEngineLogo(engine)
