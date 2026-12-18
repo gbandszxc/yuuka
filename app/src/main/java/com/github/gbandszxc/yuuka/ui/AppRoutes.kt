@@ -26,7 +26,6 @@ sealed interface AppRoute {
     data object Userscripts : AppRoute
     data object Plugins : AppRoute
     data object Settings : AppRoute
-    data object WebViewManager : AppRoute
     data object ProfileSync : AppRoute
     data object HelpFaq : AppRoute
 }

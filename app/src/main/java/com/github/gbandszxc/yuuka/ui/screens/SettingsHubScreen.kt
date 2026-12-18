@@ -1,30 +1,30 @@
 package com.github.gbandszxc.yuuka.ui.screens
 
-import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -33,6 +33,7 @@ import com.github.gbandszxc.yuuka.ui.components.GlassSlider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,10 +44,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import com.github.gbandszxc.yuuka.R
@@ -75,6 +75,7 @@ import com.github.gbandszxc.yuuka.ui.components.ClearBrowsingDataDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCard
+import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
@@ -82,7 +83,6 @@ import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
 import com.github.gbandszxc.yuuka.ui.components.SettingActionRow
 import com.github.gbandszxc.yuuka.ui.components.SettingSwitchRow
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
-import com.github.gbandszxc.yuuka.ui.components.YuukaLogo
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaMotion
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
@@ -93,13 +93,16 @@ import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-private enum class SettingsTabletCategory(
+private enum class SettingsCategory(
     val title: String,
     val icon: ImageVector,
 ) {
-    ProfileSync("个人与同步", YuukaIcons.Profile),
-    AppearanceMotion("外观与动效", YuukaIcons.MotionWave),
-    BrowsingPrivacy("浏览与隐私", YuukaIcons.Globe),
+    ProfileSync("账号与同步", YuukaIcons.Profile),
+    Appearance("外观与主页", YuukaIcons.SunMoon),
+    Browsing("浏览与搜索", YuukaIcons.Globe),
+    Privacy("隐私与安全", YuukaIcons.Shield),
+    Extensions("脚本与插件", YuukaIcons.Plugin),
+    Library("数据管理", YuukaIcons.Archive),
     WebViewCore("WebView 内核", YuukaIcons.WebViewChip),
     HelpAbout("帮助与关于", YuukaIcons.Help),
 }
@@ -154,9 +157,12 @@ fun SettingsHubScreen(
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
 
+    var selected by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
+    val category = if (isCompactWidth) selected else selected ?: SettingsCategory.Appearance
+    val showDetailOnly = isCompactWidth && category != null
     var showCredits by rememberSaveable { mutableStateOf(false) }
     if (showCredits) {
-        androidx.activity.compose.BackHandler { showCredits = false }
+        BackHandler { showCredits = false }
         OpenSourceCredits(onBack = { showCredits = false }, onOpenUrl = onOpenUrl)
         return
     }
@@ -164,32 +170,36 @@ fun SettingsHubScreen(
     var showCustomUaDialog by remember { mutableStateOf(false) }
     var showClearDataDialog by remember { mutableStateOf(false) }
     var showMenuCustomizeDialog by remember { mutableStateOf(false) }
-    var selectedTabletCategory by rememberSaveable {
-        mutableStateOf(SettingsTabletCategory.ProfileSync)
-    }
+
+    BackHandler(enabled = showDetailOnly) { selected = null }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .yuukaCanvasBackdrop(),
+        modifier = modifier.fillMaxSize().yuukaCanvasBackdrop(),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         GlassTopBar(
-            title = "设置",
-            onBack = onBack,
+            title = if (isCompactWidth) category?.title ?: "设置" else "设置",
+            onBack = { if (showDetailOnly) selected = null else onBack() },
             actions = {
-                ValueChip(text = "v${BuildConfig.VERSION_NAME}", modifier = Modifier.clip(YuukaShapes.pill).clickable(onClick = onCheckAppUpdate))
+                if (category == SettingsCategory.WebViewCore) {
+                    GlassCircleButton(YuukaIcons.Refresh, "刷新", onRefreshWebViewDiagnostics)
+                } else if (!showDetailOnly) {
+                    Box(
+                        Modifier.clip(YuukaShapes.pill).clickable(onClick = onCheckAppUpdate).height(48.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ValueChip(text = "v${BuildConfig.VERSION_NAME}")
+                    }
+                }
             },
         )
 
-        if (isCompactWidth) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
-                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.lg),
-            ) {
+        SettingsPanes(
+            isCompactWidth = isCompactWidth,
+            category = category,
+            onSelect = { selected = it },
+            modifier = Modifier.weight(1f),
+            index = { onSelect ->
                 ProfileHeaderCard(
                     activeAccount = activeAccount.copy(
                         nickname = profile.nickname.ifBlank { activeAccount.nickname },
@@ -198,26 +208,61 @@ fun SettingsHubScreen(
                     ),
                     accountsCount = accounts.size,
                     webDavSummary = webDavSummary,
-                    onClick = { onOpenRoute(AppRoute.ProfileSync) },
+                    onClick = { onSelect(SettingsCategory.ProfileSync) },
                 )
-
-                AppearanceMotionCard(
+                SettingsIndex(
                     settings = settings,
-                    onThemeChange = { mode ->
-                        scope.launch { onUpdateSettings { it.copy(themeMode = mode) } }
-                    },
-                    onMotionChange = { preset ->
-                        scope.launch { onUpdateSettings { it.copy(motionPreset = preset) } }
-                    },
+                    webViewDiagnostics = webViewDiagnostics,
+                    scriptUpdates = scriptUpdates,
+                    onSelect = onSelect,
                 )
-
-                HomeCustomizationCard(
-                    settings = settings,
-                    onEditHome = onEditHome,
-                    onOpenMenuCustomize = { showMenuCustomizeDialog = true },
+            },
+        ) { current ->
+            when (current) {
+                SettingsCategory.ProfileSync -> ProfileSyncContent(
+                    accounts = accounts,
+                    activeAccount = activeAccount,
+                    profile = profile,
+                    webDavSummary = webDavSummary,
+                    onSwitchAccount = onSwitchAccount,
+                    onCreateAccount = onCreateAccount,
+                    onDeleteAccount = onDeleteAccount,
+                    onLoadEditableConfig = onLoadEditableWebDav,
+                    onSaveProfile = onSaveProfile,
+                    onSaveAvatarBytes = onSaveAvatarBytes,
+                    onClearAvatar = onClearAvatar,
+                    onSaveWebDavConfig = onSaveWebDavConfig,
+                    onClearWebDavConfig = onClearWebDavConfig,
+                    onTestWebDav = onTestWebDav,
+                    onSyncBidirectional = onSyncBidirectional,
+                    onUploadBackup = onUploadBackup,
+                    onRestoreBackup = onRestoreBackup,
+                    onShowToast = onShowToast,
                 )
+                SettingsCategory.WebViewCore -> WebViewManagerContent(
+                    diagnostics = webViewDiagnostics,
+                    onRefreshDiagnostics = onRefreshWebViewDiagnostics,
+                    onOpenUrl = onOpenUrl,
+                    onShowToast = onShowToast,
+                )
+                SettingsCategory.Appearance -> {
+                    AppearanceMotionCard(
+                        settings = settings,
+                        onThemeChange = { mode ->
+                            scope.launch { onUpdateSettings { it.copy(themeMode = mode) } }
+                        },
+                        onMotionChange = { preset ->
+                            scope.launch { onUpdateSettings { it.copy(motionPreset = preset) } }
+                        },
+                    )
 
-                BrowsingSettingsCard(
+                    HomeCustomizationCard(
+                        settings = settings,
+                        onEditHome = onEditHome,
+                        onOpenMenuCustomize = { showMenuCustomizeDialog = true },
+                    )
+                }
+                SettingsCategory.Browsing -> BrowsingSettingsCard(
                     settings = settings,
                     onSearchPreview = { mode -> scope.launch { onUpdateSettings { it.copy(searchPreview = mode) } } },
                     onOpenSearchEngineDialog = { showSearchEngineDialog = true },
@@ -231,6 +276,9 @@ fun SettingsHubScreen(
                     onTextZoomChange = { zoom ->
                         scope.launch { onUpdateSettings { it.copy(textZoomPercent = zoom) } }
                     },
+                )
+                SettingsCategory.Privacy -> PrivacySettingsCard(
+                    settings = settings,
                     onJavaScriptChange = { enabled ->
                         scope.launch { onUpdateSettings { it.copy(javaScriptEnabled = enabled) } }
                     },
@@ -242,165 +290,14 @@ fun SettingsHubScreen(
                     },
                     onRequestClearData = { showClearDataDialog = true },
                 )
-
-                ExtensionsToolsCard(
-                    webViewDiagnostics = webViewDiagnostics,
-                    scriptUpdates = scriptUpdates,
-                    enabledPluginsCount = enabledPluginsCount,
-                    onOpenRoute = onOpenRoute,
-                )
-
-                HelpAboutCard(
+                SettingsCategory.Extensions -> ExtensionsCard(scriptUpdates, enabledPluginsCount, onOpenRoute)
+                SettingsCategory.Library -> LibraryCard(onOpenRoute)
+                SettingsCategory.HelpAbout -> HelpAboutCard(
                     onCheckUpdate = onCheckAppUpdate,
                     onOpenUrl = onOpenUrl,
                     onCredits = { showCredits = true },
                     onOpenHelp = { onOpenRoute(AppRoute.HelpFaq) },
                 )
-
-                Spacer(Modifier.navigationBarsPadding())
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
-                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.lg),
-            ) {
-                TabletCategorySidebar(
-                    selected = selectedTabletCategory,
-                    onSelect = { selectedTabletCategory = it },
-                    scriptUpdates = scriptUpdates,
-                    enabledPluginsCount = enabledPluginsCount,
-                    onOpenRoute = onOpenRoute,
-                    modifier = Modifier
-                        .width(280.dp)
-                        .fillMaxHeight()
-                        .navigationBarsPadding(),
-                )
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                ) {
-                    when (selectedTabletCategory) {
-                        SettingsTabletCategory.ProfileSync -> {
-                            ProfileSyncContent(
-                                accounts = accounts,
-                                activeAccount = activeAccount,
-                                profile = profile,
-                                webDavSummary = webDavSummary,
-                                onSwitchAccount = onSwitchAccount,
-                                onCreateAccount = onCreateAccount,
-                                onDeleteAccount = onDeleteAccount,
-                                onLoadEditableConfig = onLoadEditableWebDav,
-                                onSaveProfile = onSaveProfile,
-                                onSaveAvatarBytes = onSaveAvatarBytes,
-                                onClearAvatar = onClearAvatar,
-                                onSaveWebDavConfig = onSaveWebDavConfig,
-                                onClearWebDavConfig = onClearWebDavConfig,
-                                onTestWebDav = onTestWebDav,
-                                onSyncBidirectional = onSyncBidirectional,
-                                onUploadBackup = onUploadBackup,
-                                onRestoreBackup = onRestoreBackup,
-                                onShowToast = onShowToast,
-                            )
-                        }
-
-                        SettingsTabletCategory.AppearanceMotion -> {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.lg),
-                            ) {
-                                AppearanceMotionCard(
-                                    settings = settings,
-                                    onThemeChange = { mode ->
-                                        scope.launch { onUpdateSettings { it.copy(themeMode = mode) } }
-                                    },
-                                    onMotionChange = { preset ->
-                                        scope.launch { onUpdateSettings { it.copy(motionPreset = preset) } }
-                                    },
-                                )
-                                HomeCustomizationCard(
-                                    settings = settings,
-                                    onEditHome = onEditHome,
-                                    onOpenMenuCustomize = { showMenuCustomizeDialog = true },
-                                )
-                                Spacer(Modifier.navigationBarsPadding())
-                            }
-                        }
-
-                        SettingsTabletCategory.BrowsingPrivacy -> {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.lg),
-                            ) {
-                                BrowsingSettingsCard(
-                                    settings = settings,
-                                    onSearchPreview = { mode -> scope.launch { onUpdateSettings { it.copy(searchPreview = mode) } } },
-                                    onOpenSearchEngineDialog = { showSearchEngineDialog = true },
-                                    onSelectUaMode = { mode ->
-                                        scope.launch { onUpdateSettings { it.copy(defaultUaMode = mode) } }
-                                        if (mode == UserAgentMode.Custom && settings.customUa.isBlank()) {
-                                            showCustomUaDialog = true
-                                        }
-                                    },
-                                    onOpenCustomUaDialog = { showCustomUaDialog = true },
-                                    onTextZoomChange = { zoom ->
-                                        scope.launch { onUpdateSettings { it.copy(textZoomPercent = zoom) } }
-                                    },
-                                    onJavaScriptChange = { enabled ->
-                                        scope.launch { onUpdateSettings { it.copy(javaScriptEnabled = enabled) } }
-                                    },
-                                    onAcceptCookiesChange = { enabled ->
-                                        scope.launch { onUpdateSettings { it.copy(acceptCookies = enabled) } }
-                                    },
-                                    onBlockThirdPartyCookiesChange = { enabled ->
-                                        scope.launch { onUpdateSettings { it.copy(blockThirdPartyCookies = enabled) } }
-                                    },
-                                    onRequestClearData = { showClearDataDialog = true },
-                                )
-                                ExtensionsToolsCard(
-                                    webViewDiagnostics = webViewDiagnostics,
-                                    scriptUpdates = scriptUpdates,
-                                    enabledPluginsCount = enabledPluginsCount,
-                                    onOpenRoute = onOpenRoute,
-                                )
-                                Spacer(Modifier.navigationBarsPadding())
-                            }
-                        }
-
-                        SettingsTabletCategory.WebViewCore -> {
-                            WebViewManagerContent(
-                                diagnostics = webViewDiagnostics,
-                                onRefreshDiagnostics = onRefreshWebViewDiagnostics,
-                                onOpenUrl = onOpenUrl,
-                                onShowToast = onShowToast,
-                            )
-                        }
-
-                        SettingsTabletCategory.HelpAbout -> {
-                            Column(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-                            ) {
-                                HelpAboutCard(
-                                    onCheckUpdate = onCheckAppUpdate,
-                                    onOpenUrl = onOpenUrl,
-                                    onCredits = { showCredits = true },
-                                )
-                                HelpFaqContent(
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -416,7 +313,10 @@ fun SettingsHubScreen(
             Text("搜索引擎", color = colors.textPrimary, style = YuukaType.headline)
             Spacer(Modifier.height(YuukaSpacing.md))
 
-            Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs)) {
+            Column(
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+            ) {
                 SearchEngine.entries.forEach { engine ->
                     val isSelected = engine == selectedEngine
                     Row(
@@ -429,7 +329,8 @@ fun SettingsHubScreen(
                                 if (isSelected) colors.accent else colors.divider,
                                 YuukaShapes.control,
                             )
-                            .clickable { selectedEngine = engine }
+                            .selectable(selected = isSelected, role = Role.RadioButton) { selectedEngine = engine }
+                            .heightIn(min = 48.dp)
                             .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.md),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -612,6 +513,7 @@ private fun ProfileHeaderCard(
 ) {
     val colors = LocalYuukaColors.current
     GlassCard(
+        modifier = Modifier.semantics { contentDescription = SettingsCategory.ProfileSync.title },
         onClick = onClick,
         contentPadding = PaddingValues(YuukaSpacing.lg),
     ) {
@@ -697,9 +599,11 @@ private fun AppearanceMotionCard(
                         scaleX = chipScale
                         scaleY = chipScale
                     }
+                    .clickable { motionTestPulse++ }
+                    .heightIn(min = 48.dp)
+                    .padding(vertical = YuukaSpacing.sm)
                     .clip(YuukaShapes.pill)
                     .background(colors.accentSoft)
-                    .clickable { motionTestPulse++ }
                     .padding(horizontal = YuukaSpacing.md, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
@@ -808,10 +712,6 @@ private fun BrowsingSettingsCard(
     onSelectUaMode: (UserAgentMode) -> Unit,
     onOpenCustomUaDialog: () -> Unit,
     onTextZoomChange: (Int) -> Unit,
-    onJavaScriptChange: (Boolean) -> Unit,
-    onAcceptCookiesChange: (Boolean) -> Unit,
-    onBlockThirdPartyCookiesChange: (Boolean) -> Unit,
-    onRequestClearData: () -> Unit,
 ) {
     var zoom by remember(settings.textZoomPercent) { mutableIntStateOf(settings.textZoomPercent) }
     val colors = LocalYuukaColors.current
@@ -874,6 +774,7 @@ private fun BrowsingSettingsCard(
                         .clip(YuukaShapes.control)
                         .background(colors.surfaceSunken)
                         .clickable(onClick = onOpenCustomUaDialog)
+                        .heightIn(min = 48.dp)
                         .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -928,8 +829,19 @@ private fun BrowsingSettingsCard(
                 onValueChangeFinished = { onTextZoomChange(zoom) },
             )
         }
-        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+    }
+}
 
+@Composable
+private fun PrivacySettingsCard(
+    settings: BrowserSettings,
+    onJavaScriptChange: (Boolean) -> Unit,
+    onAcceptCookiesChange: (Boolean) -> Unit,
+    onBlockThirdPartyCookiesChange: (Boolean) -> Unit,
+    onRequestClearData: () -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    GlassCard {
         SettingSwitchRow(
             icon = YuukaIcons.Script,
             title = "JavaScript",
@@ -964,32 +876,13 @@ private fun BrowsingSettingsCard(
 }
 
 @Composable
-private fun ExtensionsToolsCard(
-    webViewDiagnostics: WebViewDiagnostics,
+private fun ExtensionsCard(
     scriptUpdates: Int,
     enabledPluginsCount: Int,
     onOpenRoute: (AppRoute) -> Unit,
 ) {
     val colors = LocalYuukaColors.current
-    val webViewBadge = if (webViewDiagnostics.majorVersion > 0) {
-        val h = when (webViewDiagnostics.health) {
-            WebViewHealth.Modern -> "现代"
-            WebViewHealth.Aging -> "偏旧"
-            WebViewHealth.Outdated -> "过旧"
-            WebViewHealth.Missing -> "缺失"
-        }
-        "v${webViewDiagnostics.majorVersion} · $h"
-    } else {
-        "未检测到"
-    }
     GlassCard {
-        SettingActionRow(
-            icon = YuukaIcons.WebViewChip,
-            title = "WebView 内核",
-            valueBadge = webViewBadge,
-            onClick = { onOpenRoute(AppRoute.WebViewManager) },
-        )
-        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
         SettingActionRow(
             icon = YuukaIcons.Script,
             title = "油猴脚本",
@@ -1003,7 +896,13 @@ private fun ExtensionsToolsCard(
             valueBadge = "$enabledPluginsCount 个已启用",
             onClick = { onOpenRoute(AppRoute.Plugins) },
         )
-        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+    }
+}
+
+@Composable
+private fun LibraryCard(onOpenRoute: (AppRoute) -> Unit) {
+    val colors = LocalYuukaColors.current
+    GlassCard {
         SettingActionRow(
             icon = YuukaIcons.Bookmark,
             title = "书签管理",
@@ -1029,7 +928,7 @@ private fun HelpAboutCard(
     onCheckUpdate: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onCredits: () -> Unit,
-    onOpenHelp: (() -> Unit)? = null,
+    onOpenHelp: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     GlassCard {
@@ -1061,10 +960,8 @@ private fun HelpAboutCard(
         }
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
         SettingActionRow(YuukaIcons.Script, "开源致谢", onCredits)
-        if (onOpenHelp != null) {
-            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-            SettingActionRow(YuukaIcons.Help, "帮助与常见问题", onOpenHelp)
-        }
+        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+        SettingActionRow(YuukaIcons.Help, "帮助与常见问题", onOpenHelp)
     }
 }
 
@@ -1106,122 +1003,131 @@ private fun OpenSourceCredits(onBack: () -> Unit, onOpenUrl: (String) -> Unit) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TabletCategorySidebar(
-    selected: SettingsTabletCategory,
-    onSelect: (SettingsTabletCategory) -> Unit,
-    scriptUpdates: Int,
-    enabledPluginsCount: Int,
-    onOpenRoute: (AppRoute) -> Unit,
-    modifier: Modifier = Modifier,
+private fun SettingsPanes(
+    isCompactWidth: Boolean,
+    category: SettingsCategory?,
+    onSelect: (SettingsCategory) -> Unit,
+    modifier: Modifier,
+    index: @Composable ((SettingsCategory) -> Unit) -> Unit,
+    content: @Composable (SettingsCategory) -> Unit,
 ) {
-    val colors = LocalYuukaColors.current
-    GlassCard(
-        modifier = modifier,
-        contentPadding = PaddingValues(YuukaSpacing.md),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-        ) {
-            SettingsTabletCategory.entries.forEach { cat ->
-                val isSelected = cat == selected
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(YuukaShapes.control)
-                        .background(if (isSelected) colors.accentSoft else colors.surface)
-                        .clickable { onSelect(cat) }
-                        .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.md),
-                    verticalAlignment = Alignment.CenterVertically,
+    val menuScroll = rememberScrollState()
+    BoxWithConstraints(modifier.widthIn(max = 1080.dp).fillMaxWidth()) {
+        val sidebarWidth = (maxWidth * 0.31f).coerceIn(192.dp, 280.dp)
+        Row(Modifier.fillMaxSize()) {
+            if (category == null || !isCompactWidth) {
+                Column(
+                    modifier = (if (isCompactWidth) Modifier.fillMaxWidth() else Modifier.width(sidebarWidth))
+                        .verticalScroll(menuScroll)
+                        .navigationBarsPadding()
+                        .padding(start = YuukaSpacing.lg, end = if (isCompactWidth) YuukaSpacing.lg else 0.dp)
+                        .padding(vertical = YuukaSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.lg),
                 ) {
-                    Icon(
-                        imageVector = cat.icon,
-                        contentDescription = null,
-                        tint = if (isSelected) colors.accent else colors.textSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(YuukaSpacing.md))
-                    Text(
-                        text = cat.title,
-                        color = if (isSelected) colors.accent else colors.textPrimary,
-                        style = YuukaType.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (category == null) index(onSelect) else TabletCategorySidebar(category, onSelect)
                 }
             }
-
-            Spacer(Modifier.height(YuukaSpacing.md))
-            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-            Spacer(Modifier.height(YuukaSpacing.md))
-
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-            ) {
-                QuickJumpChip(
-                    icon = YuukaIcons.Bookmark,
-                    label = "书签",
-                    onClick = { onOpenRoute(AppRoute.Bookmarks()) },
-                )
-                QuickJumpChip(
-                    icon = YuukaIcons.History,
-                    label = "历史",
-                    onClick = { onOpenRoute(AppRoute.History) },
-                )
-                QuickJumpChip(
-                    icon = YuukaIcons.Download,
-                    label = "下载",
-                    onClick = { onOpenRoute(AppRoute.Downloads) },
-                )
-                QuickJumpChip(
-                    icon = YuukaIcons.Script,
-                    label = if (scriptUpdates > 0) "脚本 ($scriptUpdates)" else "脚本",
-                    onClick = { onOpenRoute(AppRoute.Userscripts) },
-                )
-                QuickJumpChip(
-                    icon = YuukaIcons.Plugin,
-                    label = "插件 ($enabledPluginsCount)",
-                    onClick = { onOpenRoute(AppRoute.Plugins) },
-                )
+            if (category != null) {
+                key(category) {
+                    if (category == SettingsCategory.ProfileSync || category == SettingsCategory.WebViewCore) {
+                        content(category)
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                                .navigationBarsPadding()
+                                .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.lg),
+                        ) {
+                            content(category)
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun QuickJumpChip(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
+private fun SettingsIndex(
+    settings: BrowserSettings,
+    webViewDiagnostics: WebViewDiagnostics,
+    scriptUpdates: Int,
+    onSelect: (SettingsCategory) -> Unit,
 ) {
     val colors = LocalYuukaColors.current
-    Row(
-        modifier = Modifier
-            .clip(YuukaShapes.pill)
-            .background(colors.surfaceElevated)
-            .border(0.75.dp, colors.divider, YuukaShapes.pill)
-            .clickable(onClick = onClick)
-            .padding(horizontal = YuukaSpacing.md, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = colors.accent,
-            modifier = Modifier.size(14.dp),
-        )
-        Text(
-            text = label,
-            color = colors.textPrimary,
-            style = YuukaType.caption,
-        )
+    val webViewBadge = if (webViewDiagnostics.majorVersion > 0) {
+        val h = when (webViewDiagnostics.health) {
+            WebViewHealth.Modern -> "现代"
+            WebViewHealth.Aging -> "偏旧"
+            WebViewHealth.Outdated -> "过旧"
+            WebViewHealth.Missing -> "缺失"
+        }
+        "v${webViewDiagnostics.majorVersion} · $h"
+    } else {
+        "未检测到"
+    }
+
+    @Composable
+    fun CategoryRow(category: SettingsCategory, badge: String? = null) {
+        SettingActionRow(category.icon, category.title, { onSelect(category) }, valueBadge = badge)
+    }
+
+    @Composable
+    fun Divider() {
+        HorizontalDivider(Modifier.padding(start = 62.dp), color = colors.divider, thickness = 0.5.dp)
+    }
+
+    GlassCard {
+        CategoryRow(SettingsCategory.Appearance, themeLabel(settings.themeMode))
+        Divider()
+        CategoryRow(SettingsCategory.Browsing, searchEngineLabel(settings.searchEngine))
+        Divider()
+        CategoryRow(SettingsCategory.Privacy)
+    }
+    GlassCard {
+        CategoryRow(SettingsCategory.Extensions, if (scriptUpdates > 0) "$scriptUpdates 个可更新" else null)
+        Divider()
+        CategoryRow(SettingsCategory.Library)
+        Divider()
+        CategoryRow(SettingsCategory.WebViewCore, webViewBadge)
+    }
+    GlassCard {
+        CategoryRow(SettingsCategory.HelpAbout)
+    }
+}
+
+@Composable
+private fun TabletCategorySidebar(
+    selected: SettingsCategory,
+    onSelect: (SettingsCategory) -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    GlassCard(contentPadding = PaddingValues(YuukaSpacing.sm)) {
+        SettingsCategory.entries.forEach { category ->
+            val active = category == selected
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .clip(YuukaShapes.control)
+                    .background(if (active) colors.accentSoft else colors.surface)
+                    .selectable(selected = active, role = Role.Tab) { onSelect(category) }
+                    .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.lg),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+            ) {
+                Icon(
+                    imageVector = category.icon,
+                    contentDescription = null,
+                    tint = if (active) colors.accent else colors.textSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = category.title,
+                    color = if (active) colors.accent else colors.textPrimary,
+                    style = YuukaType.bodyMedium,
+                )
+            }
+        }
     }
 }
 

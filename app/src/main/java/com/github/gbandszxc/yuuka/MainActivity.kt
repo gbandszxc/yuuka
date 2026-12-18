@@ -67,7 +67,6 @@ import com.github.gbandszxc.yuuka.ui.screens.ProfileSyncScreen
 import com.github.gbandszxc.yuuka.ui.screens.SettingsHubScreen
 import com.github.gbandszxc.yuuka.ui.screens.UserscriptInstallDialog
 import com.github.gbandszxc.yuuka.ui.screens.UserscriptsScreen
-import com.github.gbandszxc.yuuka.ui.screens.WebViewManagerScreen
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaMotion
 import com.github.gbandszxc.yuuka.ui.theme.YuukaTheme
 import kotlin.coroutines.cancellation.CancellationException
@@ -297,7 +296,7 @@ private fun YuukaRootHost(
     }
 
     LaunchedEffect(currentRoute) {
-        if (currentRoute is AppRoute.Settings || currentRoute is AppRoute.WebViewManager) {
+        if (currentRoute is AppRoute.Settings) {
             webViewDiagnostics = WebViewInspector.inspectSystemWebView(context)
         }
     }
@@ -722,16 +721,6 @@ private fun YuukaRootHost(
                                 onUploadBackup = { app.repository.uploadToWebDav() },
                                 onRestoreBackup = { app.repository.restoreFromWebDav() },
                                 onCheckAppUpdate = checkAppUpdate,
-                                onShowToast = { app.showToast(it) },
-                                onBack = { popRoute() },
-                            )
-
-                            AppRoute.WebViewManager -> WebViewManagerScreen(
-                                diagnostics = webViewDiagnostics,
-                                onRefreshDiagnostics = {
-                                    webViewDiagnostics = WebViewInspector.inspectSystemWebView(context)
-                                },
-                                onOpenUrl = { url -> openUrlInBrowser(url, newTab = true) },
                                 onShowToast = { app.showToast(it) },
                                 onBack = { popRoute() },
                             )

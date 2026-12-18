@@ -53,52 +53,14 @@ import com.github.gbandszxc.yuuka.browser.webViewDownloadSources
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCard
-import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
-import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
-import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 import kotlinx.coroutines.launch
-
-@Composable
-fun WebViewManagerScreen(
-    diagnostics: WebViewDiagnostics,
-    onRefreshDiagnostics: () -> Unit,
-    onOpenUrl: (String) -> Unit,
-    onShowToast: (String) -> Unit,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .yuukaCanvasBackdrop(),
-    ) {
-        GlassTopBar(
-            title = "WebView 内核",
-            onBack = onBack,
-            actions = {
-                GlassCircleButton(
-                    icon = YuukaIcons.Refresh,
-                    contentDescription = "刷新",
-                    onClick = onRefreshDiagnostics,
-                )
-            },
-        )
-        WebViewManagerContent(
-            diagnostics = diagnostics,
-            onRefreshDiagnostics = onRefreshDiagnostics,
-            onOpenUrl = onOpenUrl,
-            onShowToast = onShowToast,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
