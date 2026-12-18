@@ -193,6 +193,10 @@ class DownloadCoordinator(
         return scope.launch { persistenceSink?.upsertDownload(updated) }
     }
 
+    internal fun forgetFinishedRecords(ids: Set<String>) {
+        _downloads.update { records -> records.filterNot { !it.isActive && it.id in ids } }
+    }
+
     fun deleteDownload(id: String, deleteMediaStoreFile: Boolean = false) {
         val existing = _downloads.value.firstOrNull { it.id == id }
         if (existing != null && (existing.status == DownloadStatus.Running || existing.status == DownloadStatus.Pending)) {

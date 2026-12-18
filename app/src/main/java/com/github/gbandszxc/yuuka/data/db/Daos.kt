@@ -144,6 +144,12 @@ interface HistoryDao {
     @Query("DELETE FROM history WHERE url = :url")
     suspend fun deleteByUrl(url: String)
 
+    @Query("SELECT DISTINCT url FROM history")
+    suspend fun getUrls(): List<String>
+
+    @Query("DELETE FROM history WHERE url IN (:urls)")
+    suspend fun deleteUrls(urls: List<String>)
+
     @Query("DELETE FROM history")
     suspend fun clearAll()
 
@@ -317,6 +323,12 @@ interface DownloadDao {
 
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("SELECT * FROM downloads WHERE status NOT IN ('Pending', 'Running')")
+    suspend fun getFinished(): List<DownloadEntity>
+
+    @Query("DELETE FROM downloads WHERE id IN (:ids) AND status NOT IN ('Pending', 'Running')")
+    suspend fun deleteFinished(ids: List<String>)
 
     @Query("DELETE FROM downloads")
     suspend fun clearAll()

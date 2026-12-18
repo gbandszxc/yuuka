@@ -392,6 +392,23 @@ class YuukaRepository(context: Context) {
         dbFor().historyDao().clearAll()
     }
 
+    suspend fun clearSiteRecords(
+        accountId: String,
+        host: String,
+        selection: ClearDataSelection,
+    ): Set<String> = withContext(Dispatchers.IO) {
+        val db = dbFor(accountId)
+        if (selection.clearHistory) {
+            val history = db.historyDao()
+            history.getUrls().filter { siteHost(it) == host }.chunked(500).forEach { history.deleteUrls(it) }
+        }
+        if (!selection.clearDownloadRecords) return@withContext emptySet()
+        val downloads = db.downloadDao()
+        val ids = downloads.getFinished().filter { siteHost(it.url) == host }.map { it.id }
+        ids.chunked(500).forEach { downloads.deleteFinished(it) }
+        ids.toSet()
+    }
+
     fun observeQuickDials(): Flow<List<QuickDialEntity>> {
         return activeAccountId.flatMapLatest { accountId ->
             dbFor(accountId).quickDialDao().observeActive()
