@@ -176,9 +176,13 @@ private fun SliderRow(
 }
 
 @Composable
-internal fun rememberAvatarPicker(title: String = "裁切头像", onSave: suspend (ByteArray) -> Unit): () -> Unit {
+internal fun rememberAvatarPicker(
+    title: String = "裁切头像",
+    allowUrl: Boolean = false,
+    onSave: suspend (ByteArray) -> Unit,
+): () -> Unit {
     var crop by remember { mutableStateOf<CropSelection?>(null) }
-    val pick = rememberImagePicker { crop = CropSelection(it, 1f) }
+    val pick = rememberImagePicker(allowUrl) { crop = CropSelection(it, 1f) }
     crop?.let { selected ->
         val colors = LocalYuukaColors.current
         val scope = rememberCoroutineScope()

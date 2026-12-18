@@ -10,10 +10,15 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -25,9 +30,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.YuukaApp
+import com.github.gbandszxc.yuuka.data.repository.QuickDialSite
+import com.github.gbandszxc.yuuka.ui.components.GlassButton
+import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.SettingActionRow
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
@@ -45,6 +56,7 @@ internal fun ImageSourceDialog(
     onLaunch: (Intent) -> Unit,
     types: List<String> = listOf("image/*"),
     multiple: Boolean = false,
+    onImageUrl: (() -> Unit)? = null,
 ) {
     val colors = LocalYuukaColors.current
     val context = LocalContext.current
@@ -93,15 +105,20 @@ internal fun ImageSourceDialog(
             })
             HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
             SettingActionRow(YuukaIcons.TabGrid, "其他应用", { otherApps = true })
+            if (onImageUrl != null) {
+                HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+                SettingActionRow(YuukaIcons.Globe, "图片网址", onImageUrl)
+            }
         }
     }
 }
 
 @Composable
-internal fun rememberImagePicker(onPicked: (Bitmap) -> Unit): () -> Unit {
+internal fun rememberImagePicker(allowUrl: Boolean = false, onPicked: (Bitmap) -> Unit): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var choosing by remember { mutableStateOf(false) }
+    var enteringUrl by remember { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
         val uri = result.data?.data ?: result.data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
@@ -113,9 +130,16 @@ internal fun rememberImagePicker(onPicked: (Bitmap) -> Unit): () -> Unit {
             else (context.applicationContext as YuukaApp).showToast("无法读取图片，请更换图片重试")
         }
     }
-    if (choosing) {
+    if (enteringUrl) {
+        ImageUrlDialog(onDismiss = { enteringUrl = false }) { image ->
+            enteringUrl = false
+            choosing = false
+            onPicked(image)
+        }
+    } else if (choosing) {
         ImageSourceDialog(
             onDismiss = { choosing = false },
+            onImageUrl = if (allowUrl) ({ enteringUrl = true }) else null,
             onLaunch = { intent ->
                 runCatching { launcher.launch(intent) }.onSuccess {
                     choosing = false
@@ -126,4 +150,54 @@ internal fun rememberImagePicker(onPicked: (Bitmap) -> Unit): () -> Unit {
         )
     }
     return { choosing = true }
+}
+
+@Composable
+private fun ImageUrlDialog(onDismiss: () -> Unit, onPicked: (Bitmap) -> Unit) {
+    val colors = LocalYuukaColors.current
+    val scope = rememberCoroutineScope()
+    var address by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun load() {
+        if (loading || address.isBlank()) return
+        val url = QuickDialSite.address(address)
+        if (url == null) {
+            error = "请输入有效的 HTTP 或 HTTPS 图片网址"
+            return
+        }
+        loading = true
+        error = null
+        scope.launch {
+            val image = decodeHomeImage { ImageDecoder.createSource(QuickDialSite.downloadIcon(url)) }
+            loading = false
+            if (image != null) onPicked(image)
+            else error = "请使用 16 MB 以内的有效图片直链"
+        }
+    }
+    GlassDialog(true, onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+        ) {
+            Text("图片网址", style = YuukaType.title, color = colors.textPrimary)
+            GlassTextField(
+                value = address,
+                onValueChange = { if (!loading) { address = it; error = null } },
+                placeholder = "https://",
+                leadingIcon = YuukaIcons.Globe,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { load() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            error?.let { Text(it, color = colors.danger, style = YuukaType.label) }
+            Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+                GlassButton("取消", onDismiss, Modifier.weight(1f), tone = GlassButtonTone.Tonal)
+                GlassButton(
+                    if (loading) "加载中…" else "加载图片", ::load, Modifier.weight(1f),
+                    enabled = !loading && address.isNotBlank(),
+                )
+            }
+        }
+    }
 }

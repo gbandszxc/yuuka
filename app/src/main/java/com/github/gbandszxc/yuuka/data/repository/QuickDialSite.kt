@@ -50,6 +50,19 @@ internal object QuickDialSite {
     }
 
     private const val CUSTOM_PREFIX = "data:image/webp;base64,"
+    private const val MAX_IMAGE_BYTES = 16L * 1024 * 1024
+
+    fun downloadIcon(url: HttpUrl): ByteArray {
+        val request = Request.Builder().url(url).header("Accept", "image/*").build()
+        return client.newCall(request).execute().use { response ->
+            check(response.isSuccessful)
+            val body = checkNotNull(response.body)
+            check(body.contentLength() <= MAX_IMAGE_BYTES)
+            response.peekBody(MAX_IMAGE_BYTES + 1).bytes().also {
+                check(it.isNotEmpty() && it.size <= MAX_IMAGE_BYTES)
+            }
+        }
+    }
 
     fun customIcon(bytes: ByteArray): String = CUSTOM_PREFIX + Base64.getEncoder().encodeToString(bytes)
 

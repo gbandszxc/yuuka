@@ -770,7 +770,9 @@ private fun QuickDialEditorDialog(
     val colors = LocalYuukaColors.current
     if (!visible) return
     var customIcon by remember { mutableStateOf(initialIcon?.takeIf(QuickDialSite::isCustom)) }
-    val pickIcon = rememberAvatarPicker("裁切快捷方式图标") { customIcon = QuickDialSite.customIcon(it) }
+    val pickIcon = rememberAvatarPicker("裁切快捷方式图标", allowUrl = true) {
+        customIcon = QuickDialSite.customIcon(it)
+    }
     var title by remember(visible, initialTitle) { mutableStateOf(initialTitle) }
     var url by remember(visible, initialUrl) { mutableStateOf(initialUrl) }
     var confirmingDelete by remember(visible, initialUrl) { mutableStateOf(false) }

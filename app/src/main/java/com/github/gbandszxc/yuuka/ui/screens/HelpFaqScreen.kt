@@ -138,6 +138,13 @@ private val FAQ_ENTRIES = listOf(
             "• 你也可以勾选需要参与同步的数据类型，或按需执行单向「上传备份」与「从云端恢复」。",
     ),
     FaqEntry(
+        id = "image_picker",
+        category = "书签与隐私",
+        question = "如何用图片网址或文件管理器更换首页图标？",
+        answer = "在首页添加或编辑快捷方式，点「自定义图标」或「更换图片」。选择「图片网址」，输入不超过 16 MB 的图片直链，加载后裁切并保存。图标只保存裁切结果，不会跟随原网址更新。\n" +
+            "更换图标、头像和壁纸时，可以从系统相册或文件管理器选图。点「其他应用」可选择支持选图的第三方文件管理器。",
+    ),
+    FaqEntry(
         id = "bookmarks_import",
         category = "书签与隐私",
         question = "如何导入 Chrome / Firefox / Safari 书签并管理多级目录？",
