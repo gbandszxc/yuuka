@@ -7,6 +7,7 @@ import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Bundle
 import android.os.Process
+import android.webkit.MimeTypeMap
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import androidx.activity.BackEventCompat
@@ -137,7 +138,11 @@ class MainActivity : ComponentActivity() {
             pendingFileChooserCallback?.onReceiveValue(null)
             pendingFileChooserCallback = callback
             val types = params?.acceptTypes.orEmpty().flatMap { it.split(',') }
-                .map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
+                .map { it.trim().lowercase() }.filter { it.isNotBlank() }
+                .map { type ->
+                    if (type.startsWith('.')) MimeTypeMap.getSingleton().getMimeTypeFromExtension(type.drop(1)) ?: type
+                    else type
+                }.distinct()
             if (params != null && !params.isCaptureEnabled && types.isNotEmpty() && types.all { it.startsWith("image/") } &&
                 (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN ||
                     params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)
