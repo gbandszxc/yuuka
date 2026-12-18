@@ -547,7 +547,7 @@ private fun buildOmniboxSuggestions(
     }
 
     val lowerQuery = query.lowercase()
-    if (query.isNotEmpty() || preview == SearchPreview.Bookmarks) state.bookmarks
+    if (query.isNotEmpty() || preview.bookmarks) state.bookmarks
         .asSequence()
         .filter { !it.isFolder && it.deletedAt == null && !it.url.isNullOrBlank() }
         .filter {
@@ -569,7 +569,7 @@ private fun buildOmniboxSuggestions(
             }
         }
 
-    if (query.isNotEmpty() || preview == SearchPreview.History) state.history
+    if (query.isNotEmpty() || preview.history) state.history
         .asSequence()
         .filter { it.url.isNotBlank() }
         .filter {

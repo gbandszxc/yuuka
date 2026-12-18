@@ -175,7 +175,7 @@ private val FAQ_ENTRIES = listOf(
         id = "github_web_auto_update",
         category = "版本更新",
         question = "如何通过 GitHub 网页源自动检查与安装应用更新？",
-        answer = "1. Yuuka 在冷启动时及点击「设置 -> 帮助与关于 -> 检查更新」时，会直接解析 GitHub Releases 网页发布页，不依赖 GitHub API 配额。\n" +
+        answer = "1. Yuuka 在冷启动时及点击「设置 -> 检查更新」时，会直接解析 GitHub Releases 网页发布页，不依赖 GitHub API 配额。\n" +
             "2. 检测到更高版本后，会优先匹配当前设备 CPU 架构（如 arm64-v8a）的官方签名安装包，缺省时回退到 universal 包。\n" +
             "3. 下载完成后会自动校验包名、版本号与递增的 versionCode，通过系统安装器覆盖升级；若需手动授权，按系统提示允许「安装未知应用」即可。",
     ),

@@ -104,7 +104,6 @@ private enum class SettingsCategory(
     Extensions("脚本与插件", YuukaIcons.Plugin),
     Library("数据管理", YuukaIcons.Archive),
     WebViewCore("WebView 内核", YuukaIcons.WebViewChip),
-    HelpAbout("帮助与关于", YuukaIcons.Help),
 }
 
 @Composable
@@ -199,6 +198,14 @@ fun SettingsHubScreen(
             category = category,
             onSelect = { selected = it },
             modifier = Modifier.weight(1f),
+            shortcuts = {
+                HelpAboutCard(
+                    onCheckUpdate = onCheckAppUpdate,
+                    onOpenUrl = onOpenUrl,
+                    onCredits = { showCredits = true },
+                    onOpenHelp = { onOpenRoute(AppRoute.HelpFaq) },
+                )
+            },
             index = { onSelect ->
                 ProfileHeaderCard(
                     activeAccount = activeAccount.copy(
@@ -264,7 +271,7 @@ fun SettingsHubScreen(
                 }
                 SettingsCategory.Browsing -> BrowsingSettingsCard(
                     settings = settings,
-                    onSearchPreview = { mode -> scope.launch { onUpdateSettings { it.copy(searchPreview = mode) } } },
+                    onSearchPreview = { change -> scope.launch { onUpdateSettings { it.copy(searchPreview = change(it.searchPreview)) } } },
                     onOpenSearchEngineDialog = { showSearchEngineDialog = true },
                     onSelectUaMode = { mode ->
                         scope.launch { onUpdateSettings { it.copy(defaultUaMode = mode) } }
@@ -292,12 +299,6 @@ fun SettingsHubScreen(
                 )
                 SettingsCategory.Extensions -> ExtensionsCard(scriptUpdates, enabledPluginsCount, onOpenRoute)
                 SettingsCategory.Library -> LibraryCard(onOpenRoute)
-                SettingsCategory.HelpAbout -> HelpAboutCard(
-                    onCheckUpdate = onCheckAppUpdate,
-                    onOpenUrl = onOpenUrl,
-                    onCredits = { showCredits = true },
-                    onOpenHelp = { onOpenRoute(AppRoute.HelpFaq) },
-                )
             }
         }
     }
@@ -707,7 +708,7 @@ private fun AppearanceMotionCard(
 @Composable
 private fun BrowsingSettingsCard(
     settings: BrowserSettings,
-    onSearchPreview: (SearchPreview) -> Unit,
+    onSearchPreview: ((SearchPreview) -> SearchPreview) -> Unit,
     onOpenSearchEngineDialog: () -> Unit,
     onSelectUaMode: (UserAgentMode) -> Unit,
     onOpenCustomUaDialog: () -> Unit,
@@ -723,16 +724,16 @@ private fun BrowsingSettingsCard(
             onClick = onOpenSearchEngineDialog,
         )
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-        Column(Modifier.fillMaxWidth().padding(YuukaSpacing.lg), verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-            Text("打开搜索框时显示", color = colors.textPrimary, style = YuukaType.bodyMedium)
-            GlassSegmentedPill(
-                options = SearchPreview.entries,
-                selected = settings.searchPreview,
-                labelOf = { it.label },
-                onSelect = onSearchPreview,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+        Text(
+            "打开搜索框时显示", color = colors.textSecondary, style = YuukaType.label,
+            modifier = Modifier.padding(start = YuukaSpacing.lg, top = YuukaSpacing.md),
+        )
+        SettingSwitchRow(YuukaIcons.Bookmark, "书签", settings.searchPreview.bookmarks, { checked ->
+            onSearchPreview { it.withSources(bookmarks = checked) }
+        })
+        SettingSwitchRow(YuukaIcons.History, "历史记录", settings.searchPreview.history, { checked ->
+            onSearchPreview { it.withSources(history = checked) }
+        })
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
 
         Column(
@@ -953,8 +954,6 @@ private fun HelpAboutCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("检查更新", style = YuukaType.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                ValueChip("v${BuildConfig.VERSION_NAME}", tint = colors.accentSoft, textColor = colors.accent)
-                Spacer(Modifier.width(YuukaSpacing.xs))
                 Icon(YuukaIcons.Refresh, null, tint = colors.accent, modifier = Modifier.size(16.dp))
             }
         }
@@ -1009,6 +1008,7 @@ private fun SettingsPanes(
     category: SettingsCategory?,
     onSelect: (SettingsCategory) -> Unit,
     modifier: Modifier,
+    shortcuts: @Composable () -> Unit,
     index: @Composable ((SettingsCategory) -> Unit) -> Unit,
     content: @Composable (SettingsCategory) -> Unit,
 ) {
@@ -1026,6 +1026,7 @@ private fun SettingsPanes(
                     verticalArrangement = Arrangement.spacedBy(YuukaSpacing.lg),
                 ) {
                     if (category == null) index(onSelect) else TabletCategorySidebar(category, onSelect)
+                    shortcuts()
                 }
             }
             if (category != null) {
@@ -1091,9 +1092,6 @@ private fun SettingsIndex(
         CategoryRow(SettingsCategory.Library)
         Divider()
         CategoryRow(SettingsCategory.WebViewCore, webViewBadge)
-    }
-    GlassCard {
-        CategoryRow(SettingsCategory.HelpAbout)
     }
 }
 

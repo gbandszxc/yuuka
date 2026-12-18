@@ -150,8 +150,11 @@ enum class ScriptCheckInterval(val label: String, val hours: Long) {
     Manual("手动", 0), SixHours("6 小时", 6), Daily("每天", 24), Weekly("每周", 168),
 }
 
-enum class SearchPreview(val label: String) {
-    None("不显示"), Bookmarks("书签"), History("历史记录"),
+enum class SearchPreview(val bookmarks: Boolean, val history: Boolean) {
+    None(false, false), Bookmarks(true, false), History(false, true), Both(true, true);
+
+    fun withSources(bookmarks: Boolean = this.bookmarks, history: Boolean = this.history) =
+        entries.first { it.bookmarks == bookmarks && it.history == history }
 }
 
 data class BrowserSettings(
