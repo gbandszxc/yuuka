@@ -102,7 +102,7 @@ private val FAQ_ENTRIES = listOf(
             "• 存储接口：GM_getValue / GM_setValue / GM_deleteValue / GM_listValues 及 GM_addValueChangeListener。\n" +
             "• 跨域与下载：GM_xmlhttpRequest（含进度、Cookie 同步、二进制 ArrayBuffer/Blob）与 GM_download。\n" +
             "• 界面与样式：GM_addStyle、GM_addElement、GM_setClipboard、GM_openInTab、GM_notification。\n" +
-            "• 菜单命令：脚本通过 GM_registerMenuCommand 注册的功能入口会出现在网页工具栏菜单的「脚本菜单」中。先选择脚本名，再点击要执行的命令。",
+            "• 在网页工具栏打开「脚本菜单」即可执行脚本通过 GM_registerMenuCommand 注册的命令。多个脚本提供命令时，先选择脚本名。",
     ),
     FaqEntry(
         id = "webdav_jianguoyun",

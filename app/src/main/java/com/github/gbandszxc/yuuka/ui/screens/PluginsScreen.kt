@@ -62,6 +62,7 @@ import org.json.JSONObject
 @Composable
 fun PluginsScreen(
     plugins: List<PluginRuntimeState>,
+    openAdBlock: Boolean,
     onTogglePlugin: (pluginId: String, enabled: Boolean) -> Unit,
     onUpdatePluginConfig: (pluginId: String, configJson: String) -> Unit,
     onShowToast: (String) -> Unit,
@@ -70,10 +71,13 @@ fun PluginsScreen(
 ) {
     val colors = LocalYuukaColors.current
     var configuringPlugin by remember { mutableStateOf<PluginRuntimeState?>(null) }
-    configuringPlugin?.takeIf { it.id == PluginIds.ADBLOCK }?.let { plugin ->
-        AdBlockSettings(plugin, onShowToast, onDismiss = { configuringPlugin = null }) { json ->
+    val adBlock = if (openAdBlock) plugins.find { it.id == PluginIds.ADBLOCK }
+        else configuringPlugin?.takeIf { it.id == PluginIds.ADBLOCK }
+    adBlock?.let { plugin ->
+        val dismiss = { if (openAdBlock) onBack() else configuringPlugin = null }
+        AdBlockSettings(plugin, onShowToast, onDismiss = dismiss) { json ->
             onUpdatePluginConfig(plugin.id, json)
-            configuringPlugin = null
+            dismiss()
             onShowToast("广告拦截规则已保存")
         }
         return

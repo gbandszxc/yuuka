@@ -649,7 +649,8 @@ private fun YuukaRootHost(
                                 onBack = { popRoute() },
                             )
 
-                            AppRoute.Plugins -> PluginsScreen(
+                            AppRoute.Plugins, AppRoute.AdBlock -> PluginsScreen(
+                                openAdBlock = route == AppRoute.AdBlock,
                                 plugins = app.pluginHost.plugins.mapNotNull { pluginStates[it.id] },
                                 onTogglePlugin = { id, enabled ->
                                     app.setPluginEnabled(id, enabled)

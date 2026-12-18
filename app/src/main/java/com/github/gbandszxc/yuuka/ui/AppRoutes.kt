@@ -25,6 +25,7 @@ sealed interface AppRoute {
     data object Downloads : AppRoute
     data object Userscripts : AppRoute
     data object Plugins : AppRoute
+    data object AdBlock : AppRoute
     data object Settings : AppRoute
     data object ProfileSync : AppRoute
     data object HelpFaq : AppRoute
