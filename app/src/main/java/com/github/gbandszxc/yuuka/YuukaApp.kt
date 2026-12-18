@@ -23,10 +23,12 @@ import com.github.gbandszxc.yuuka.browser.DownloadStatus
 import com.github.gbandszxc.yuuka.browser.UserscriptWebViewBridge
 import com.github.gbandszxc.yuuka.browser.WebJsDialogRequest
 import com.github.gbandszxc.yuuka.browser.WebLinkContextTarget
+import com.github.gbandszxc.yuuka.browser.clearSiteData
 import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.data.db.DownloadEntity
 import com.github.gbandszxc.yuuka.data.db.UserscriptEntity
 import com.github.gbandszxc.yuuka.data.db.UserscriptResourceEntity
+import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
 import com.github.gbandszxc.yuuka.data.repository.ThemeMode
 import com.github.gbandszxc.yuuka.data.repository.UserAccount
@@ -44,6 +46,7 @@ import com.github.gbandszxc.yuuka.userscript.UserscriptResourceSpec
 import com.github.gbandszxc.yuuka.userscript.UserscriptRunAt
 import com.github.gbandszxc.yuuka.userscript.UserscriptRuntimeBridge
 import com.github.gbandszxc.yuuka.userscript.UserscriptStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,6 +66,8 @@ import com.github.gbandszxc.yuuka.userscript.ScriptUpdateWorker
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -484,6 +489,36 @@ class YuukaApp : Application() {
                         userscriptRuntimeBridge.clearMenuCommands(removedId)
                     }
                 }
+            }
+        }
+    }
+
+    fun clearSiteData(view: WebView, page: HttpUrl, selection: ClearDataSelection) {
+        val tab = tabManager.activeTab
+        if (tab == null || activeWebView.value !== view || view.url?.toHttpUrlOrNull() != page ||
+            tab.url.toHttpUrlOrNull() != page || tab.isIncognito && (selection.clearHistory || selection.clearDownloadRecords)
+        ) {
+            showToast("网页已变更，请重新打开网站设置")
+            return
+        }
+        val accountId = repository.activeAccountId.value
+        appScope.launch(Dispatchers.Main.immediate) {
+            try {
+                val cleared = view.clearSiteData(page, selection)
+                if (selection.clearHistory || selection.clearDownloadRecords) {
+                    val removed = repository.clearSiteRecords(accountId, page.host, selection)
+                    if (removed.isNotEmpty() && accountId == repository.activeAccountId.value) {
+                        downloadCoordinator.forgetFinishedRecords(removed)
+                    }
+                }
+                if (selection.clearCookies && !selection.clearHistory &&
+                    activeWebView.value === view && view.url?.toHttpUrlOrNull() == page
+                ) view.reload()
+                showToast(if (cleared) "已清除所选网站数据" else "部分网站数据未能清除")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                showToast("未能完成网站数据清理")
             }
         }
     }

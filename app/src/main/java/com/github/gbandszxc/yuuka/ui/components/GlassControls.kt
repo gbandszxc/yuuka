@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
@@ -313,12 +315,17 @@ fun DeleteConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
     confirmLabel: String = "删除",
+    expandName: Boolean = false,
 ) {
     val colors = LocalYuukaColors.current
     GlassDialog(visible = true, onDismissRequest = onDismiss) {
         Text(title, color = colors.textPrimary, style = YuukaType.headline)
         Spacer(Modifier.height(YuukaSpacing.md))
-        Text(name, color = colors.textSecondary, style = YuukaType.body, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text(
+            name, color = colors.textSecondary, style = YuukaType.body,
+            maxLines = if (expandName) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+            modifier = if (expandName) Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()) else Modifier,
+        )
         Spacer(Modifier.height(YuukaSpacing.xl))
         Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md)) {
             GlassButton("取消", onDismiss, Modifier.weight(1f), tone = GlassButtonTone.Tonal)

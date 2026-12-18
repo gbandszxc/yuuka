@@ -103,6 +103,9 @@ data class ClearDataSelection(
     val clearFormData: Boolean = false,
     val clearDownloadRecords: Boolean = false,
 ) {
+    val clearsAllSiteContent: Boolean
+        get() = clearCache && clearCookies && clearSiteStorage
+
     val hasAnySelected: Boolean
         get() = clearHistory ||
             clearCache ||

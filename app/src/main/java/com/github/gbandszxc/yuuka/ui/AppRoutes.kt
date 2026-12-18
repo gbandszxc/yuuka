@@ -18,6 +18,7 @@ import com.github.gbandszxc.yuuka.plugin.ConsoleLogEntry
 import com.github.gbandszxc.yuuka.plugin.PluginRuntimeState
 import com.github.gbandszxc.yuuka.plugin.ReaderArticle
 import com.github.gbandszxc.yuuka.userscript.RegisteredMenuCommand
+import okhttp3.HttpUrl
 
 sealed interface AppRoute {
     data object Browser : AppRoute
@@ -77,6 +78,7 @@ class BrowserWorkspaceActions(
     val onEditHome: () -> Unit,
     val onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     val onUpdateSite: (String, (SiteSettings) -> SiteSettings) -> Unit,
+    val onClearSiteData: (WebView, HttpUrl, ClearDataSelection) -> Unit,
     val onClearBrowsingData: (ClearDataSelection) -> Unit,
     val onSwitchSearchEngine: (SearchEngine) -> Unit,
     val onFindInPage: (String) -> Unit,

@@ -20,12 +20,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.webkit.WebViewFeature
-import com.github.gbandszxc.yuuka.browser.clearSiteData
 import com.github.gbandszxc.yuuka.data.repository.SiteSettings
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
-import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
+import com.github.gbandszxc.yuuka.ui.components.ClearBrowsingDataDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
@@ -60,18 +58,16 @@ internal fun SiteDialog(state: BrowserWorkspaceState, actions: BrowserWorkspaceA
         if (!tab.isLoading && page.isHttps && view.url?.toHttpUrlOrNull() == page) view.certificate?.x509Certificate else null
     }
     var details by remember { mutableStateOf(false) }
-    var clearing by remember { mutableStateOf<Boolean?>(null) }
-    clearing?.let { all ->
-        val domain = page.topPrivateDomain() ?: host
-        DeleteConfirmDialog(
-            title = if (all) "清除网站数据？" else "清除登录信息？",
-            name = if (all) "将清除 $domain 及其子域的 Cookie、缓存和网站存储，并退出登录。"
-                else "将清除 $host 当前页面使用的 Cookie，可能同时退出共享登录的子域。",
-            confirmLabel = "清除",
-            onDismiss = { clearing = null },
-            onConfirm = {
+    var clearing by remember(view, page) { mutableStateOf(false) }
+    if (clearing) {
+        ClearBrowsingDataDialog(
+            visible = true,
+            site = page,
+            incognito = tab.isIncognito,
+            onDismiss = { clearing = false },
+            onConfirm = { selection ->
                 dismiss()
-                view.clearSiteData(page, all, actions.onShowToast)
+                actions.onClearSiteData(view, page, selection)
             },
         )
         return
@@ -149,10 +145,7 @@ internal fun SiteDialog(state: BrowserWorkspaceState, actions: BrowserWorkspaceA
                     Modifier.fillMaxWidth(), tone = GlassButtonTone.Tonal)
             }
             HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-            SettingActionRow(YuukaIcons.Trash, "清除登录 Cookie", { clearing = false }, iconTint = colors.danger)
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
-                SettingActionRow(YuukaIcons.Trash, "清除网站全部数据", { clearing = true }, iconTint = colors.danger)
-            }
+            SettingActionRow(YuukaIcons.Trash, "清除网站数据", { clearing = true }, iconTint = colors.danger)
         }
     }
 }
