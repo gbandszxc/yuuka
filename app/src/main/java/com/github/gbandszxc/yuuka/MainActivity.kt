@@ -55,6 +55,7 @@ import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.browser.BrowserWorkspace
 import com.github.gbandszxc.yuuka.ui.components.GlassToastPill
 import com.github.gbandszxc.yuuka.ui.components.rememberAppUpdateChecker
+import com.github.gbandszxc.yuuka.ui.screens.BookmarkEditor
 import com.github.gbandszxc.yuuka.ui.screens.BookmarksScreen
 import com.github.gbandszxc.yuuka.ui.screens.DownloadsScreen
 import com.github.gbandszxc.yuuka.ui.screens.HelpFaqScreen
@@ -336,10 +337,11 @@ private fun YuukaRootHost(
     val sniffedMedia = remember(sniffedMediaByTab, activeTab?.id) {
         activeTab?.id?.let { sniffedMediaByTab[it] }.orEmpty()
     }
-    val isCurrentPageBookmarked = remember(activeTab?.url, activeTab?.isHome, bookmarks) {
+    var showBookmarkEditor by remember(activeAccount.id, activeTab?.id, activeTab?.url) { mutableStateOf(false) }
+    val pageBookmark = remember(activeTab?.url, activeTab?.isHome, bookmarks) {
         val url = activeTab?.url?.trim().orEmpty()
-        activeTab != null && !activeTab.isHome && url.isNotEmpty() &&
-            bookmarks.any { !it.isFolder && it.url == url }
+        if (activeTab == null || activeTab.isHome || url.isEmpty()) null
+        else bookmarks.firstOrNull { !it.isFolder && it.url == url }
     }
 
     var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
@@ -398,7 +400,7 @@ private fun YuukaRootHost(
                 sniffedMedia = sniffedMedia,
                 devToolsLogs = devToolsLogs,
                 canReopenClosedTab = canReopenClosedTab,
-                isCurrentPageBookmarked = isCurrentPageBookmarked,
+                isCurrentPageBookmarked = pageBookmark != null,
                 isCompactWidth = isCompactWidth,
                 pendingLinkContext = pendingLinkContext,
                 pendingJsDialog = pendingJsDialog,
@@ -421,18 +423,7 @@ private fun YuukaRootHost(
                     onReopenClosedTab = { app.tabManager.reopenLastClosedTab() },
                     onCloseAllIncognito = { app.tabManager.closeAllIncognitoTabs() },
                     onToggleDesktopUa = { app.tabManager.activeTab?.id?.let { app.tabManager.toggleDesktopUa(it) } },
-                    onToggleBookmark = {
-                        val tab = app.tabManager.activeTab
-                        if (tab != null && !tab.isHome && tab.url.isNotBlank()) {
-                            scope.launch {
-                                val added = app.repository.toggleBookmark(
-                                    title = tab.title.ifBlank { tab.url },
-                                    url = tab.url,
-                                )
-                                app.showToast(if (added) "已加入书签" else "已移除书签")
-                            }
-                        }
-                    },
+                    onToggleBookmark = { showBookmarkEditor = true },
                     onAddQuickDial = { title, url ->
                         scope.launch { app.repository.addQuickDial(title, url) }
                     },
@@ -771,6 +762,49 @@ private fun YuukaRootHost(
                     }
                     }
                 }
+            }
+
+            if (showBookmarkEditor && activeTab != null && !activeTab.isHome && activeTab.url.isNotBlank()) {
+                val existing = remember { pageBookmark }
+                BookmarkEditor(
+                    heading = "收藏网页",
+                    bookmarks = bookmarks,
+                    initialTitle = existing?.title ?: activeTab.title.ifBlank { activeTab.url },
+                    initialUrl = activeTab.url,
+                    initialParent = existing?.parentId,
+                    itemId = existing?.id,
+                    onDismiss = { showBookmarkEditor = false },
+                    onSave = { title, url, parentId ->
+                        showBookmarkEditor = false
+                        if (url != null) scope.launch {
+                            if (existing == null) {
+                                app.repository.addBookmark(title, url, parentId)
+                                app.showToast("已加入书签")
+                            } else {
+                                val ok = app.repository.updateBookmark(existing.id, title, url, parentId)
+                                app.showToast(if (ok) "已更新书签" else "书签或目标目录已变更")
+                            }
+                        }
+                    },
+                    onAddHome = { title, url ->
+                        showBookmarkEditor = false
+                        val shortcut = quickDials.firstOrNull { it.url == url }
+                        scope.launch {
+                            if (shortcut == null) app.repository.addQuickDial(title, url)
+                            else app.repository.updateQuickDial(shortcut.id, title, url)
+                            app.showToast(if (shortcut == null) "已添加到主页" else "已更新主页图标")
+                        }
+                    },
+                    onDelete = if (existing == null) null else {
+                        {
+                            showBookmarkEditor = false
+                            scope.launch {
+                                app.repository.deleteBookmarks(setOf(existing.id))
+                                app.showToast("已删除书签")
+                            }
+                        }
+                    },
+                )
             }
 
             UserscriptInstallDialog(

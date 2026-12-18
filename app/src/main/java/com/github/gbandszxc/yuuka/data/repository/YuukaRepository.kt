@@ -288,27 +288,6 @@ class YuukaRepository(context: Context) {
         return dbFor().bookmarkDao().getActiveByUrl(trimmed).isNotEmpty()
     }
 
-    suspend fun toggleBookmark(
-        title: String,
-        url: String,
-        faviconUrl: String? = null,
-    ): Boolean {
-        val trimmed = url.trim()
-        if (trimmed.isEmpty()) return false
-        val dao = dbFor().bookmarkDao()
-        val existing = dao.getActiveByUrl(trimmed)
-        return if (existing.isNotEmpty()) {
-            val now = System.currentTimeMillis()
-            dao.upsertAll(
-                existing.map { it.copy(deletedAt = now, updatedAt = now) },
-            )
-            false
-        } else {
-            addBookmark(title = title, url = trimmed, faviconUrl = faviconUrl)
-            true
-        }
-    }
-
     suspend fun importBookmarksHtml(html: String, targetParentId: String? = null): Int {
         val parsed = BookmarkHtmlCodec.parse(html)
         if (parsed.isEmpty()) return 0
