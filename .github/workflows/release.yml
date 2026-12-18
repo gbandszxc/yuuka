@@ -3,6 +3,10 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      version:
+        description: "版本号（留空沿用 Gradle 配置，输入更高版本自动更新配置）"
+        required: false
+        type: string
       release_body:
         description: "Release 说明（可留空）"
         required: false
@@ -36,7 +40,9 @@ jobs:
       - name: 配置 Gradle 缓存
         uses: gradle/actions/setup-gradle@v4
 
-      - name: 校验仓库版本
+      - name: 确定发布版本并同步 Gradle 配置
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -46,6 +52,21 @@ jobs:
           [string]$code = ($properties -clike 'appVersionCode=*') -creplace '^appVersionCode=', ''
           if ($version -cnotmatch $format) { throw 'appVersionName 必须为 x.y.z，每段最多三位且无前导零。' }
           if ($code -notmatch '^[1-9][0-9]{0,9}$' -or [long]$code -gt 2100000000) { throw 'appVersionCode 超出 Android 发布范围。' }
+
+          $requested = "$env:VERSION_INPUT".Trim()
+          if ($requested -and $requested -cne $version) {
+            if ($requested -cnotmatch $format) { throw '版本号必须为 x.y.z，每段最多三位且无前导零。' }
+            $parts = [version]$requested
+            if ($parts -lt [version]$version) { throw "输入版本不能低于配置版本 $version。" }
+            $newCode = ([long]$parts.Major * 1000000 + $parts.Minor * 1000 + $parts.Build) * 1000 + 1
+            if ($newCode -le [long]$code -or $newCode -gt 2100000000) { throw "生成的版本码 $newCode 必须大于 $code 且不超过 2100000000。" }
+            $version = $requested
+            $code = $newCode
+            $properties -creplace '^appVersionName=.*', "appVersionName=$version" -creplace '^appVersionCode=.*', "appVersionCode=$code" |
+              Set-Content -LiteralPath gradle.properties -Encoding utf8NoBOM
+            git -c 'user.name=github-actions[bot]' -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com' `
+              commit -m "chore(release): 将应用版本提升至 $version" -- gradle.properties
+          }
 
           $latest = git tag --list | Where-Object { $_ -cmatch $format } |
             ForEach-Object { [version]$_ } | Sort-Object -Descending | Select-Object -First 1
@@ -104,7 +125,7 @@ jobs:
             }
           }
           if ($env:RELEASE_TAG_EXISTS -eq 'True') { return }
-          git push origin "HEAD:refs/tags/$env:RELEASE_TAG"
+          git push --atomic origin HEAD:refs/heads/main "HEAD:refs/tags/$env:RELEASE_TAG"
 
       - name: 创建或更新 Release
         env:
