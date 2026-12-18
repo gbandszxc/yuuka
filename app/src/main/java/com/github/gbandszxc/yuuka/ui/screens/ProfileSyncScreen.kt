@@ -426,6 +426,12 @@ fun ProfileSyncContent(
             )
         }
 
+        PasswordManagerSetting(
+            account = activeAccount.id,
+            configured = webDavSummary != null && !hasUnsavedWebDav,
+            onShowToast = onShowToast,
+        )
+
         Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
             Row(
                 modifier = Modifier
@@ -918,7 +924,7 @@ fun ProfileSyncContent(
 }
 
 @Composable
-private fun PasswordGlassField(
+internal fun PasswordGlassField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,

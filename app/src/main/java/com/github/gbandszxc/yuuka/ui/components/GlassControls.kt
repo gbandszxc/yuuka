@@ -808,13 +808,18 @@ fun GlassDialog(
     visible: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    secure: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (!visible) return
     val colors = LocalYuukaColors.current
     Dialog(
         onDismissRequest = onDismissRequest,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            securePolicy = if (secure) androidx.compose.ui.window.SecureFlagPolicy.SecureOn
+                else androidx.compose.ui.window.SecureFlagPolicy.Inherit,
+        ),
     ) {
         Box(
             modifier = Modifier

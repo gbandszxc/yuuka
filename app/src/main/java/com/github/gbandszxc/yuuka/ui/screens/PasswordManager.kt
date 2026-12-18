@@ -1,0 +1,213 @@
+package com.github.gbandszxc.yuuka.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.github.gbandszxc.yuuka.data.crypto.SiteLogin
+import com.github.gbandszxc.yuuka.data.repository.PasswordState
+import com.github.gbandszxc.yuuka.data.repository.SyncResult
+import com.github.gbandszxc.yuuka.data.repository.YuukaRepository
+import com.github.gbandszxc.yuuka.ui.components.GlassButton
+import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
+import com.github.gbandszxc.yuuka.ui.components.GlassCard
+import com.github.gbandszxc.yuuka.ui.components.GlassDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassTextField
+import com.github.gbandszxc.yuuka.ui.components.SettingActionRow
+import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
+import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
+import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
+import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
+import com.github.gbandszxc.yuuka.ui.theme.YuukaType
+import kotlinx.coroutines.launch
+
+private enum class Panel { Choose, Create, Unlock, Edit, Delete }
+
+@Composable
+internal fun PasswordManagerSetting(account: String, configured: Boolean, onShowToast: (String) -> Unit) = key(account) {
+    val store = YuukaRepository.getInstance(LocalContext.current).passwords
+    val state by store.states.collectAsStateWithLifecycle(PasswordState(account))
+    if (state.account != account) return@key
+    val colors = LocalYuukaColors.current
+    val scope = rememberCoroutineScope()
+    var panel by remember { mutableStateOf<Panel?>(null) }
+    var selected by remember { mutableStateOf<SiteLogin?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    fun open(next: Panel?) {
+        panel = next
+        error = ""
+        if (next == null) selected = null
+    }
+    fun execute(action: suspend () -> SyncResult) {
+        if (busy) return
+        busy = true
+        error = ""
+        scope.launch {
+            val result = action()
+            busy = false
+            if (!result.success) error = result.message
+            else if (result.message.isEmpty()) open(if (result.downloadedCount == 0) Panel.Create else Panel.Unlock)
+            else {
+                open(null)
+                onShowToast(result.message)
+            }
+        }
+    }
+
+    LaunchedEffect(state.locked, state.enabled) {
+        if (state.enabled && state.locked && panel == null) open(Panel.Unlock)
+    }
+    GlassCard {
+        SettingActionRow(
+            YuukaIcons.Lock, "密码管理器", { open(Panel.Choose) },
+            valueBadge = when {
+                state.pending -> "待同步"
+                !state.enabled -> "系统"
+                state.locked -> "待解锁"
+                else -> "Yuuka · WebDAV"
+            },
+        )
+    }
+    val current = panel ?: return@key
+    val dismiss = { if (!busy) open(null) }
+    GlassDialog(true, dismiss, secure = true) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+        ) {
+            Text(
+                when (current) {
+                    Panel.Choose -> "密码管理器"
+                    Panel.Create -> "创建主密码"
+                    Panel.Unlock -> "解锁 Yuuka 密码库"
+                    Panel.Edit -> "编辑网站密码"
+                    Panel.Delete -> "删除网站密码？"
+                },
+                color = colors.textPrimary, style = YuukaType.headline,
+            )
+            when (current) {
+                Panel.Choose -> {
+                    GlassButton(
+                        if (!state.enabled) "✓ 系统密码管理器" else "系统密码管理器",
+                        {
+                            if (!state.enabled) open(null)
+                            else if (state.locked) open(Panel.Unlock)
+                            else execute { store.select(account, false) }
+                        },
+                        Modifier.fillMaxWidth(),
+                        tone = if (!state.enabled) GlassButtonTone.Primary else GlassButtonTone.Tonal,
+                        enabled = !busy,
+                    )
+                    GlassButton(
+                        if (state.enabled) "✓ Yuuka · WebDAV 自动同步" else "Yuuka · WebDAV 自动同步",
+                        {
+                            when {
+                                state.locked -> open(Panel.Unlock)
+                                !configured -> error = "请先保存 WebDAV 配置"
+                                !state.exists -> execute { store.prepare(account) }
+                                !state.enabled -> execute { store.select(account, true) }
+                                else -> open(null)
+                            }
+                        },
+                        Modifier.fillMaxWidth(),
+                        tone = if (state.enabled) GlassButtonTone.Primary else GlassButtonTone.Tonal,
+                        enabled = !busy,
+                    )
+                    if (state.enabled) {
+                        val items = state.vault?.logins.orEmpty()
+                        if (state.locked) {
+                            GlassButton("解锁密码库", { open(Panel.Unlock) }, Modifier.fillMaxWidth())
+                        } else {
+                            Text("已保存的密码  " + items.size, color = colors.textSecondary, style = YuukaType.title)
+                            for (item in items) {
+                                Column(Modifier.fillMaxWidth().clickable(enabled = !busy) {
+                                    selected = item
+                                    open(Panel.Edit)
+                                }.padding(vertical = 6.dp)) {
+                                    Text(item.origin, color = colors.textPrimary, style = YuukaType.bodyMedium)
+                                    if (item.username.isNotBlank()) Text(item.username, color = colors.textSecondary)
+                                }
+                            }
+                        }
+                    }
+                }
+                Panel.Create, Panel.Unlock -> {
+                    val create = current == Panel.Create
+                    var master by remember { mutableStateOf("") }
+                    var repeat by remember { mutableStateOf("") }
+                    var saved by remember { mutableStateOf(false) }
+                    if (create) {
+                        Text(
+                            "请单独妥善保存主密码！\n换机或重装时必须输入，遗失后无法找回，Yuuka 也无法解密云端密码。",
+                            Modifier.fillMaxWidth().background(colors.dangerSoft, YuukaShapes.control).padding(14.dp),
+                            color = colors.danger, style = YuukaType.bodyMedium,
+                        )
+                    }
+                    SecretField(master, { master = it }, if (create) "主密码（至少 12 位）" else "输入原主密码")
+                    if (create) {
+                        SecretField(repeat, { repeat = it }, "再次输入主密码")
+                        Row(Modifier.clickable { saved = !saved }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(saved, { saved = it })
+                            Text("我已妥善保存主密码", color = colors.textPrimary, style = YuukaType.body)
+                        }
+                    }
+                    GlassButton(
+                        if (create) "开启并同步" else "解锁",
+                        {
+                            if (create && master != repeat) error = "两次输入的主密码不一致"
+                            else execute { store.unlock(account, master, create) }
+                        },
+                        Modifier.fillMaxWidth(),
+                        enabled = !busy && master.isNotBlank() && (!create || saved && repeat.isNotEmpty()),
+                    )
+                }
+                Panel.Edit, Panel.Delete -> {
+                    val item = selected ?: return@Column
+                    Text(item.origin, color = colors.textPrimary, style = YuukaType.bodyMedium)
+                    if (current == Panel.Edit) {
+                        var user by remember { mutableStateOf(item.username) }
+                        var secret by remember { mutableStateOf(item.password) }
+                        GlassTextField(user, { user = it }, "用户名", Modifier.fillMaxWidth())
+                        SecretField(secret, { secret = it }, "网站密码")
+                        GlassButton("保存并同步", { execute { store.save(account, item.edit(user, secret)) } },
+                            Modifier.fillMaxWidth(), enabled = !busy && secret.isNotEmpty())
+                        GlassButton("删除", { open(Panel.Delete) }, Modifier.fillMaxWidth(), GlassButtonTone.Danger, !busy)
+                    } else {
+                        Text(item.username, color = colors.textSecondary)
+                        GlassButton("确认删除并同步", { execute { store.save(account, item.delete()) } },
+                            Modifier.fillMaxWidth(), GlassButtonTone.Danger, !busy)
+                    }
+                }
+            }
+            if (error.isNotBlank()) Text(error, color = colors.danger, style = YuukaType.bodyMedium)
+            GlassButton(if (busy) "处理中…" else "取消", dismiss, Modifier.fillMaxWidth(), GlassButtonTone.Tonal, !busy)
+        }
+    }
+}
+
+@Composable
+private fun SecretField(value: String, change: (String) -> Unit, hint: String) {
+    var show by remember { mutableStateOf(false) }
+    PasswordGlassField(value, change, hint, show, { show = !show }, Modifier.fillMaxWidth())
+}

@@ -111,6 +111,15 @@ private val FAQ_ENTRIES = listOf(
             "• 在网页工具栏打开「脚本菜单」即可执行脚本通过 GM_registerMenuCommand 注册的命令。多个脚本提供命令时，先选择脚本名。",
     ),
     FaqEntry(
+        id = "webdav_passwords",
+        category = "WebDAV 同步",
+        question = "如何保存网站密码，换机或重装后怎么恢复？",
+        answer = "默认使用系统密码管理器。先保存 WebDAV 配置，再到「个人资料与同步 → 密码管理器」选择 Yuuka。请单独保管主密码，遗失后无法找回。\n" +
+            "在普通标签页的 HTTPS 登录表单中，提交时确认保存，点击密码框时选择账号填充。无痕页、跨域框架及部分自定义登录页不支持。\n" +
+            "密码和管理器选择按账号自动同步，独立于浏览器设置。离线修改可稍后点「立即同步」重试。切回系统会保留加密密码库。\n" +
+            "重装后重新配置同一 WebDAV 目录，点「立即同步」或「从云端恢复」，用原主密码解锁一次。本机解锁密钥由 Android Keystore 保护。系统密码和网站登录状态不会迁移。",
+    ),
+    FaqEntry(
         id = "webdav_jianguoyun",
         category = "WebDAV 同步",
         question = "如何配置坚果云 WebDAV 并获取「应用专用密码」？",
@@ -118,7 +127,7 @@ private val FAQ_ENTRIES = listOf(
             "1. 使用浏览器登录坚果云网页版，进入右上角「账户信息 -> 安全选项」。\n" +
             "2. 在「第三方应用管理」中点击「添加应用密码」，名称填写 Yuuka，生成一段随机应用密码。\n" +
             "3. 回到 Yuuka「个人资料与同步」，选择「坚果云」预设（服务器地址会自动填充为 https://dav.jianguoyun.com/dav/），用户名填坚果云注册邮箱，密码填刚刚生成的应用专用密码。\n" +
-            "4. 点击「测试连接」验证通过后，即可使用双向同步、上传备份或从云端恢复。所有密码均经 Android Keystore 硬件加密后存库。",
+            "4. 点击「测试连接」验证通过后，即可使用双向同步、上传备份或从云端恢复。WebDAV 连接密码由 Android Keystore 保护，仅保存在本机。",
     ),
     FaqEntry(
         id = "webdav_custom",
