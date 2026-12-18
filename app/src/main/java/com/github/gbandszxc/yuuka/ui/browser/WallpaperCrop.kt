@@ -13,7 +13,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Slider
+import com.github.gbandszxc.yuuka.ui.components.GlassSlider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -278,7 +278,7 @@ private fun ImageCrop(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("缩放", color = colors.textPrimary, style = YuukaType.bodyMedium)
-                Slider(
+                GlassSlider(
                     value = zoom,
                     valueRange = 1f..8f,
                     onValueChange = { setCrop(it, center) },
@@ -294,7 +294,7 @@ private fun ImageCrop(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text("不透明度", color = colors.textPrimary, style = YuukaType.bodyMedium)
-                    Slider(
+                    GlassSlider(
                         value = opacity.toFloat(),
                         valueRange = 0f..100f,
                         onValueChange = { opacity = it.roundToInt() },

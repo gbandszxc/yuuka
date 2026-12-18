@@ -9,6 +9,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.material3.Slider
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -365,6 +369,60 @@ fun GlassCard(
             )
             .padding(contentPadding),
         content = content,
+    )
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun GlassSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onValueChangeFinished: (() -> Unit)? = null,
+) {
+    val colors = LocalYuukaColors.current
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val dragging by interactions.collectIsDraggedAsState()
+    val pressure by animateFloatAsState(
+        if (pressed || dragging) 1f else 0f,
+        animationSpec = LocalYuukaMotion.current.pressSpring(),
+        label = "slider-pressure",
+    )
+    val fraction = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        onValueChangeFinished = onValueChangeFinished,
+        valueRange = valueRange,
+        interactionSource = interactions,
+        enabled = enabled,
+        modifier = modifier.height(48.dp).graphicsLayer { alpha = if (enabled) 1f else 0.5f },
+        thumb = {
+            Box(
+                Modifier.size(32.dp, 24.dp).graphicsLayer {
+                    scaleX = 1f + pressure * 0.22f
+                    scaleY = 1f + pressure * 0.26f
+                }.yuukaLiquidGlass(
+                    shape = YuukaShapes.pill,
+                    tint = Color.White.copy(alpha = 0.94f - 0.26f * pressure),
+                    rimWidth = 1.dp,
+                    shadowElevation = 7.dp + 4.dp * pressure,
+                    opticalSheen = true,
+                ).border(0.75.dp, colors.outline, YuukaShapes.pill),
+            )
+        },
+        track = {
+            Box(
+                Modifier.fillMaxWidth().height(7.dp + 3.dp * pressure)
+                    .clip(YuukaShapes.pill).background(colors.textMuted.copy(alpha = 0.26f)),
+            ) {
+                Box(Modifier.fillMaxWidth(fraction).fillMaxHeight()
+                    .background(Brush.horizontalGradient(listOf(colors.accent, colors.accentSecondary))))
+            }
+        },
     )
 }
 

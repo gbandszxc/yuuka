@@ -29,8 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import com.github.gbandszxc.yuuka.ui.components.GlassSlider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -908,6 +907,7 @@ private fun BrowsingSettingsCard(
     onBlockThirdPartyCookiesChange: (Boolean) -> Unit,
     onRequestClearData: () -> Unit,
 ) {
+    var zoom by remember(settings.textZoomPercent) { mutableIntStateOf(settings.textZoomPercent) }
     val colors = LocalYuukaColors.current
     GlassCard {
         SettingActionRow(
@@ -1012,20 +1012,13 @@ private fun BrowsingSettingsCard(
                     style = YuukaType.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
-                ValueChip(text = "${settings.textZoomPercent}%")
+                ValueChip(text = "$zoom%")
             }
-            Slider(
-                value = settings.textZoomPercent.toFloat(),
-                onValueChange = { raw ->
-                    val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(50, 200)
-                    onTextZoomChange(snapped)
-                },
+            GlassSlider(
+                value = zoom.toFloat(),
+                onValueChange = { zoom = ((it / 5f).roundToInt() * 5).coerceIn(50, 200) },
                 valueRange = 50f..200f,
-                colors = SliderDefaults.colors(
-                    thumbColor = colors.accent,
-                    activeTrackColor = colors.accent,
-                    inactiveTrackColor = colors.surfaceSunken,
-                ),
+                onValueChangeFinished = { onTextZoomChange(zoom) },
             )
         }
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
