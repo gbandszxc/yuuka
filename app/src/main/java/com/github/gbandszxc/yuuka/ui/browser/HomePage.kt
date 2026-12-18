@@ -78,6 +78,7 @@ import com.github.gbandszxc.yuuka.data.repository.HomeQuickDialPresets
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
+import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCapsule
@@ -797,6 +798,16 @@ private fun QuickDialEditorDialog(
     val colors = LocalYuukaColors.current
     var title by remember(visible, initialTitle) { mutableStateOf(initialTitle) }
     var url by remember(visible, initialUrl) { mutableStateOf(initialUrl) }
+    var confirmingDelete by remember(visible, initialUrl) { mutableStateOf(false) }
+    if (confirmingDelete && onDelete != null) {
+        DeleteConfirmDialog(
+            title = "删除快捷方式？",
+            name = initialTitle.ifBlank { initialUrl },
+            onDismiss = { confirmingDelete = false },
+            onConfirm = onDelete,
+        )
+        return
+    }
     val submit = {
         val cleanUrl = url.trim()
         if (cleanUrl.isNotEmpty()) {
@@ -908,7 +919,7 @@ private fun QuickDialEditorDialog(
             if (onDelete != null) {
                 GlassButton(
                     text = "删除",
-                    onClick = onDelete,
+                    onClick = { confirmingDelete = true },
                     tone = GlassButtonTone.Danger,
                 )
             }

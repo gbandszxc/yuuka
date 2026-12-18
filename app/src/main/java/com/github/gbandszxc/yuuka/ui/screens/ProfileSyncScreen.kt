@@ -869,32 +869,43 @@ fun ProfileSyncContent(
         }
 
         if (webDavSummary != null) {
+            var confirmingClear by remember(activeAccount.id) { mutableStateOf(false) }
             GlassButton(
                 text = "清除服务器配置",
                 tone = GlassButtonTone.Danger,
                 enabled = !isBusy,
-                onClick = {
-                    scope.launch {
-                        onClearWebDavConfig()
-                        savedSnapshot = null
-                        draftUrlsByPreset.clear()
-                        presetId = defaultPreset.id
-                        serverUrl = defaultPreset.defaultUrl
-                        remotePath = defaultPreset.defaultRemotePath
-                        username = ""
-                        password = ""
-                        syncSettings = true
-                        syncBookmarks = true
-                        syncProfile = true
-                        syncUserscripts = true
-                        syncHome = true
-                        syncHistory = true
-                        liveResult = null
-                        onShowToast("已清除 WebDAV 配置")
-                    }
-                },
+                onClick = { confirmingClear = true },
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (confirmingClear) {
+                DeleteConfirmDialog(
+                    title = "清除服务器配置？",
+                    name = webDavSummary.serverUrl,
+                    confirmLabel = "清除",
+                    onDismiss = { confirmingClear = false },
+                    onConfirm = {
+                        confirmingClear = false
+                        scope.launch {
+                            onClearWebDavConfig()
+                            savedSnapshot = null
+                            draftUrlsByPreset.clear()
+                            presetId = defaultPreset.id
+                            serverUrl = defaultPreset.defaultUrl
+                            remotePath = defaultPreset.defaultRemotePath
+                            username = ""
+                            password = ""
+                            syncSettings = true
+                            syncBookmarks = true
+                            syncProfile = true
+                            syncUserscripts = true
+                            syncHome = true
+                            syncHistory = true
+                            liveResult = null
+                            onShowToast("已清除 WebDAV 配置")
+                        }
+                    },
+                )
+            }
         }
 
         Spacer(Modifier.navigationBarsPadding())

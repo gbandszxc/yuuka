@@ -78,6 +78,21 @@ fun ClearBrowsingDataDialog(
         },
     )
 
+    var confirming by remember { mutableStateOf(false) }
+    if (confirming) {
+        DeleteConfirmDialog(
+            title = "清除所选浏览数据？",
+            name = options.filter { it.checked }.joinToString("、") { it.label },
+            confirmLabel = "清除",
+            onDismiss = { confirming = false },
+            onConfirm = {
+                onConfirm(selection)
+                onDismiss()
+            },
+        )
+        return
+    }
+
     GlassDialog(
         visible = true,
         onDismissRequest = onDismiss,
@@ -184,10 +199,7 @@ fun ClearBrowsingDataDialog(
                 text = "清除所选",
                 tone = GlassButtonTone.Danger,
                 enabled = selection.hasAnySelected,
-                onClick = {
-                    onConfirm(selection)
-                    onDismiss()
-                },
+                onClick = { confirming = true },
                 modifier = Modifier.weight(1f),
             )
         }
