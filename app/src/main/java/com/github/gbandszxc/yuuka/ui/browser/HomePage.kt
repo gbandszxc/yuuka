@@ -2,6 +2,7 @@ package com.github.gbandszxc.yuuka.ui.browser
 
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import androidx.compose.ui.graphics.graphicsLayer
@@ -239,6 +240,7 @@ fun HomePage(
                         engineLabel = state.settings.searchEngine.displayName,
                         contentColor = contentColor,
                         onOpen = onOpenOmnibox,
+                        onShowToast = actions.onShowToast,
                     )
 
                     Spacer(Modifier.height(YuukaSpacing.lg))
@@ -382,9 +384,20 @@ private fun HomeSearchBar(
     engineLabel: String,
     contentColor: Color,
     onOpen: (String) -> Unit,
+    onShowToast: (String) -> Unit,
 ) {
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         result.contents?.trim()?.takeIf { it.isNotEmpty() }?.let(onOpen)
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            scanner.launch(
+                ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                    .setPrompt("将二维码放入框内").setBeepEnabled(false).setOrientationLocked(false),
+            )
+        } else {
+            onShowToast("扫码需要相机权限")
+        }
     }
     GlassCapsule(
         modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().height(50.dp),
@@ -416,10 +429,7 @@ private fun HomeSearchBar(
                 contentDescription = "扫码",
                 tint = contentColor,
                 modifier = Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
-                    scanner.launch(
-                        ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                            .setPrompt("将二维码放入框内").setBeepEnabled(false).setOrientationLocked(false),
-                    )
+                    permission.launch(android.Manifest.permission.CAMERA)
                 }.padding(13.dp),
             )
         }
