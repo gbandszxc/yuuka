@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -153,6 +154,26 @@ fun <T> GlassSegmentedPill(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalYuukaColors.current
+    GlassSegmentedPill(options, selected, onSelect, modifier) { option, isSelected ->
+        Text(
+            text = labelOf(option),
+            color = if (isSelected) colors.textPrimary else colors.textSecondary,
+            style = YuukaType.label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+fun <T> GlassSegmentedPill(
+    options: List<T>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable (T, Boolean) -> Unit,
+) {
+    val colors = LocalYuukaColors.current
     val motion = LocalYuukaMotion.current
     val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
 
@@ -199,20 +220,15 @@ fun <T> GlassSegmentedPill(
                         .weight(1f)
                         .height(34.dp)
                         .clip(YuukaShapes.pill)
-                        .clickable(
+                        .selectable(
+                            selected = isSelected,
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             role = Role.Tab,
                         ) { onSelect(option) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = labelOf(option),
-                        color = if (isSelected) colors.textPrimary else colors.textSecondary,
-                        style = YuukaType.label,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    content(option, isSelected)
                 }
             }
         }

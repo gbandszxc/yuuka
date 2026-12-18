@@ -27,6 +27,8 @@ import com.composables.icons.lucide.HatGlasses
 import com.composables.icons.lucide.History
 import com.composables.icons.lucide.House
 import com.composables.icons.lucide.Image
+import com.composables.icons.lucide.LayoutGrid
+import com.composables.icons.lucide.List
 import com.composables.icons.lucide.Lock
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Menu
@@ -44,12 +46,16 @@ import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.SunMoon
 import com.composables.icons.lucide.Trash2
+import com.composables.icons.lucide.Undo2
 import com.composables.icons.lucide.UserRound
 import com.composables.icons.lucide.UserRoundPlus
 import com.composables.icons.lucide.Users
 import com.composables.icons.lucide.X
 
 object YuukaIcons {
+    val TabGrid: ImageVector get() = Lucide.LayoutGrid
+    val TabList: ImageVector get() = Lucide.List
+    val ReopenTab: ImageVector get() = Lucide.Undo2
     val Back: ImageVector get() = Lucide.ChevronLeft
     val Forward: ImageVector get() = Lucide.ChevronRight
     val Refresh: ImageVector get() = Lucide.RotateCw

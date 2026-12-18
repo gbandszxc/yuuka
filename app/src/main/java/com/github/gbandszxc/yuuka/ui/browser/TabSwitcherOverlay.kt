@@ -57,7 +57,6 @@ import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
-import com.github.gbandszxc.yuuka.ui.components.GlassCapsule
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
@@ -148,104 +147,83 @@ fun TabSwitcherOverlay(
                 Column(modifier = panel) {
                     Row(
                         modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .widthIn(max = 400.dp)
                             .fillMaxWidth()
-                            .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.md),
+                            .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
                     ) {
                         GlassSegmentedPill(
                             options = TabFilterMode.entries,
                             selected = filterMode,
-                            labelOf = { mode ->
-                                when (mode) {
-                                    TabFilterMode.Normal -> "普通 (${normalTabs.size})"
-                                    TabFilterMode.Incognito -> "无痕 (${incognitoTabs.size})"
-                                }
-                            },
                             onSelect = { filterMode = it },
-                            modifier = Modifier
-                                .weight(1f)
-                                .widthIn(max = 280.dp),
-                        )
-
-                        if (filterMode == TabFilterMode.Normal && state.canReopenClosedTab) {
-                            GlassCapsule(
-                                tint = colors.glassTint,
-                                shadowElevation = 8.dp,
-                                opticalSheen = true,
+                            modifier = Modifier.weight(1f),
+                        ) { mode, selected ->
+                            val normal = mode == TabFilterMode.Normal
+                            val count = if (normal) normalTabs.size else incognitoTabs.size
+                            val tint = if (selected) colors.accent else colors.textSecondary
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .height(42.dp)
-                                        .clickable(role = Role.Button) {
-                                            actions.onReopenClosedTab()
-                                            onDismiss()
-                                        }
-                                        .padding(horizontal = YuukaSpacing.md),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = YuukaIcons.Refresh,
-                                        contentDescription = null,
-                                        tint = colors.accent,
-                                        modifier = Modifier.size(15.dp),
-                                    )
-                                    Text(
-                                        text = "恢复关闭",
-                                        color = colors.textPrimary,
-                                        style = YuukaType.label,
-                                    )
-                                }
+                                Icon(
+                                    imageVector = if (normal) YuukaIcons.Globe else YuukaIcons.Incognito,
+                                    contentDescription = if (normal) "普通标签页" else "无痕标签页",
+                                    tint = tint,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = if (count > 99) "99+" else count.toString(),
+                                    color = tint,
+                                    style = YuukaType.label,
+                                    maxLines = 1,
+                                )
                             }
                         }
-
-                        if (filterMode == TabFilterMode.Incognito && incognitoTabs.isNotEmpty()) {
-                            GlassCapsule(
+                        GlassSegmentedPill(
+                            options = listOf(false, true),
+                            selected = listMode,
+                            onSelect = { mode -> actions.onUpdateSettings { it.copy(tabListMode = mode) } },
+                            modifier = Modifier.width(92.dp),
+                        ) { list, selected ->
+                            Icon(
+                                imageVector = if (list) YuukaIcons.TabList else YuukaIcons.TabGrid,
+                                contentDescription = if (list) "列表视图" else "卡片视图",
+                                tint = if (selected) colors.accent else colors.textSecondary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                        if (filterMode == TabFilterMode.Normal) {
+                            GlassCircleButton(
+                                icon = YuukaIcons.ReopenTab,
+                                enabled = state.canReopenClosedTab,
+                                contentDescription = "恢复刚关闭的标签页",
+                                onClick = {
+                                    actions.onReopenClosedTab()
+                                    onDismiss()
+                                },
+                                size = 40.dp,
+                                iconTint = colors.accent,
+                            )
+                        } else {
+                            GlassCircleButton(
+                                icon = YuukaIcons.Trash,
+                                enabled = incognitoTabs.isNotEmpty(),
+                                contentDescription = "关闭全部无痕标签页",
+                                onClick = actions.onCloseAllIncognito,
+                                size = 40.dp,
                                 tint = colors.dangerSoft,
-                                shadowElevation = 6.dp,
-                                opticalSheen = false,
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .height(42.dp)
-                                        .clickable(role = Role.Button) {
-                                            actions.onCloseAllIncognito()
-                                        }
-                                        .padding(horizontal = YuukaSpacing.md),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = YuukaIcons.Trash,
-                                        contentDescription = null,
-                                        tint = colors.danger,
-                                        modifier = Modifier.size(15.dp),
-                                    )
-                                    Text(
-                                        text = "全部清除",
-                                        color = colors.danger,
-                                        style = YuukaType.label,
-                                    )
-                                }
-                            }
+                                iconTint = colors.danger,
+                            )
                         }
-
                         GlassCircleButton(
                             icon = YuukaIcons.Close,
                             contentDescription = "关闭标签页切换器",
                             onClick = onDismiss,
-                            size = 42.dp,
+                            size = 40.dp,
                         )
                     }
-
-                    GlassSegmentedPill(
-                        options = listOf(false, true),
-                        selected = listMode,
-                        labelOf = { if (it) "列表" else "卡片" },
-                        onSelect = { mode -> actions.onUpdateSettings { it.copy(tabListMode = mode) } },
-                        modifier = Modifier.align(Alignment.CenterHorizontally).width(168.dp),
-                    )
                     if (displayedTabs.isEmpty()) {
                         Box(
                             modifier = Modifier
