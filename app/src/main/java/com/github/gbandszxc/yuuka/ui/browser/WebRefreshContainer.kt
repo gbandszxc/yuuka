@@ -5,6 +5,7 @@ import android.view.MotionEvent
 import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,14 +22,17 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.yuukaSystemBarCutoutInsets
 import kotlin.math.abs
 
+private val RefreshDistance = 100.dp
+
 internal class WebRefreshContainer(context: Context, private val onPull: (Float) -> Unit) : FrameLayout(context) {
     private class Pull(val view: WebView, val x: Float, val y: Float) {
         val url = view.url
+        var progress = 0f
         var checking = false
         var allowed = false
     }
 
-    private val threshold = 100 * resources.displayMetrics.density
+    private val threshold = RefreshDistance.value * resources.displayMetrics.density
     private var pull: Pull? = null
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -48,11 +52,18 @@ internal class WebRefreshContainer(context: Context, private val onPull: (Float)
         ) {
             reset()
         } else if (action == MotionEvent.ACTION_MOVE) {
-            if (!current.checking && dy >= threshold * 0.2f) {
+            current.progress = (dy / threshold).coerceAtLeast(0f)
+            if (current.allowed) {
+                onPull(current.progress)
+            } else if (!current.checking && current.progress >= 0.12f) {
                 current.checking = true
-                view.checkPage { current.allowed = it }
+                view.checkPage { allowed ->
+                    if (pull === current && allowed) {
+                        current.allowed = true
+                        onPull(current.progress)
+                    }
+                }
             }
-            if (current.allowed) onPull((dy / threshold).coerceIn(0f, 1f))
         } else {
             reset()
             if (action == MotionEvent.ACTION_UP && dy >= threshold) {
@@ -82,22 +93,31 @@ internal class WebRefreshContainer(context: Context, private val onPull: (Float)
 @Composable
 internal fun BoxScope.WebRefreshIndicator(top: Dp, progress: () -> Float) {
     val colors = LocalYuukaColors.current
-    Icon(
-        imageVector = YuukaIcons.Refresh,
-        contentDescription = null,
-        tint = colors.accent,
+    Box(
         modifier = Modifier.align(Alignment.TopCenter).yuukaSystemBarCutoutInsets()
-            .padding(top = top + 12.dp)
-            .size(40.dp)
-            .graphicsLayer {
-                val fraction = progress()
-                alpha = fraction
-                translationY = (fraction - 1f) * size.height
-                rotationZ = fraction * 360f
-                shadowElevation = 4.dp.toPx()
-                shape = CircleShape
-            }
-            .background(colors.surface, CircleShape)
-            .padding(9.dp),
-    )
+            .padding(top = top)
+            .size(width = 64.dp, height = RefreshDistance + 72.dp)
+            .graphicsLayer { clip = true },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Icon(
+            imageVector = YuukaIcons.Refresh,
+            contentDescription = null,
+            tint = colors.accent,
+            modifier = Modifier.size(40.dp)
+                .graphicsLayer {
+                    val pull = progress()
+                    val extra = (pull - 1f).coerceAtLeast(0f)
+                    val distance = RefreshDistance.toPx() * pull.coerceAtMost(1f) +
+                        60.dp.toPx() * extra / (1f + extra)
+                    alpha = (pull * 4f).coerceAtMost(1f)
+                    translationY = distance - size.height
+                    rotationZ = 360f * pull.coerceAtMost(1f)
+                    shadowElevation = 4.dp.toPx()
+                    shape = CircleShape
+                }
+                .background(colors.surface, CircleShape)
+                .padding(9.dp),
+        )
+    }
 }
