@@ -101,6 +101,11 @@ fun BookmarksScreen(
     val childCounts = remember(bookmarks) { bookmarks.groupingBy { it.parentId }.eachCount() }
     val selecting = selectedIds.isNotEmpty()
 
+    LaunchedEffect(byId) {
+        if (currentFolderId != null && byId[currentFolderId]?.isFolder != true) currentFolderId = null
+        selectedIds = selectedIds.intersect(byId.keys)
+    }
+
     fun back() {
         when {
             selecting -> selectedIds = emptySet()
@@ -581,10 +586,15 @@ internal fun BookmarkEditor(
             GlassButton("取消", onDismiss, Modifier.weight(1f), tone = GlassButtonTone.Tonal)
             GlassButton(
                 text = "保存",
-                enabled = if (isFolder) title.isNotBlank() else url.isNotBlank(),
+                enabled = (if (isFolder) title.isNotBlank() else url.isNotBlank()) &&
+                    (home || parent == null || path.lastOrNull()?.isFolder == true),
                 modifier = Modifier.weight(1f),
                 onClick = {
-                    val cleanUrl = if (isFolder) null else normalizeBookmarkUrl(url)
+                    val cleanUrl = when {
+                        isFolder -> null
+                        url == initialUrl -> url
+                        else -> normalizeBookmarkUrl(url)
+                    }
                     val name = title.trim().ifEmpty { cleanUrl.orEmpty() }
                     if (home && cleanUrl != null) onAddHome?.invoke(name, cleanUrl)
                     else onSave(name, cleanUrl, parent)
