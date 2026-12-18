@@ -647,6 +647,7 @@ class BrowserTabManager(
         }
         liveWebViews.clear()
         savedWebViewBundles.clear()
+        if (_tabs.value.any { it.isIncognito }) cleanupIncognitoProfile()
         scope.cancel()
     }
 

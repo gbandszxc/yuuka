@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -79,6 +81,7 @@ private data class MenuActionSpec(
     val onClick: () -> Unit,
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BrowserMenuSheet(
     visible: Boolean,
@@ -294,6 +297,7 @@ fun BrowserMenuSheet(
 
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = YuukaSpacing.sm)) {
             val columns = if (maxWidth >= 280.dp * LocalDensity.current.fontScale) 5 else 4
+            val pageColumns = if (maxWidth >= 300.dp * LocalDensity.current.fontScale) 2 else 1
             val cellWidth = maxWidth / columns
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = YuukaSpacing.sm),
@@ -339,7 +343,7 @@ fun BrowserMenuSheet(
                 }
                 if (groups.isNotEmpty() || showBlocking) {
                     MenuDivider()
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = pageColumns) {
                         if (groups.isNotEmpty()) {
                             PageAction(YuukaIcons.Script, "脚本菜单", groups.size, Modifier.weight(1f)) {
                                 showScripts = true
@@ -351,6 +355,16 @@ fun BrowserMenuSheet(
                             }
                         }
                     }
+                }
+                MenuDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(YuukaShapes.control)
+                        .clickable(role = Role.Button, onClick = actions.onExitApp),
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(YuukaIcons.Power, null, tint = colors.danger, modifier = Modifier.size(20.dp))
+                    Text("退出应用", color = colors.danger, style = YuukaType.bodyMedium)
                 }
             }
         }

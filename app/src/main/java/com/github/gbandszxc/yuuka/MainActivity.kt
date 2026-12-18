@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Bundle
+import android.os.Process
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import androidx.activity.BackEventCompat
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.github.gbandszxc.yuuka.browser.WebViewInspector
 import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.data.repository.ThemeMode
@@ -56,6 +58,7 @@ import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.browser.BrowserWorkspace
 import com.github.gbandszxc.yuuka.ui.browser.HomeEditor
 import com.github.gbandszxc.yuuka.ui.components.GlassToastPill
+import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.rememberAppUpdateChecker
 import com.github.gbandszxc.yuuka.ui.screens.BookmarkEditor
 import com.github.gbandszxc.yuuka.ui.screens.BookmarksScreen
@@ -80,6 +83,7 @@ class MainActivity : ComponentActivity() {
 
     private var pendingFileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var navigateToBrowserTrigger by mutableStateOf(0)
+    private var exiting = false
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -129,6 +133,7 @@ class MainActivity : ComponentActivity() {
                 app = app,
                 isColdStart = savedInstanceState == null,
                 navigateToBrowserTrigger = navigateToBrowserTrigger,
+                onExitApp = ::exitApp,
                 onThemeModeChanged = { themeMode, useDark ->
                     syncSystemTheme(themeMode, useDark)
                 },
@@ -154,11 +159,24 @@ class MainActivity : ComponentActivity() {
         navigateToBrowserTrigger++
     }
 
+    private fun exitApp() {
+        if (exiting) return
+        exiting = true
+        lifecycleScope.launch {
+            app.prepareExit()
+            finishAndRemoveTask()
+        }
+    }
+
     override fun onDestroy() {
         app.bindFileChooserHandler(null)
         pendingFileChooserCallback?.onReceiveValue(null)
         pendingFileChooserCallback = null
         super.onDestroy()
+        if (exiting && isFinishing) {
+            app.tabManager.destroyAll()
+            Process.killProcess(Process.myPid())
+        }
     }
 
     private fun syncSystemTheme(themeMode: ThemeMode, useDark: Boolean) {
@@ -221,6 +239,7 @@ private fun YuukaRootHost(
     app: YuukaApp,
     isColdStart: Boolean,
     navigateToBrowserTrigger: Int,
+    onExitApp: () -> Unit,
     onThemeModeChanged: (ThemeMode, Boolean) -> Unit,
     onShareUrl: (title: String, url: String) -> Unit,
 ) {
@@ -258,6 +277,7 @@ private fun YuukaRootHost(
     val fullscreenVideoView by app.fullscreenVideoView.collectAsStateWithLifecycle()
     val pendingUserscriptInstallUrl by app.pendingUserscriptInstallUrl.collectAsStateWithLifecycle()
     val downloads by app.downloadCoordinator.downloads.collectAsStateWithLifecycle()
+    var confirmExit by remember { mutableStateOf(false) }
     val accounts by app.repository.observeAccounts().collectAsStateWithLifecycle(emptyList())
     val activeAccount by app.repository.observeActiveAccount().collectAsStateWithLifecycle(
         UserAccount(id = AccountIds.DEFAULT, nickname = "Yuuka"),
@@ -524,6 +544,10 @@ private fun YuukaRootHost(
                     onDismissLinkContext = { app.dismissLinkContext() },
                     onDismissJsDialog = { app.dismissJsDialog() },
                     onExitFullscreenVideo = { app.exitFullscreenVideo() },
+                    onExitApp = {
+                        val active = app.downloadCoordinator.downloads.value.any { it.isActive }
+                        if (active) confirmExit = true else onExitApp()
+                    },
                     onCaptureThumbnail = { app.tabManager.captureActiveThumbnail() },
                     onOpenRoute = { route -> pushRoute(route) },
                     onShowToast = { msg -> app.showToast(msg) },
@@ -808,6 +832,19 @@ private fun YuukaRootHost(
                             else app.repository.updateQuickDial(shortcut.id, title, url, shortcut.favicon?.takeIf(QuickDialSite::isCustom))
                             app.showToast(if (shortcut == null) "已添加到主页" else "已更新主页图标")
                         }
+                    },
+                )
+            }
+
+            if (confirmExit) {
+                DeleteConfirmDialog(
+                    title = "停止下载并退出？",
+                    name = "退出会中断正在进行的下载。",
+                    confirmLabel = "停止并退出",
+                    onDismiss = { confirmExit = false },
+                    onConfirm = {
+                        confirmExit = false
+                        onExitApp()
                     },
                 )
             }

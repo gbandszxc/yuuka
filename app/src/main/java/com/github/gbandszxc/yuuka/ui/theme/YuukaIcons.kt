@@ -38,6 +38,7 @@ import com.composables.icons.lucide.Monitor
 import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Power
 import com.composables.icons.lucide.Puzzle
 import com.composables.icons.lucide.RotateCw
 import com.composables.icons.lucide.ScanLine
@@ -68,6 +69,7 @@ object YuukaIcons {
     val Forward: ImageVector get() = Lucide.ChevronRight
     val Refresh: ImageVector get() = Lucide.RotateCw
     val Close: ImageVector get() = Lucide.X
+    val Power: ImageVector get() = Lucide.Power
     val Plus: ImageVector get() = Lucide.Plus
     val Scan: ImageVector get() = Lucide.ScanLine
     val Search: ImageVector get() = Lucide.Search

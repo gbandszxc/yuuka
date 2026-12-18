@@ -13,6 +13,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.webkit.WebViewFeature
+import androidx.work.await
 import com.github.gbandszxc.yuuka.browser.BrowserTabHostCallbacks
 import com.github.gbandszxc.yuuka.browser.BrowserTabManager
 import com.github.gbandszxc.yuuka.browser.DownloadCoordinator
@@ -47,6 +48,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -471,6 +475,14 @@ class YuukaApp : Application() {
                 }
             }
         }
+    }
+
+    suspend fun prepareExit() {
+        val cancellations = downloadCoordinator.downloads.value.filter { it.isActive }
+            .mapNotNull { downloadCoordinator.cancelDownload(it.id) }
+        withTimeoutOrNull(1000) { cancellations.joinAll() }
+        withTimeoutOrNull(2000) { appScope.coroutineContext[Job]?.cancelAndJoin() }
+        withTimeoutOrNull(2000) { runCatching { ScriptUpdateWorker.schedule(this@YuukaApp, 0).await() } }
     }
 
     fun showToast(message: String, undo: (() -> Unit)? = null) {

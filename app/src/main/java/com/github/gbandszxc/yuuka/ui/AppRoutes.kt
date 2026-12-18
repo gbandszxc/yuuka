@@ -88,6 +88,7 @@ class BrowserWorkspaceActions(
     val onDismissLinkContext: () -> Unit,
     val onDismissJsDialog: () -> Unit,
     val onExitFullscreenVideo: () -> Unit,
+    val onExitApp: () -> Unit,
     val onCaptureThumbnail: () -> Unit,
     val onOpenRoute: (AppRoute) -> Unit,
     val onShowToast: (String) -> Unit,

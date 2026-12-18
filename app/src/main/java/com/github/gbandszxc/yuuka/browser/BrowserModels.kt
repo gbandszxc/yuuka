@@ -82,6 +82,9 @@ data class DownloadRecord(
     val referer: String = "",
     val headersJson: String = "{}",
 ) {
+    val isActive: Boolean
+        get() = status == DownloadStatus.Pending || status == DownloadStatus.Running
+
     val progress: Float
         get() = when {
             status == DownloadStatus.Completed -> 1f

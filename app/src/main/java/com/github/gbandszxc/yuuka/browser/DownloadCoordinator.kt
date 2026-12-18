@@ -183,19 +183,14 @@ class DownloadCoordinator(
         }
     }
 
-    fun cancelDownload(id: String) {
+    fun cancelDownload(id: String): Job? {
         cancelledIds += id
         activeCalls.remove(id)?.cancel()
         activeJobs.remove(id)?.cancel()
-        val existing = _downloads.value.firstOrNull { it.id == id } ?: return
-        if (existing.status == DownloadStatus.Running || existing.status == DownloadStatus.Pending) {
-            val updated = existing.copy(
-                status = DownloadStatus.Cancelled,
-                updatedAtMs = System.currentTimeMillis(),
-            )
-            upsertRecordInMemory(updated)
-            scope.launch { persistenceSink?.upsertDownload(updated) }
-        }
+        val existing = _downloads.value.firstOrNull { it.id == id && it.isActive } ?: return null
+        val updated = existing.copy(status = DownloadStatus.Cancelled, updatedAtMs = System.currentTimeMillis())
+        upsertRecordInMemory(updated)
+        return scope.launch { persistenceSink?.upsertDownload(updated) }
     }
 
     fun deleteDownload(id: String, deleteMediaStoreFile: Boolean = false) {

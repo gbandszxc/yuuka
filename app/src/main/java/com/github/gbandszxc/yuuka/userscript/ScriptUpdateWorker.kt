@@ -5,6 +5,7 @@ import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.Operation
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -28,16 +29,15 @@ class ScriptUpdateWorker(context: Context, params: WorkerParameters) : Coroutine
         private const val NAME = "script-update-check"
         private val lock = Mutex()
 
-        fun schedule(context: Context, hours: Long) {
+        fun schedule(context: Context, hours: Long): Operation {
             val work = WorkManager.getInstance(context)
             if (hours == 0L) {
-                work.cancelUniqueWork(NAME)
-                return
+                return work.cancelUniqueWork(NAME)
             }
             val request = PeriodicWorkRequestBuilder<ScriptUpdateWorker>(hours, TimeUnit.HOURS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            work.enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
+            return work.enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
         }
 
         suspend fun check(app: YuukaApp, onlyId: String? = null): Int = withContext(Dispatchers.IO) {

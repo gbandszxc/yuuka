@@ -68,6 +68,12 @@ private val FAQ_CATEGORIES = listOf(
 
 private val FAQ_ENTRIES = listOf(
     FaqEntry(
+        id = "exit_app",
+        category = "书签与隐私",
+        question = "如何彻底退出浏览器？",
+        answer = "打开工具菜单，点击底部的「退出应用」。退出会关闭所有标签页、停止下载并暂停脚本更新检查。重新打开应用后，脚本会按原来的设置检查更新。",
+    ),
+    FaqEntry(
         id = "webview_no_play",
         category = "WebView 内核",
         question = "无 Google Play 设备如何手动升级系统 WebView？",
