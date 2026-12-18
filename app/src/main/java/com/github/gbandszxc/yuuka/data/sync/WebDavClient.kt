@@ -109,7 +109,11 @@ class WebDavClient(
         }
     }
 
-    suspend fun getBytes(config: ResolvedWebDavCredentials, fileName: String): Result<ByteArray?> {
+    suspend fun getBytes(
+        config: ResolvedWebDavCredentials,
+        fileName: String,
+        onVersion: ((String?) -> Unit)? = null,
+    ): Result<ByteArray?> {
         return executeIo {
             val baseUrl = parseBaseUrl(config.serverUrl)
             val segments = parseRemoteSegments(config.remotePath)
@@ -125,7 +129,10 @@ class WebDavClient(
             httpClient.newCall(request).execute().use { response ->
                 when {
                     response.code == 404 -> null
-                    response.isSuccessful -> response.body?.bytes() ?: ByteArray(0)
+                    response.isSuccessful -> {
+                        onVersion?.invoke(response.header("ETag"))
+                        response.body?.bytes() ?: ByteArray(0)
+                    }
                     else -> throw IOException("WebDAV 下载 $fileName 失败 (HTTP ${response.code})")
                 }
             }
@@ -137,6 +144,7 @@ class WebDavClient(
         fileName: String,
         bytes: ByteArray,
         mediaType: String,
+        condition: Pair<String, String>? = null,
     ): Result<Unit> {
         return executeIo {
             val baseUrl = parseBaseUrl(config.serverUrl)
@@ -147,10 +155,12 @@ class WebDavClient(
             val request = Request.Builder()
                 .url(fileUrl)
                 .header("Authorization", auth)
+                .apply { condition?.let { header(it.first, it.second) } }
                 .put(bytes.toRequestBody(mediaType.toMediaType()))
                 .build()
 
             httpClient.newCall(request).execute().use { response ->
+                if (response.code == 412) throw IOException("云端文件已变化，请重新同步")
                 if (!response.isSuccessful) {
                     throw IOException("WebDAV 上传 $fileName 失败 (HTTP ${response.code})")
                 }

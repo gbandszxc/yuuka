@@ -9,12 +9,15 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-object SecretCrypto {
-    private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
-    private const val KEY_ALIAS = "yuuka_webdav_key"
-    private const val TRANSFORMATION = "AES/GCM/NoPadding"
-    private const val FORMAT_PREFIX = "v1"
-    private const val GCM_TAG_BITS = 128
+class SecretCrypto private constructor(private val alias: String) {
+    companion object {
+        val webDav = SecretCrypto("yuuka_webdav_key")
+        val vault = SecretCrypto("yuuka_vault_key")
+        private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val FORMAT_PREFIX = "v1"
+        private const val GCM_TAG_BITS = 128
+    }
 
     fun encrypt(plain: String): String {
         if (plain.isEmpty()) return ""
@@ -51,7 +54,7 @@ object SecretCrypto {
     @Synchronized
     private fun getExistingKey(): SecretKey? {
         val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-        val entry = keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry
+        val entry = keyStore.getEntry(alias, null) as? KeyStore.SecretKeyEntry
         return entry?.secretKey
     }
 
@@ -60,7 +63,7 @@ object SecretCrypto {
         getExistingKey()?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
         val spec = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
+            alias,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
         )
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)

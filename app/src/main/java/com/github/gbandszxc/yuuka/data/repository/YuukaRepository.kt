@@ -75,6 +75,7 @@ class YuukaRepository(context: Context) {
 
     private val _activeAccountId = MutableStateFlow(AccountIds.DEFAULT)
     val activeAccountId: StateFlow<String> = _activeAccountId.asStateFlow()
+    val passwords = PasswordStore(activeAccountId, { dbFor(it).settingDao() }, ::getResolvedWebDavCredentials, webDavClient, syncMutex)
 
     val settings: StateFlow<BrowserSettings> = observeSettings()
         .stateIn(scope, SharingStarted.Eagerly, BrowserSettings())
@@ -808,7 +809,7 @@ class YuukaRepository(context: Context) {
             serverUrl = entity.serverUrl,
             remotePath = entity.remotePath,
             username = entity.username,
-            password = SecretCrypto.decrypt(entity.encryptedPassword),
+            password = SecretCrypto.webDav.decrypt(entity.encryptedPassword),
             syncSettings = entity.syncSettings,
             syncBookmarks = entity.syncBookmarks,
             syncProfile = entity.syncProfile,
@@ -827,7 +828,7 @@ class YuukaRepository(context: Context) {
             serverUrl = entity.serverUrl,
             remotePath = entity.remotePath,
             username = entity.username,
-            password = SecretCrypto.decrypt(entity.encryptedPassword),
+            password = SecretCrypto.webDav.decrypt(entity.encryptedPassword),
         )
     }
 
@@ -849,7 +850,7 @@ class YuukaRepository(context: Context) {
         val encryptedPassword = when {
             password == null -> existing?.encryptedPassword.orEmpty()
             password.isEmpty() -> ""
-            else -> SecretCrypto.encrypt(password)
+            else -> SecretCrypto.webDav.encrypt(password)
         }
         dao.upsert(
             WebDavConfigEntity(
@@ -871,7 +872,7 @@ class YuukaRepository(context: Context) {
         )
     }
 
-    suspend fun clearWebDavConfig() {
+    suspend fun clearWebDavConfig() = syncMutex.withLock {
         globalDb().webDavConfigDao().clear()
     }
 
@@ -905,6 +906,7 @@ class YuukaRepository(context: Context) {
 
     suspend fun restoreFromWebDav(): SyncResult {
         return executeSync(
+            restoreOnly = true,
             manifestOp = { creds, local -> webDavSyncEngine.restoreAccountsManifest(creds, local) },
             accountOp = { creds, syncScope, snapshot ->
                 webDavSyncEngine.restoreBackup(creds, syncScope, snapshot)
@@ -913,6 +915,7 @@ class YuukaRepository(context: Context) {
     }
 
     private suspend fun executeSync(
+        restoreOnly: Boolean = false,
         manifestOp: suspend (
             ResolvedWebDavCredentials,
             List<AccountSyncRecord>,
@@ -936,7 +939,7 @@ class YuukaRepository(context: Context) {
                 serverUrl = config.serverUrl,
                 remotePath = config.remotePath,
                 username = config.username,
-                password = SecretCrypto.decrypt(config.encryptedPassword),
+                password = SecretCrypto.webDav.decrypt(config.encryptedPassword),
             )
             val syncScope = WebDavSyncScope(
                 syncSettings = config.syncSettings,
@@ -974,14 +977,7 @@ class YuukaRepository(context: Context) {
 
             for (account in activeAccounts) {
                 if (!AccountIds.isValid(account.id)) continue
-                val accountCreds = if (account.id == AccountIds.DEFAULT) {
-                    rootCredentials
-                } else {
-                    val base = rootCredentials.remotePath.trim().trimEnd('/')
-                    rootCredentials.copy(
-                        remotePath = if (base.isEmpty()) "accounts/${account.id}" else "$base/accounts/${account.id}",
-                    )
-                }
+                val accountCreds = rootCredentials.forAccount(account.id)
                 val localSnapshot = buildLocalSnapshot(account.id)
                 val outcome = accountOp(accountCreds, syncScope, localSnapshot).getOrElse { error ->
                     val message = error.message ?: "WebDAV 同步失败"
@@ -989,8 +985,17 @@ class YuukaRepository(context: Context) {
                     return@withLock SyncResult(success = false, message = message)
                 }
                 applySyncedSnapshot(account.id, outcome.snapshot, syncScope)
-                totalUploaded += outcome.uploadedCount
-                totalDownloaded += outcome.downloadedCount
+                val vault = try {
+                    passwords.sync(account.id, accountCreds, restoreOnly)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val message = if (e is IllegalStateException) e.message.orEmpty() else "密码库同步失败，请检查网络与云端文件"
+                    configDao.upsert(config.copy(lastSyncStatus = message))
+                    return@withLock SyncResult(false, message)
+                }
+                totalUploaded += outcome.uploadedCount + vault.uploadedCount
+                totalDownloaded += outcome.downloadedCount + vault.downloadedCount
                 latestSyncedAt = outcome.syncedAt
             }
 
