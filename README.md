@@ -18,7 +18,7 @@ Yuuka (`com.github.gbandszxc.yuuka`) 是一款面向现代 Android 设备的轻�
   - 坚持“零冗余小字”界面设计，所有使用说明与排查集中收录于内置「帮助与常见问题」页面。
 - **多级书签与 WebDAV 同步**
   - 支持无限层级书签目录与 Netscape HTML 格式一键导入/导出（兼容 Chrome、Firefox、Safari）。
-  - 支持个人主页（头像、昵称、签名）以及书签、设置、油猴脚本的 WebDAV 双向合并与备份；内置坚果云、Nextcloud、OwnCloud、Koofr、InfiniCLOUD 与自定义服务器预设，凭证经 Android Keystore (`SecretCrypto`) 加密存储于本地 SQLite。
+  - 支持个人主页（头像、昵称、签名）以及书签、设置、油猴脚本的 WebDAV 双向合并与备份；内置坚果云、Koofr、InfiniCLOUD 与自定义服务器预设，凭证经 Android Keystore (`SecretCrypto`) 加密存储于本地 SQLite。
 - **可插拔 Harness 插件系统**
   - 扩展能力全部以可插拔模块解耦，**默认全部禁用**，按需启用：
     - `adblock`：广告与跟踪拦截
