@@ -1,6 +1,5 @@
 package com.github.gbandszxc.yuuka.ui.browser
 
-import android.content.ClipDescription
 import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -62,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
+import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassCapsule
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
@@ -112,20 +112,6 @@ fun OmniboxOverlay(
                 selection = TextRange(0, initialText.length),
             ),
         )
-    }
-
-    val hasClipboardText = remember(visible) {
-        if (!visible) {
-            false
-        } else {
-            val clipboard = context.getSystemService(ClipboardManager::class.java)
-            val desc = clipboard?.primaryClipDescription
-            clipboard?.hasPrimaryClip() == true && (
-                desc?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true ||
-                    desc?.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML) == true ||
-                    desc?.hasMimeType(ClipDescription.MIMETYPE_TEXT_URILIST) == true
-                )
-        }
     }
 
     LaunchedEffect(visible) {
@@ -241,7 +227,6 @@ fun OmniboxOverlay(
                     }
                     SearchEngineAndPasteStrip(
                         currentEngine = state.settings.searchEngine,
-                        hasClipboardText = hasClipboardText,
                         onSelectEngine = actions.onSwitchSearchEngine,
                         onPasteAndGo = pasteAndGo,
                     )
@@ -266,7 +251,6 @@ fun OmniboxOverlay(
                     )
                     SearchEngineAndPasteStrip(
                         currentEngine = state.settings.searchEngine,
-                        hasClipboardText = hasClipboardText,
                         onSelectEngine = actions.onSwitchSearchEngine,
                         onPasteAndGo = pasteAndGo,
                     )
@@ -393,59 +377,41 @@ private fun OmniboxInputBar(
 @Composable
 private fun SearchEngineAndPasteStrip(
     currentEngine: SearchEngine,
-    hasClipboardText: Boolean,
     onSelectEngine: (SearchEngine) -> Unit,
     onPasteAndGo: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (hasClipboardText) {
-            Row(
-                modifier = Modifier
-                    .clip(YuukaShapes.pill)
-                    .background(colors.accentSoft)
-                    .border(0.75.dp, colors.accent.copy(alpha = 0.55f), YuukaShapes.pill)
-                    .clickable(role = Role.Button, onClick = onPasteAndGo)
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-            ) {
-                Icon(
-                    imageVector = YuukaIcons.Copy,
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(14.dp),
-                )
-                Text(
-                    text = "粘贴并前往",
-                    color = colors.accent,
-                    style = YuukaType.caption,
-                )
-            }
-        }
-
-        SearchEngine.entries.forEach { engine ->
-            val selected = engine == currentEngine
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(YuukaShapes.pill)
-                    .background(if (selected) colors.glassSelected else colors.glassTint)
-                    .border(
-                        width = if (selected) 2.dp else 0.75.dp,
-                        color = if (selected) colors.accent else colors.divider,
-                        shape = YuukaShapes.pill,
-                    )
-                    .selectable(selected = selected, role = Role.Tab) { onSelectEngine(engine) },
-                contentAlignment = Alignment.Center,
-            ) {
-                SearchEngineLogo(engine)
+        GlassButton(
+            text = "粘贴并进入",
+            onClick = onPasteAndGo,
+            modifier = Modifier.heightIn(min = 48.dp),
+        )
+        Row(
+            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+        ) {
+            SearchEngine.entries.forEach { engine ->
+                val selected = engine == currentEngine
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(YuukaShapes.pill)
+                        .background(if (selected) colors.glassSelected else colors.glassTint)
+                        .border(
+                            width = if (selected) 2.dp else 0.75.dp,
+                            color = if (selected) colors.accent else colors.divider,
+                            shape = YuukaShapes.pill,
+                        )
+                        .selectable(selected = selected, role = Role.Tab) { onSelectEngine(engine) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SearchEngineLogo(engine)
+                }
             }
         }
     }
