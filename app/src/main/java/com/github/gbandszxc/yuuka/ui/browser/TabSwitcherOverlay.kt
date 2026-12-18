@@ -57,7 +57,7 @@ import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
-import com.github.gbandszxc.yuuka.ui.components.ValueChip
+import androidx.compose.ui.graphics.Brush
 import com.github.gbandszxc.yuuka.ui.components.YuukaLogo
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaMotion
@@ -341,7 +341,7 @@ private fun TabThumbnailCard(
         Modifier.width(148.dp).height(132.dp)
     }
 
-    Column(
+    Box(
         modifier = layout
             .graphicsLayer {
                 translationX = if (listMode) offset else 0f
@@ -391,69 +391,7 @@ private fun TabThumbnailCard(
             ))
             .clickable(role = Role.Button, onClick = onSelect),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = YuukaSpacing.md, end = YuukaSpacing.xs, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val faviconBitmap = remember(tab.favicon) { tab.favicon?.asImageBitmap() }
-            if (faviconBitmap != null && !tab.isHome) {
-                Image(
-                    bitmap = faviconBitmap,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-                )
-            } else {
-                Icon(
-                    imageVector = when {
-                        tab.isHome -> YuukaIcons.Home
-                        tab.isIncognito -> YuukaIcons.Incognito
-                        else -> YuukaIcons.Globe
-                    },
-                    contentDescription = null,
-                    tint = if (isActive) activeAccent else colors.textSecondary,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            Spacer(Modifier.width(YuukaSpacing.xs))
-            Text(
-                text = displayTitle,
-                color = colors.textPrimary,
-                style = if (listMode) YuukaType.bodyMedium else YuukaType.caption,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Box(
-                modifier = Modifier
-                    .size(if (listMode) 44.dp else 32.dp)
-                    .clip(YuukaShapes.pill)
-                    .clickable(role = Role.Button, onClick = onClose),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = YuukaIcons.Close,
-                    contentDescription = "关闭标签页",
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(14.dp),
-                )
-            }
-        }
-
-        if (listMode) return@Column
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(start = 6.dp, end = 6.dp, bottom = 6.dp)
-                .clip(YuukaShapes.thumb)
-                .background(colors.surfaceSunken),
-            contentAlignment = Alignment.Center,
-        ) {
+        if (!listMode) Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
             val thumbBitmap = remember(tab.thumbnail) { tab.thumbnail?.asImageBitmap() }
             when {
                 !tab.isHome && thumbBitmap != null -> {
@@ -498,16 +436,58 @@ private fun TabThumbnailCard(
                     }
                 }
             }
-
-            if (!tab.isHome && host.isNotBlank()) {
-                ValueChip(
-                    text = host,
-                    tint = colors.glassStrong,
-                    textColor = colors.textSecondary,
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (listMode) Modifier else Modifier.background(
+                    Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.74f), Color.Black.copy(alpha = 0.48f), Color.Transparent)),
+                ))
+                .padding(start = YuukaSpacing.md, end = YuukaSpacing.xs, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val faviconBitmap = remember(tab.favicon) { tab.favicon?.asImageBitmap() }
+            if (faviconBitmap != null && !tab.isHome) {
+                Image(
+                    bitmap = faviconBitmap,
+                    contentDescription = null,
                     modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(6.dp)
-                        .widthIn(max = 140.dp),
+                        .size(16.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                )
+            } else {
+                Icon(
+                    imageVector = when {
+                        tab.isHome -> YuukaIcons.Home
+                        tab.isIncognito -> YuukaIcons.Incognito
+                        else -> YuukaIcons.Globe
+                    },
+                    contentDescription = null,
+                    tint = if (!listMode) Color.White else if (isActive) activeAccent else colors.textSecondary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Spacer(Modifier.width(YuukaSpacing.xs))
+            Text(
+                text = displayTitle,
+                color = if (listMode) colors.textPrimary else Color.White,
+                style = if (listMode) YuukaType.bodyMedium else YuukaType.caption,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                modifier = Modifier
+                    .size(if (listMode) 44.dp else 32.dp)
+                    .clip(YuukaShapes.pill)
+                    .clickable(role = Role.Button, onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = YuukaIcons.Close,
+                    contentDescription = "关闭标签页",
+                    tint = if (listMode) colors.textSecondary else Color.White,
+                    modifier = Modifier.size(14.dp),
                 )
             }
         }
