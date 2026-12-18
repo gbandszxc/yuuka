@@ -7,10 +7,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Image
@@ -24,7 +26,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,9 +33,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -56,8 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.browser.BrowserTabState
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
-import com.github.gbandszxc.yuuka.ui.components.GlassButton
-import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
+import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
@@ -105,7 +102,20 @@ fun TabSwitcherOverlay(
 
     val normalTabs = remember(state.tabs) { state.tabs.filterNot { it.isIncognito } }
     val incognitoTabs = remember(state.tabs) { state.tabs.filter { it.isIncognito } }
-    val displayedTabs = if (filterMode == TabFilterMode.Incognito) incognitoTabs else normalTabs
+    val displayedTabs = (if (filterMode == TabFilterMode.Incognito) incognitoTabs else normalTabs).asReversed()
+    var confirmClose by remember(visible) { mutableStateOf(false) }
+    if (confirmClose) {
+        DeleteConfirmDialog(
+            title = "关闭全部无痕标签页？",
+            name = "共 ${incognitoTabs.size} 个，关闭后无法恢复",
+            onDismiss = { confirmClose = false },
+            onConfirm = {
+                confirmClose = false
+                actions.onCloseAllIncognito()
+            },
+            confirmLabel = "全部关闭",
+        )
+    }
 
     val origin = if (state.isCompactWidth) {
         TransformOrigin(0.78f, 0.94f)
@@ -122,7 +132,7 @@ fun TabSwitcherOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(if (listMode) colors.scrim else colors.canvas.copy(alpha = 0.86f))
+                    .background(colors.scrim)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -137,16 +147,18 @@ fun TabSwitcherOverlay(
             exit = motion.originCollapseExit(origin, targetScale = 0.88f),
             modifier = Modifier.fillMaxSize(),
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .yuukaSystemBarCutoutInsets(),
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize().yuukaSystemBarCutoutInsets(),
             ) {
-                val panel = if (listMode) {
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.78f)
-                        .clip(YuukaShapes.card).background(colors.canvas)
-                } else Modifier.fillMaxSize()
-                Column(modifier = panel) {
+                val panelHeight = (maxHeight * 0.62f).coerceAtLeast(252.dp)
+                Column(
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .widthIn(max = 620.dp)
+                        .fillMaxWidth()
+                        .heightIn(max = panelHeight)
+                        .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                        .background(colors.canvas),
+                ) {
                     Row(
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
@@ -213,7 +225,7 @@ fun TabSwitcherOverlay(
                                 icon = YuukaIcons.Trash,
                                 enabled = incognitoTabs.isNotEmpty(),
                                 contentDescription = "关闭全部无痕标签页",
-                                onClick = actions.onCloseAllIncognito,
+                                onClick = { confirmClose = true },
                                 size = 40.dp,
                                 tint = colors.dangerSoft,
                                 iconTint = colors.danger,
@@ -227,115 +239,74 @@ fun TabSwitcherOverlay(
                         )
                     }
                     if (displayedTabs.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-                            ) {
-                                Icon(
-                                    imageVector = if (filterMode == TabFilterMode.Incognito) {
-                                        YuukaIcons.Incognito
-                                    } else {
-                                        YuukaIcons.Globe
-                                    },
-                                    contentDescription = null,
-                                    tint = colors.textMuted,
-                                    modifier = Modifier.size(44.dp),
-                                )
-                                Text(
-                                    text = if (filterMode == TabFilterMode.Incognito) {
-                                        "暂无无痕标签页"
-                                    } else {
-                                        "暂无标签页"
-                                    },
-                                    color = colors.textSecondary,
-                                    style = YuukaType.title,
-                                )
-                                GlassButton(
-                                    text = if (filterMode == TabFilterMode.Incognito) {
-                                        "新建无痕标签"
-                                    } else {
-                                        "新建标签页"
-                                    },
-                                    onClick = {
-                                        actions.onCreateTab(null, filterMode == TabFilterMode.Incognito)
-                                        onDismiss()
-                                    },
-                                    tone = GlassButtonTone.Primary,
-                                    leadingIcon = YuukaIcons.Plus,
-                                )
-                            }
-                        }
+                        Text(
+                            text = if (filterMode == TabFilterMode.Incognito) "暂无无痕标签页" else "暂无标签页",
+                            color = colors.textSecondary,
+                            style = YuukaType.bodyMedium,
+                            modifier = Modifier.align(Alignment.CenterHorizontally).padding(YuukaSpacing.lg),
+                        )
                     } else {
                         val activeIndex = displayedTabs.indexOfFirst { it.id == state.activeTab?.id }.coerceAtLeast(0)
-                        val cells: LazyGridScope.() -> Unit = {
-                            items(displayedTabs, key = { it.id }) { tab ->
-                                TabThumbnailCard(
-                                    tab = tab,
-                                    listMode = listMode,
-                                    isActive = tab.id == state.activeTab?.id,
-                                    onSelect = {
-                                        actions.onSelectTab(tab.id)
-                                        onDismiss()
-                                    },
-                                    onClose = { actions.onCloseTab(tab.id) },
-                                )
-                            }
+                        val cell: @Composable (BrowserTabState) -> Unit = { tab ->
+                            TabThumbnailCard(
+                                tab = tab,
+                                listMode = listMode,
+                                isActive = tab.id == state.activeTab?.id,
+                                onSelect = {
+                                    actions.onSelectTab(tab.id)
+                                    onDismiss()
+                                },
+                                onClose = { actions.onCloseTab(tab.id) },
+                            )
                         }
-                        val gridModifier = Modifier.weight(1f).fillMaxWidth()
-                        val spacing = Arrangement.spacedBy(YuukaSpacing.md)
-                        val padding = PaddingValues(YuukaSpacing.lg, YuukaSpacing.md, YuukaSpacing.lg, 90.dp)
+                        val content = Modifier.weight(1f, fill = false).fillMaxWidth()
                         androidx.compose.runtime.key(filterMode, listMode) {
-                            val gridState = rememberLazyGridState(activeIndex)
                             if (listMode) {
-                                LazyVerticalGrid(
-                                    columns = GridCells.Fixed(1),
-                                    state = gridState,
-                                    modifier = gridModifier,
-                                    contentPadding = padding,
-                                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                                    content = cells,
-                                )
+                                LazyColumn(
+                                    state = rememberLazyListState(activeIndex),
+                                    reverseLayout = true,
+                                    modifier = content.padding(horizontal = YuukaSpacing.md)
+                                        .clip(YuukaShapes.control).background(colors.surface),
+                                ) {
+                                    items(displayedTabs, key = { it.id }) { cell(it) }
+                                }
                             } else {
-                                LazyHorizontalGrid(
-                                    rows = GridCells.Adaptive(210.dp),
-                                    state = gridState,
-                                    modifier = gridModifier,
-                                    contentPadding = padding,
-                                    horizontalArrangement = spacing,
-                                    verticalArrangement = spacing,
-                                    content = cells,
-                                )
+                                val rows = if (panelHeight >= 406.dp && displayedTabs.size > 1) 2 else 1
+                                val columns = displayedTabs.chunked(rows)
+                                LazyRow(
+                                    state = rememberLazyListState(activeIndex / rows),
+                                    modifier = content,
+                                    contentPadding = PaddingValues(horizontal = YuukaSpacing.md, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.Bottom,
+                                ) {
+                                    items(columns, key = { it.first().id }) { column ->
+                                        Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+                                            column.asReversed().forEach { tab ->
+                                                androidx.compose.runtime.key(tab.id) { cell(tab) }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = YuukaSpacing.lg),
-                ) {
                     GlassCircleButton(
+                        modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = YuukaSpacing.sm),
                         icon = YuukaIcons.Plus,
                         contentDescription = "新建标签页",
                         onClick = {
                             actions.onCreateTab(null, filterMode == TabFilterMode.Incognito)
                             onDismiss()
                         },
-                        size = 56.dp,
+                        size = 48.dp,
                         tint = if (filterMode == TabFilterMode.Incognito) {
                             Color(0xFF7C3AED)
                         } else {
                             colors.accent
                         },
                         iconTint = Color.White,
-                        shadowElevation = 16.dp,
+                        shadowElevation = 6.dp,
                     )
                 }
             }
@@ -361,13 +332,13 @@ private fun TabThumbnailCard(
         }
     }
     val activeAccent = if (tab.isIncognito) Color(0xFF8B5CF6) else colors.accent
-    val cardShape = if (listMode) YuukaShapes.control else YuukaShapes.card
+    val cardShape = YuukaShapes.control
     var drag by remember(tab.id) { mutableStateOf(0f) }
     val offset by animateFloatAsState(drag, label = "tab-swipe")
     val layout = if (listMode) {
         Modifier.fillMaxWidth()
     } else {
-        Modifier.aspectRatio(0.76f, matchHeightConstraintsFirst = true)
+        Modifier.width(148.dp).height(132.dp)
     }
 
     Column(
@@ -404,10 +375,12 @@ private fun TabThumbnailCard(
                     }
                 }
             }
-            .yuukaLiquidGlass(
+            .then(if (listMode) {
+                Modifier.background(if (isActive) activeAccent.copy(alpha = 0.12f) else colors.surface)
+            } else Modifier.yuukaLiquidGlass(
                 shape = cardShape,
                 tint = if (tab.isIncognito) colors.incognitoTint else colors.glassStrong,
-                shadowElevation = if (isActive) 14.dp else 8.dp,
+                shadowElevation = 3.dp,
                 opticalSheen = true,
             )
             .clip(cardShape)
@@ -415,7 +388,7 @@ private fun TabThumbnailCard(
                 width = if (isActive) 2.dp else 0.75.dp,
                 color = if (isActive) activeAccent else colors.divider,
                 shape = cardShape,
-            )
+            ))
             .clickable(role = Role.Button, onClick = onSelect),
     ) {
         Row(
