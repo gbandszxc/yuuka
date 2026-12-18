@@ -453,7 +453,8 @@ fun BrowserWorkspace(
 }
 
 private val PhoneBarHeight = 50.dp
-private val PhoneGlassHeight = 42.dp
+private val AddressBarHeight = 40.dp
+private val AddressBarShadow = 4.dp
 
 @Composable
 private fun PhoneTopAddressBar(
@@ -485,9 +486,9 @@ private fun PhoneTopAddressBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GlassCapsule(
-            modifier = Modifier.weight(1f).height(PhoneGlassHeight),
+            modifier = Modifier.weight(1f).height(AddressBarHeight),
             tint = capsuleTint,
-            shadowElevation = 10.dp,
+            shadowElevation = AddressBarShadow,
             opticalSheen = true,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -580,9 +581,9 @@ private fun PhoneTopAddressBar(
             icon = if (isLoading) YuukaIcons.Close else YuukaIcons.Refresh,
             contentDescription = if (isLoading) "停止" else "刷新",
             onClick = { if (isLoading) actions.onStopLoading() else actions.onReload() },
-            size = PhoneGlassHeight,
+            size = AddressBarHeight,
             tint = capsuleTint,
-            shadowElevation = 8.dp,
+            shadowElevation = AddressBarShadow,
         )
     }
 }
@@ -615,7 +616,7 @@ private fun PhoneBottomDock(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        GlassCapsule(Modifier.weight(1f).height(PhoneGlassHeight), tint, shadowElevation = 8.dp) {
+        GlassCapsule(Modifier.weight(1f).height(AddressBarHeight), tint, shadowElevation = 8.dp) {
             Row(
                 Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -633,7 +634,7 @@ private fun PhoneBottomDock(
             iconTint = if (isHome) colors.accent else colors.textPrimary,
             shadowElevation = 8.dp,
         )
-        GlassCapsule(Modifier.weight(1f).height(PhoneGlassHeight), tint, shadowElevation = 8.dp) {
+        GlassCapsule(Modifier.weight(1f).height(AddressBarHeight), tint, shadowElevation = 8.dp) {
             Row(
                 Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically,
