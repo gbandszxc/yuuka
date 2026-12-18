@@ -52,6 +52,7 @@ import com.github.gbandszxc.yuuka.browser.WebViewInspector
 import com.github.gbandszxc.yuuka.browser.webViewDownloadSources
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
+import com.github.gbandszxc.yuuka.ui.components.CardHeading
 import com.github.gbandszxc.yuuka.ui.components.GlassCard
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
@@ -239,11 +240,7 @@ fun WebViewManagerContent(
         }
 
         GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
-            Text(
-                text = "内核能力特性",
-                color = colors.textPrimary,
-                style = YuukaType.title,
-            )
+            CardHeading("内核能力特性")
             Spacer(Modifier.height(YuukaSpacing.md))
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -254,18 +251,14 @@ fun WebViewManagerContent(
                     ValueChip(
                         text = "${if (supported) "✓" else "✗"} $feature",
                         tint = if (supported) colors.accentSoft else colors.surfaceSunken,
-                        textColor = if (supported) colors.accent else colors.textMuted,
+                        textColor = if (supported) colors.accent else colors.textSecondary,
                     )
                 }
             }
         }
 
         GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
-            Text(
-                text = "内核升级与切换",
-                color = colors.textPrimary,
-                style = YuukaType.title,
-            )
+            CardHeading("内核升级与切换")
             Spacer(Modifier.height(YuukaSpacing.md))
             if (isInspecting || isInstalling) {
                 Row(
@@ -314,11 +307,7 @@ fun WebViewManagerContent(
         }
 
         GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
-            Text(
-                text = "内核下载源",
-                color = colors.textPrimary,
-                style = YuukaType.title,
-            )
+            CardHeading("内核下载源")
             Spacer(Modifier.height(YuukaSpacing.md))
             Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
                 webViewDownloadSources.forEach { source ->

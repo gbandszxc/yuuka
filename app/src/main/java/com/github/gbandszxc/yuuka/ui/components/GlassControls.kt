@@ -635,9 +635,9 @@ fun GlassTextField(
             if (value.isEmpty()) {
                 Text(
                     text = placeholder,
-                    color = colors.textMuted,
+                    color = colors.textSecondary,
                     style = textStyle,
-                    maxLines = 1,
+                    maxLines = maxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

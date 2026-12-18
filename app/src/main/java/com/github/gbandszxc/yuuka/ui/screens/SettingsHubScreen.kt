@@ -79,6 +79,7 @@ import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
+import com.github.gbandszxc.yuuka.ui.components.CardHeading
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
 import com.github.gbandszxc.yuuka.ui.components.SettingActionRow
 import com.github.gbandszxc.yuuka.ui.components.SettingSwitchRow
@@ -469,26 +470,7 @@ private fun HomeCustomizationCard(
 ) {
     val colors = LocalYuukaColors.current
     GlassCard {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-        ) {
-            Icon(
-                imageVector = YuukaIcons.Image,
-                contentDescription = null,
-                tint = colors.accent,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = "主页与菜单",
-                color = colors.textPrimary,
-                style = YuukaType.title,
-                modifier = Modifier.weight(1f),
-            )
-        }
+        CardHeading("主页与菜单", Modifier.padding(start = YuukaSpacing.lg, top = YuukaSpacing.lg, bottom = YuukaSpacing.xs))
         SettingActionRow(
             icon = YuukaIcons.Home,
             title = "主页布局与壁纸",
@@ -588,12 +570,7 @@ private fun AppearanceMotionCard(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "外观与动效",
-                color = colors.textPrimary,
-                style = YuukaType.title,
-                modifier = Modifier.weight(1f),
-            )
+            CardHeading("外观与动效", Modifier.weight(1f))
             Row(
                 modifier = Modifier
                     .graphicsLayer {

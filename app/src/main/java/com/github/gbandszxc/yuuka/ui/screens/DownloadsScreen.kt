@@ -357,7 +357,7 @@ private fun DownloadListRow(
                     text = record.filename,
                     color = colors.textPrimary,
                     style = YuukaType.bodyMedium,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(

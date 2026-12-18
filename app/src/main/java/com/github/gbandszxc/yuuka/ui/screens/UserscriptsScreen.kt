@@ -240,8 +240,8 @@ fun UserscriptsScreen(
                             Text(
                                 text = meta.displayName(),
                                 color = colors.textPrimary,
-                                style = YuukaType.title,
-                                maxLines = 1,
+                                style = YuukaType.bodyMedium,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             FlowRow(
@@ -507,8 +507,8 @@ fun UserscriptInstallDialog(
                 if (!url.isNullOrBlank()) {
                     Text(
                         text = url,
-                        color = colors.textMuted,
-                        style = YuukaType.caption,
+                        color = colors.textSecondary,
+                        style = YuukaType.label,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )

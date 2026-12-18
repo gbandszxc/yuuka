@@ -853,7 +853,7 @@ internal fun PasswordGlassField(
             if (value.isEmpty()) {
                 Text(
                     text = placeholder,
-                    color = colors.textMuted,
+                    color = colors.textSecondary,
                     style = YuukaType.body,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
