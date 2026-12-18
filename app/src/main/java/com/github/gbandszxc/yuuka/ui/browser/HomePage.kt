@@ -1,6 +1,9 @@
 package com.github.gbandszxc.yuuka.ui.browser
 
 import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -117,7 +120,7 @@ fun HomePage(
     wallpaper: Bitmap?,
     contentColor: Color,
     state: BrowserWorkspaceState,
-    onOpenOmnibox: () -> Unit,
+    onOpenOmnibox: (String) -> Unit,
     onOpenHomeCustomize: () -> Unit,
     onOpenAccountSwitcher: () -> Unit,
     actions: BrowserWorkspaceActions,
@@ -233,9 +236,8 @@ fun HomePage(
 
                     HomeSearchBar(
                         engineLabel = state.settings.searchEngine.displayName,
-                        isIncognito = isIncognito,
-                        onWallpaper = hasWallpaper,
-                        onClick = onOpenOmnibox,
+                        contentColor = contentColor,
+                        onOpen = onOpenOmnibox,
                     )
 
                     Spacer(Modifier.height(YuukaSpacing.lg))
@@ -377,48 +379,48 @@ private fun HomeBrandBlock(
 @Composable
 private fun HomeSearchBar(
     engineLabel: String,
-    isIncognito: Boolean,
-    onWallpaper: Boolean,
-    onClick: () -> Unit,
+    contentColor: Color,
+    onOpen: (String) -> Unit,
 ) {
-    val colors = LocalYuukaColors.current
-    val tint = when {
-        isIncognito -> colors.incognitoTint.copy(alpha = 0.85f)
-        onWallpaper -> colors.glassStrong.copy(alpha = 0.78f)
-        else -> colors.glassStrong
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        result.contents?.trim()?.takeIf { it.isNotEmpty() }?.let(onOpen)
     }
     GlassCapsule(
-        modifier = Modifier
-            .widthIn(max = 560.dp)
-            .fillMaxWidth()
-            .height(50.dp),
-        tint = tint,
-        shadowElevation = 12.dp,
-        opticalSheen = !onWallpaper,
+        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().height(50.dp),
+        tint = Color.Transparent,
+        shadowElevation = 8.dp,
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = YuukaSpacing.lg),
+            modifier = Modifier.fillMaxSize().padding(start = YuukaSpacing.lg, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Row(
+                modifier = Modifier.weight(1f).height(48.dp).clickable(role = Role.Button) { onOpen("") },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(YuukaIcons.Search, null, tint = contentColor, modifier = Modifier.size(19.dp))
+                Spacer(Modifier.width(YuukaSpacing.sm))
+                Text(
+                    text = "搜索或输入网址",
+                    color = contentColor,
+                    style = YuukaType.body,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(engineLabel, color = contentColor, style = YuukaType.caption)
+            }
             Icon(
-                imageVector = YuukaIcons.Search,
-                contentDescription = null,
-                tint = colors.textMuted,
-                modifier = Modifier.size(19.dp),
+                imageVector = YuukaIcons.Scan,
+                contentDescription = "扫码",
+                tint = contentColor,
+                modifier = Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
+                    scanner.launch(
+                        ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                            .setPrompt("将二维码放入框内").setBeepEnabled(false).setOrientationLocked(false),
+                    )
+                }.padding(13.dp),
             )
-            Spacer(Modifier.width(YuukaSpacing.md))
-            Text(
-                text = "搜索或输入网址",
-                color = colors.textMuted,
-                style = YuukaType.body,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            ValueChip(text = engineLabel)
         }
     }
 }

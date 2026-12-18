@@ -121,6 +121,7 @@ dependencies {
     ksp("androidx.room:room-compiler:2.8.3")
     implementation("androidx.webkit:webkit:1.13.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("com.composables:icons-lucide-cmp:2.2.1") {
         exclude(group = "org.jetbrains.compose.foundation")
         exclude(group = "org.jetbrains.compose.ui")

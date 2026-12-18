@@ -87,6 +87,7 @@ private data class OmniboxSuggestion(
 
 @Composable
 fun OmniboxOverlay(
+    scannedText: String,
     visible: Boolean,
     state: BrowserWorkspaceState,
     actions: BrowserWorkspaceActions,
@@ -100,7 +101,7 @@ fun OmniboxOverlay(
 
     val initialText = remember(visible, state.activeTab?.id, state.activeTab?.url, state.activeTab?.isHome) {
         val tab = state.activeTab
-        if (tab != null && !tab.isHome) tab.url else ""
+        scannedText.ifEmpty { if (tab != null && !tab.isHome) tab.url else "" }
     }
     var fieldValue by remember(visible) {
         mutableStateOf(

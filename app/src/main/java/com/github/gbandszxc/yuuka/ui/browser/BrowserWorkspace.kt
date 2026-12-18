@@ -129,6 +129,7 @@ fun BrowserWorkspace(
     val isHome = activeTab?.isHome != false
     val isIncognito = activeTab?.isIncognito == true
 
+    var scannedText by remember { mutableStateOf("") }
     var omniboxVisible by remember { mutableStateOf(false) }
     var tabSwitcherVisible by remember { mutableStateOf(false) }
     var menuSheetVisible by remember { mutableStateOf(false) }
@@ -233,7 +234,10 @@ fun BrowserWorkspace(
                     wallpaper = wallpaper,
                     contentColor = contentColor,
                     state = state,
-                    onOpenOmnibox = { omniboxVisible = true },
+                    onOpenOmnibox = {
+                        scannedText = it
+                        omniboxVisible = true
+                    },
                     onOpenHomeCustomize = { homeCustomizeVisible = true },
                     onOpenAccountSwitcher = { accountSwitcherVisible = true },
                     actions = actions,
@@ -346,9 +350,13 @@ fun BrowserWorkspace(
 
         OmniboxOverlay(
             visible = omniboxVisible,
+            scannedText = scannedText,
             state = state,
             actions = actions,
-            onDismiss = { omniboxVisible = false },
+            onDismiss = {
+                omniboxVisible = false
+                scannedText = ""
+            },
         )
 
         TabSwitcherOverlay(
