@@ -47,6 +47,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import com.github.gbandszxc.yuuka.R
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,8 +71,6 @@ import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.browser.AccountAvatarBadge
 import com.github.gbandszxc.yuuka.ui.browser.MenuCustomizeDialog
-import com.github.gbandszxc.yuuka.ui.browser.WallpaperControls
-import com.github.gbandszxc.yuuka.data.repository.HomeTextColor
 import com.github.gbandszxc.yuuka.ui.components.ClearBrowsingDataDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
@@ -114,14 +114,12 @@ fun SettingsHubScreen(
     webViewDiagnostics: WebViewDiagnostics,
     scriptUpdates: Int,
     enabledPluginsCount: Int,
-    homeWallpaperPath: String?,
+    onEditHome: () -> Unit,
     isCompactWidth: Boolean,
     onSwitchAccount: (String) -> Unit,
     onCreateAccount: suspend (String, String, ByteArray?) -> Unit,
     onDeleteAccount: suspend (String) -> Unit,
     onUpdateSettings: suspend ((BrowserSettings) -> BrowserSettings) -> Unit,
-    onSaveHomeWallpaper: suspend (ByteArray?, Int, HomeTextColor) -> Unit,
-    onClearHomeWallpaper: suspend () -> Unit,
     onClearBrowsingData: (ClearDataSelection) -> Unit,
     onOpenRoute: (AppRoute) -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -170,10 +168,6 @@ fun SettingsHubScreen(
         mutableStateOf(SettingsTabletCategory.ProfileSync)
     }
 
-    val wallpaperControls: @Composable () -> Unit = {
-        WallpaperControls(homeWallpaperPath, settings, onSaveHomeWallpaper, onClearHomeWallpaper, onShowToast)
-    }
-
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -183,7 +177,7 @@ fun SettingsHubScreen(
             title = "设置",
             onBack = onBack,
             actions = {
-                ValueChip(text = "v${BuildConfig.VERSION_NAME}")
+                ValueChip(text = "v${BuildConfig.VERSION_NAME}", modifier = Modifier.clip(YuukaShapes.pill).clickable(onClick = onCheckAppUpdate))
             },
         )
 
@@ -219,16 +213,7 @@ fun SettingsHubScreen(
 
                 HomeCustomizationCard(
                     settings = settings,
-                    wallpaperControls = wallpaperControls,
-                    onShowLogoChange = { showLogo ->
-                        scope.launch { onUpdateSettings { it.copy(homeShowLogo = showLogo) } }
-                    },
-                    onColumnsChange = { cols ->
-                        scope.launch { onUpdateSettings { it.copy(homeGridColumns = cols) } }
-                    },
-                    onRowsChange = { rows ->
-                        scope.launch { onUpdateSettings { it.copy(homeGridRows = rows) } }
-                    },
+                    onEditHome = onEditHome,
                     onOpenMenuCustomize = { showMenuCustomizeDialog = true },
                 )
 
@@ -341,16 +326,7 @@ fun SettingsHubScreen(
                                 )
                                 HomeCustomizationCard(
                                     settings = settings,
-                                    wallpaperControls = wallpaperControls,
-                                    onShowLogoChange = { showLogo ->
-                                        scope.launch { onUpdateSettings { it.copy(homeShowLogo = showLogo) } }
-                                    },
-                                    onColumnsChange = { cols ->
-                                        scope.launch { onUpdateSettings { it.copy(homeGridColumns = cols) } }
-                                    },
-                                    onRowsChange = { rows ->
-                                        scope.launch { onUpdateSettings { it.copy(homeGridRows = rows) } }
-                                    },
+                                    onEditHome = onEditHome,
                                     onOpenMenuCustomize = { showMenuCustomizeDialog = true },
                                 )
                                 Spacer(Modifier.navigationBarsPadding())
@@ -586,10 +562,7 @@ fun SettingsHubScreen(
 @Composable
 private fun HomeCustomizationCard(
     settings: BrowserSettings,
-    wallpaperControls: @Composable () -> Unit,
-    onShowLogoChange: (Boolean) -> Unit,
-    onColumnsChange: (Int) -> Unit,
-    onRowsChange: (Int) -> Unit,
+    onEditHome: () -> Unit,
     onOpenMenuCustomize: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
@@ -614,80 +587,13 @@ private fun HomeCustomizationCard(
                 modifier = Modifier.weight(1f),
             )
         }
-        wallpaperControls()
-        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-        SettingSwitchRow(
+        SettingActionRow(
             icon = YuukaIcons.Home,
-            title = "显示主页 Logo",
-            checked = settings.homeShowLogo,
-            onCheckedChange = onShowLogoChange,
+            title = "主页布局与壁纸",
+            valueBadge = "${settings.homeGridColumns} × ${settings.homeGridRows}",
+            onClick = onEditHome,
         )
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = YuukaIcons.MenuLines,
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(YuukaSpacing.sm))
-                Text(
-                    text = "每行图标数",
-                    color = colors.textPrimary,
-                    style = YuukaType.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                ValueChip(text = "${settings.homeGridColumns} 列")
-            }
-            GlassSegmentedPill(
-                options = listOf(4, 5, 6),
-                selected = settings.homeGridColumns,
-                labelOf = { "${it} 列" },
-                onSelect = onColumnsChange,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(Modifier.height(YuukaSpacing.xs))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = YuukaIcons.Archive,
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(YuukaSpacing.sm))
-                Text(
-                    text = "每页行数",
-                    color = colors.textPrimary,
-                    style = YuukaType.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                ValueChip(text = "${settings.homeGridRows} 行")
-            }
-            GlassSegmentedPill(
-                options = listOf(3, 4),
-                selected = settings.homeGridRows,
-                labelOf = { "${it} 行" },
-                onSelect = onRowsChange,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-
         SettingActionRow(
             icon = YuukaIcons.Sliders,
             title = "自定义工具菜单",
@@ -1016,6 +922,7 @@ private fun BrowsingSettingsCard(
             }
             GlassSlider(
                 value = zoom.toFloat(),
+                modifier = Modifier.semantics { contentDescription = "文字缩放" },
                 onValueChange = { zoom = ((it / 5f).roundToInt() * 5).coerceIn(50, 200) },
                 valueRange = 50f..200f,
                 onValueChangeFinished = { onTextZoomChange(zoom) },

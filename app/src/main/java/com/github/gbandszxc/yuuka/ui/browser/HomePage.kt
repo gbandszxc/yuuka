@@ -46,7 +46,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -74,10 +73,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
-import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
 import com.github.gbandszxc.yuuka.data.repository.HomeQuickDialPresets
 import com.github.gbandszxc.yuuka.data.repository.QuickDialSite
-import com.github.gbandszxc.yuuka.data.repository.HomeTextColor
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
@@ -86,8 +83,6 @@ import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCapsule
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
-import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
-import com.github.gbandszxc.yuuka.ui.components.GlassSwitch
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.components.YuukaLogo
@@ -127,6 +122,8 @@ fun HomePage(
     onOpenAccountSwitcher: () -> Unit,
     actions: BrowserWorkspaceActions,
     modifier: Modifier = Modifier,
+    previewImage: (@Composable () -> Unit)? = null,
+    previewInsets: PaddingValues? = null,
 ) {
     val colors = LocalYuukaColors.current
     val haptic = LocalHapticFeedback.current
@@ -144,7 +141,9 @@ fun HomePage(
             .fillMaxSize()
             .yuukaCanvasBackdrop(),
     ) {
-        if (wallpaper != null) {
+        if (previewImage != null) {
+            previewImage()
+        } else if (wallpaper != null) {
             Image(
                 bitmap = remember(wallpaper) { wallpaper.asImageBitmap() },
                 alpha = opacity,
@@ -178,7 +177,7 @@ fun HomePage(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .yuukaSystemBarCutoutInsets()
+                .then(if (previewInsets == null) Modifier.yuukaSystemBarCutoutInsets() else Modifier.padding(previewInsets))
                 .padding(
                     start = if (state.isCompactWidth) YuukaSpacing.lg else YuukaSpacing.xxxl,
                     end = if (state.isCompactWidth) YuukaSpacing.lg else YuukaSpacing.xxxl,
@@ -282,6 +281,7 @@ fun HomePage(
         }
     }
 
+    if (previewImage != null) return
     QuickDialEditorDialog(
         visible = showAddDialog,
         initialTitle = "",
@@ -922,119 +922,6 @@ private fun QuickDialEditorDialog(
                 tone = GlassButtonTone.Primary,
             )
         }
-    }
-}
-
-@Composable
-fun HomeCustomizationDialog(
-    visible: Boolean,
-    settings: BrowserSettings,
-    wallpaperPath: String?,
-    onSaveWallpaper: suspend (ByteArray?, Int, HomeTextColor) -> Unit,
-    onClearWallpaper: suspend () -> Unit,
-    onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
-    onShowToast: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    if (!visible) return
-    val colors = LocalYuukaColors.current
-
-    GlassDialog(
-        visible = true,
-        onDismissRequest = onDismiss,
-    ) {
-        Text(
-            text = "主页定制",
-            color = colors.textPrimary,
-            style = YuukaType.headline,
-        )
-        Spacer(Modifier.height(YuukaSpacing.md))
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(YuukaShapes.card)
-                .background(colors.surfaceElevated),
-        ) {
-            WallpaperControls(wallpaperPath, settings, onSaveWallpaper, onClearWallpaper, onShowToast)
-            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        onUpdateSettings { it.copy(homeShowLogo = !settings.homeShowLogo) }
-                    }
-                    .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "显示主页 Logo",
-                    color = colors.textPrimary,
-                    style = YuukaType.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                GlassSwitch(
-                    checked = settings.homeShowLogo,
-                    onCheckedChange = { show ->
-                        onUpdateSettings { it.copy(homeShowLogo = show) }
-                    },
-                )
-            }
-
-            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.md),
-                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-            ) {
-                Text(
-                    text = "每行图标数",
-                    color = colors.textPrimary,
-                    style = YuukaType.bodyMedium,
-                )
-                GlassSegmentedPill(
-                    options = listOf(4, 5, 6),
-                    selected = settings.homeGridColumns.coerceIn(4, 6),
-                    labelOf = { "${it} 列" },
-                    onSelect = { cols ->
-                        onUpdateSettings { it.copy(homeGridColumns = cols) }
-                    },
-                )
-            }
-
-            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.md),
-                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-            ) {
-                Text(
-                    text = "每页行数",
-                    color = colors.textPrimary,
-                    style = YuukaType.bodyMedium,
-                )
-                GlassSegmentedPill(
-                    options = listOf(3, 4),
-                    selected = settings.homeGridRows.coerceIn(3, 4),
-                    labelOf = { "${it} 行" },
-                    onSelect = { rows ->
-                        onUpdateSettings { it.copy(homeGridRows = rows) }
-                    },
-                )
-            }
-        }
-
-        Spacer(Modifier.height(YuukaSpacing.lg))
-        GlassButton(
-            text = "完成",
-            onClick = onDismiss,
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }
 

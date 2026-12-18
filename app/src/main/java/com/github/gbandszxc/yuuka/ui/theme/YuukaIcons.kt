@@ -21,6 +21,8 @@ import com.composables.icons.lucide.Cpu
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.EllipsisVertical
 import com.composables.icons.lucide.FileText
+import com.composables.icons.lucide.Expand
+import com.composables.icons.lucide.Shrink
 import com.composables.icons.lucide.Folder
 import com.composables.icons.lucide.Globe
 import com.composables.icons.lucide.HatGlasses
@@ -119,6 +121,8 @@ object YuukaIcons {
     val Copy: ImageVector get() = Lucide.Copy
     val SunMoon: ImageVector get() = Lucide.SunMoon
     val MotionWave: ImageVector get() = Lucide.Sparkles
+    val Expand: ImageVector get() = Lucide.Expand
+    val Shrink: ImageVector get() = Lucide.Shrink
     val Image: ImageVector get() = Lucide.Image
     val Sliders: ImageVector get() = Lucide.SlidersHorizontal
     val FileDoc: ImageVector get() = Lucide.FileText

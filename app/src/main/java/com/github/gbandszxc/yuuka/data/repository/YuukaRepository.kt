@@ -748,41 +748,33 @@ class YuukaRepository(context: Context) {
         return file.takeIf { it.exists() && it.isFile }
     }
 
-    suspend fun saveWallpaper(bytes: ByteArray?, opacity: Int, textColor: HomeTextColor) {
-        val accountId = _activeAccountId.value
+    suspend fun saveHome(draft: BrowserSettings, image: ByteArray?, remove: Boolean) {
+        val accountId = activeAccountId.value
         withContext(Dispatchers.IO) {
-            if (bytes != null) {
-                val target = resolveSafeWallpaperFile(DEFAULT_WALLPAPER_NAME, accountId)
-                val temp = File(target.parentFile, "home_wallpaper.tmp")
-                temp.writeBytes(bytes)
-                check(temp.renameTo(target))
-            }
-            updateSettings {
-                it.copy(
-                    homeWallpaperFileName = if (bytes == null) it.homeWallpaperFileName else DEFAULT_WALLPAPER_NAME,
-                    homeWallpaperOpacity = opacity.coerceIn(0, 100),
-                    homeTextColor = textColor,
-                    homeWallpaperUpdatedAt = if (bytes == null) it.homeWallpaperUpdatedAt else System.currentTimeMillis(),
+            settingsMutex.withLock {
+                val current = getCurrentSettings(accountId)
+                val now = System.currentTimeMillis()
+                if (image != null) {
+                    val target = resolveSafeWallpaperFile(DEFAULT_WALLPAPER_NAME, accountId)
+                    val temp = File(target.parentFile, "home_wallpaper.tmp")
+                    temp.writeBytes(image)
+                    check(temp.renameTo(target))
+                }
+                val next = current.copy(
+                    homeGridRows = draft.homeGridRows,
+                    homeGridColumns = draft.homeGridColumns,
+                    homeShowLogo = draft.homeShowLogo,
+                    homeWallpaperFileName = when {
+                        remove -> null
+                        image != null -> DEFAULT_WALLPAPER_NAME
+                        else -> current.homeWallpaperFileName
+                    },
+                    homeWallpaperOpacity = if (remove) 100 else draft.homeWallpaperOpacity,
+                    homeTextColor = if (remove) HomeTextColor.Auto else draft.homeTextColor,
+                    homeWallpaperUpdatedAt = if (remove || image != null) now else current.homeWallpaperUpdatedAt,
                 )
-            }
-        }
-    }
-
-    suspend fun clearWallpaper() {
-        val accountId = _activeAccountId.value
-        withContext(Dispatchers.IO) {
-            val currentName = getCurrentSettings(accountId).homeWallpaperFileName
-            if (currentName != null) {
-                runCatching { resolveSafeWallpaperFile(currentName, accountId).delete() }
-            }
-            val now = System.currentTimeMillis()
-            updateSettings {
-                it.copy(
-                    homeWallpaperFileName = null,
-                    homeTextColor = HomeTextColor.Auto,
-                    homeWallpaperOpacity = 100,
-                    homeWallpaperUpdatedAt = now,
-                )
+                persistSettingsDiff(accountId, current, next, now)
+                if (remove) getWallpaperFile(current.homeWallpaperFileName, accountId)?.delete()
             }
         }
     }

@@ -53,6 +53,7 @@ import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.browser.BrowserWorkspace
+import com.github.gbandszxc.yuuka.ui.browser.HomeEditor
 import com.github.gbandszxc.yuuka.ui.components.GlassToastPill
 import com.github.gbandszxc.yuuka.ui.components.rememberAppUpdateChecker
 import com.github.gbandszxc.yuuka.ui.screens.BookmarkEditor
@@ -346,6 +347,7 @@ private fun YuukaRootHost(
     val sniffedMedia = remember(sniffedMediaByTab, activeTab?.id) {
         activeTab?.id?.let { sniffedMediaByTab[it] }.orEmpty()
     }
+    var editingHome by remember(activeAccount.id) { mutableStateOf(false) }
     var showBookmarkEditor by remember(activeAccount.id, activeTab?.id, activeTab?.url) { mutableStateOf(false) }
     val pageBookmark = remember(activeTab?.url, activeTab?.isHome, bookmarks) {
         val url = activeTab?.url?.trim().orEmpty()
@@ -460,8 +462,7 @@ private fun YuukaRootHost(
                     onReorderQuickDials = { orderedIds ->
                         scope.launch { app.repository.reorderQuickDials(orderedIds) }
                     },
-                    onSaveHomeWallpaper = app.repository::saveWallpaper,
-                    onClearHomeWallpaper = app.repository::clearWallpaper,
+                    onEditHome = { editingHome = true },
                     onUpdateSettings = { transform ->
                         scope.launch { app.repository.updateSettings(transform) }
                     },
@@ -676,7 +677,7 @@ private fun YuukaRootHost(
                                 webViewDiagnostics = webViewDiagnostics,
                                 scriptUpdates = pendingUpdates.size,
                                 enabledPluginsCount = pluginStates.values.count { it.enabled },
-                                homeWallpaperPath = wallpaperPath,
+                                onEditHome = workspaceActions.onEditHome,
                                 isCompactWidth = isCompactWidth,
                                 onSwitchAccount = { accountId -> scope.launch { app.switchAccount(accountId) } },
                                 onCreateAccount = { nick, bio, avatar ->
@@ -684,8 +685,6 @@ private fun YuukaRootHost(
                                 },
                                 onDeleteAccount = { accountId -> app.deleteAccount(accountId) },
                                 onUpdateSettings = { transform -> app.repository.updateSettings(transform) },
-                                onSaveHomeWallpaper = app.repository::saveWallpaper,
-                                onClearHomeWallpaper = { app.repository.clearWallpaper() },
                                 onClearBrowsingData = { selection ->
                                     app.tabManager.clearWebViewData(selection)
                                     scope.launch {
@@ -790,6 +789,15 @@ private fun YuukaRootHost(
                     }
                     }
                 }
+            }
+
+            if (editingHome) {
+                HomeEditor(
+                    state = workspaceState,
+                    actions = workspaceActions,
+                    onDismiss = { editingHome = false },
+                    onSave = app.repository::saveHome,
+                )
             }
 
             if (showBookmarkEditor && activeTab != null && !activeTab.isHome && activeTab.url.isNotBlank()) {

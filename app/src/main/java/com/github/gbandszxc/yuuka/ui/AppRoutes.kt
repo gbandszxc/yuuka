@@ -11,7 +11,6 @@ import com.github.gbandszxc.yuuka.data.db.HistoryEntity
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
 import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
-import com.github.gbandszxc.yuuka.data.repository.HomeTextColor
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
 import com.github.gbandszxc.yuuka.data.repository.UserAccount
 import com.github.gbandszxc.yuuka.plugin.ConsoleLogEntry
@@ -74,8 +73,7 @@ class BrowserWorkspaceActions(
     val onUpdateQuickDial: (id: String, title: String, url: String) -> Unit,
     val onDeleteQuickDial: (String) -> Unit,
     val onReorderQuickDials: (List<String>) -> Unit,
-    val onSaveHomeWallpaper: suspend (ByteArray?, Int, HomeTextColor) -> Unit,
-    val onClearHomeWallpaper: suspend () -> Unit,
+    val onEditHome: () -> Unit,
     val onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     val onClearBrowsingData: (ClearDataSelection) -> Unit,
     val onSwitchSearchEngine: (SearchEngine) -> Unit,

@@ -140,7 +140,6 @@ fun BrowserWorkspace(
     var readerArticle by remember { mutableStateOf<ReaderArticle?>(null) }
     var devToolsVisible by remember { mutableStateOf(false) }
     var devToolsInitialTab by remember { mutableIntStateOf(0) }
-    var homeCustomizeVisible by remember { mutableStateOf(false) }
     var clearDataVisible by remember { mutableStateOf(false) }
     var accountSwitcherVisible by remember { mutableStateOf(false) }
 
@@ -160,7 +159,6 @@ fun BrowserWorkspace(
         menuSheetVisible ||
         readerVisible ||
         devToolsVisible ||
-        homeCustomizeVisible ||
         clearDataVisible ||
         accountSwitcherVisible ||
         state.pendingLinkContext != null ||
@@ -240,7 +238,7 @@ fun BrowserWorkspace(
                         scannedText = it
                         omniboxVisible = true
                     },
-                    onOpenHomeCustomize = { homeCustomizeVisible = true },
+                    onOpenHomeCustomize = actions.onEditHome,
                     onOpenAccountSwitcher = { accountSwitcherVisible = true },
                     actions = actions,
                     modifier = Modifier.fillMaxSize(),
@@ -387,7 +385,7 @@ fun BrowserWorkspace(
                 devToolsInitialTab = initialTab
                 devToolsVisible = true
             },
-            onOpenHomeCustomize = { homeCustomizeVisible = true },
+            onOpenHomeCustomize = actions.onEditHome,
             onOpenClearData = { clearDataVisible = true },
             onOpenAccountSwitcher = { accountSwitcherVisible = true },
         )
@@ -427,17 +425,6 @@ fun BrowserWorkspace(
         JsPromptDialog(
             request = state.pendingJsDialog,
             actions = actions,
-        )
-
-        HomeCustomizationDialog(
-            visible = homeCustomizeVisible,
-            settings = state.settings,
-            wallpaperPath = state.homeWallpaperPath,
-            onSaveWallpaper = actions.onSaveHomeWallpaper,
-            onClearWallpaper = actions.onClearHomeWallpaper,
-            onUpdateSettings = actions.onUpdateSettings,
-            onShowToast = actions.onShowToast,
-            onDismiss = { homeCustomizeVisible = false },
         )
 
         ClearBrowsingDataDialog(
@@ -618,7 +605,7 @@ private fun BrowserWorkspaceState.hasBackTarget(): Boolean {
 }
 
 @Composable
-private fun PhoneBottomDock(
+internal fun PhoneBottomDock(
     iconTint: Color,
     state: BrowserWorkspaceState,
     actions: BrowserWorkspaceActions,
