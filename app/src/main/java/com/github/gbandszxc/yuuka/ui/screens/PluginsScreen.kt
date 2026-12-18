@@ -1,5 +1,15 @@
 package com.github.gbandszxc.yuuka.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.rememberCoroutineScope
+import com.github.gbandszxc.yuuka.plugin.AdRuleSource
+import com.github.gbandszxc.yuuka.ui.components.GlassCard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -60,6 +70,14 @@ fun PluginsScreen(
 ) {
     val colors = LocalYuukaColors.current
     var configuringPlugin by remember { mutableStateOf<PluginRuntimeState?>(null) }
+    configuringPlugin?.takeIf { it.id == PluginIds.ADBLOCK }?.let { plugin ->
+        AdBlockSettings(plugin, onShowToast, onDismiss = { configuringPlugin = null }) { json ->
+            onUpdatePluginConfig(plugin.id, json)
+            configuringPlugin = null
+            onShowToast("广告拦截规则已保存")
+        }
+        return
+    }
 
     Column(
         modifier = modifier
@@ -154,16 +172,6 @@ fun PluginsScreen(
     val targetConfig = configuringPlugin
     if (targetConfig != null) {
         when (targetConfig.id) {
-            PluginIds.ADBLOCK -> AdBlockConfigDialog(
-                plugin = targetConfig,
-                onDismiss = { configuringPlugin = null },
-                onSave = { nextJson ->
-                    onUpdatePluginConfig(targetConfig.id, nextJson)
-                    configuringPlugin = null
-                    onShowToast("广告拦截规则已保存")
-                },
-            )
-
             PluginIds.APPLINK_GUARD -> AppLinkGuardConfigDialog(
                 plugin = targetConfig,
                 onDismiss = { configuringPlugin = null },
@@ -180,8 +188,9 @@ fun PluginsScreen(
 }
 
 @Composable
-private fun AdBlockConfigDialog(
+private fun AdBlockSettings(
     plugin: PluginRuntimeState,
+    onShowToast: (String) -> Unit,
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
 ) {
@@ -195,61 +204,98 @@ private fun AdBlockConfigDialog(
     var customDomainsText by remember(plugin.configJson) { mutableStateOf(initialBlocked) }
     var allowDomainsText by remember(plugin.configJson) { mutableStateOf(initialAllowed) }
 
-    GlassDialog(
-        visible = true,
-        onDismissRequest = onDismiss,
-    ) {
-        Text(plugin.name, color = colors.textPrimary, style = YuukaType.headline)
-        Spacer(Modifier.height(YuukaSpacing.md))
-
-        Text("自定义屏蔽域名", color = colors.textSecondary, style = YuukaType.label)
-        Spacer(Modifier.height(YuukaSpacing.xs))
-        GlassTextField(
-            value = customDomainsText,
-            onValueChange = { customDomainsText = it },
-            placeholder = "每行一个域名，例如 ad.example.com",
-            singleLine = false,
-            maxLines = 5,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Spacer(Modifier.height(YuukaSpacing.md))
-
-        Text("放行白名单域名", color = colors.textSecondary, style = YuukaType.label)
-        Spacer(Modifier.height(YuukaSpacing.xs))
-        GlassTextField(
-            value = allowDomainsText,
-            onValueChange = { allowDomainsText = it },
-            placeholder = "每行一个域名，例如 example.com",
-            singleLine = false,
-            maxLines = 5,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Spacer(Modifier.height(YuukaSpacing.xl))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-        ) {
-            GlassButton(
-                text = "取消",
-                tone = GlassButtonTone.Tonal,
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f),
+    val scope = rememberCoroutineScope()
+    val saved = remember(plugin.configJson) { extractJsonStringList(plugin.configJson, "subscriptions").toSet() }
+    var selected by remember { mutableStateOf(saved) }
+    var saving by remember { mutableStateOf(false) }
+    BackHandler(onBack = onDismiss)
+    Column(Modifier.fillMaxSize().yuukaCanvasBackdrop()) {
+        GlassTopBar("广告拦截", onBack = onDismiss)
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(YuukaSpacing.lg)) {
+            Text("订阅域名规则", color = colors.textSecondary, style = YuukaType.label)
+            Spacer(Modifier.height(YuukaSpacing.sm))
+            GlassCard {
+                AdRuleSource.entries.forEach { source ->
+                    val checked = source.name in selected
+                    Row(
+                        Modifier.fillMaxWidth().clickable(enabled = !saving) {
+                            selected = if (checked) selected - source.name else selected + source.name
+                        }.padding(horizontal = YuukaSpacing.lg, vertical = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(source.label, color = colors.textPrimary, style = YuukaType.body, modifier = Modifier.weight(1f))
+                        Checkbox(checked, null)
+                    }
+                }
+            }
+            Spacer(Modifier.height(YuukaSpacing.lg))
+            Text("自定义屏蔽域名", color = colors.textSecondary, style = YuukaType.label)
+            Spacer(Modifier.height(YuukaSpacing.xs))
+            GlassTextField(
+                value = customDomainsText,
+                onValueChange = { customDomainsText = it },
+                placeholder = "每行一个域名，例如 ad.example.com",
+                singleLine = false,
+                maxLines = 5,
+                modifier = Modifier.fillMaxWidth(),
             )
-            GlassButton(
-                text = "保存",
-                onClick = {
-                    val blocked = splitDomainLines(customDomainsText)
-                    val allowed = splitDomainLines(allowDomainsText)
-                    val json = JSONObject()
-                        .put("customDomains", JSONArray(blocked))
-                        .put("allowDomains", JSONArray(allowed))
-                        .toString()
-                    onSave(json)
-                },
-                modifier = Modifier.weight(1f),
+
+            Spacer(Modifier.height(YuukaSpacing.md))
+
+            Text("放行白名单域名", color = colors.textSecondary, style = YuukaType.label)
+            Spacer(Modifier.height(YuukaSpacing.xs))
+            GlassTextField(
+                value = allowDomainsText,
+                onValueChange = { allowDomainsText = it },
+                placeholder = "每行一个域名，例如 example.com",
+                singleLine = false,
+                maxLines = 5,
+                modifier = Modifier.fillMaxWidth(),
             )
+
+            Spacer(Modifier.height(YuukaSpacing.xl))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+            ) {
+                GlassButton(
+                    text = "取消",
+                    tone = GlassButtonTone.Tonal,
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+                GlassButton(
+                    text = if (saving) "下载中…" else "保存",
+                    enabled = !saving,
+                    onClick = {
+                        saving = true
+                        scope.launch {
+                            try {
+                                val json = withContext(Dispatchers.IO) {
+                                    val domains = AdRuleSource.entries.filter { it.name in selected }
+                                        .flatMapTo(mutableSetOf()) { it.download() }
+                                    JSONObject()
+                                        .put("customDomains", JSONArray(splitDomainLines(customDomainsText)))
+                                        .put("allowDomains", JSONArray(splitDomainLines(allowDomainsText)))
+                                        .put("subscriptions", JSONArray(selected))
+                                        .put("subscribedDomains", JSONArray(domains))
+                                        .toString().also {
+                                            check(it.toByteArray().size < 1_500_000) { "规则过多，请减少订阅" }
+                                        }
+                                }
+                                onSave(json)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                onShowToast("规则未保存，${e.message ?: "请检查网络"}")
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }

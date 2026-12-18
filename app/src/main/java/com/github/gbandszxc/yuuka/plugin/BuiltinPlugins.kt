@@ -66,7 +66,7 @@ class AdBlockPlugin(
             val obj = JSONObject(configJson.ifBlank { "{}" })
             ParsedConfig(
                 rawJson = configJson,
-                customBlockHosts = extractDomainSet(obj, "customDomains", "blockedDomains"),
+                customBlockHosts = extractDomainSet(obj, "customDomains", "blockedDomains", "subscribedDomains"),
                 allowHosts = extractDomainSet(obj, "allowDomains", "whitelist"),
             )
         }.getOrElse {
