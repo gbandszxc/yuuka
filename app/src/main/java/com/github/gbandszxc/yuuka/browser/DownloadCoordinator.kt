@@ -1,7 +1,10 @@
 package com.github.gbandszxc.yuuka.browser
 
 import android.content.ActivityNotFoundException
+import android.content.ContentUris
 import android.content.Context
+import android.os.Bundle
+import android.provider.MediaStore
 import android.content.Intent
 import android.net.Uri
 import android.webkit.URLUtil
@@ -236,10 +239,34 @@ class DownloadCoordinator(
         return true
     }
 
-    fun openDownloadedFile(context: Context, record: DownloadRecord): Boolean {
+    suspend fun openDownloadedFile(
+        context: Context,
+        record: DownloadRecord,
+        onTrashed: (Uri) -> Unit,
+    ): Boolean {
         val uriStr = record.contentUri ?: return false
-        val uri = runCatching { Uri.parse(uriStr) }.getOrNull() ?: return false
+        val source = Uri.parse(uriStr)
         val mime = record.mimeType.ifBlank { "*/*" }
+        var uri = source
+        if (mime.startsWith("image/") && source.authority == MediaStore.AUTHORITY) {
+            val id = source.lastPathSegment?.toLongOrNull() ?: return false
+            val volume = source.pathSegments.firstOrNull() ?: return false
+            val image = ContentUris.withAppendedId(MediaStore.Images.Media.getContentUri(volume), id)
+            val trashed = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.query(
+                        image, arrayOf(MediaStore.MediaColumns.IS_TRASHED),
+                        Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE) },
+                        null,
+                    )?.use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) != 0 else null }
+                }.getOrNull()
+            }
+            if (trashed == true) {
+                onTrashed(image)
+                return true
+            }
+            if (trashed == false) uri = image
+        }
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)

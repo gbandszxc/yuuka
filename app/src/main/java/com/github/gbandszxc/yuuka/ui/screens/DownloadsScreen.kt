@@ -1,5 +1,12 @@
 package com.github.gbandszxc.yuuka.ui.screens
 
+import android.app.Activity
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
@@ -54,7 +61,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun DownloadsScreen(
     downloads: List<DownloadRecord>,
-    onOpenFile: (DownloadRecord) -> Boolean,
+    onOpenFile: suspend (DownloadRecord, (Uri) -> Unit) -> Boolean,
     onCancelDownload: (String) -> Unit,
     onRetryDownload: (String) -> Boolean,
     onDeleteDownload: (id: String, deleteFile: Boolean) -> Unit,
@@ -67,6 +74,41 @@ fun DownloadsScreen(
     val scope = rememberCoroutineScope()
     var pendingDeleteTarget by remember { mutableStateOf<DownloadRecord?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    var trashed by remember { mutableStateOf<Pair<DownloadRecord, Uri>?>(null) }
+    fun open(record: DownloadRecord) {
+        scope.launch {
+            if (!onOpenFile(record) { uri -> trashed = record to uri }) {
+                onShowToast("文件不存在或没有可打开它的应用")
+            }
+        }
+    }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val record = trashed?.first
+        trashed = null
+        if (result.resultCode == Activity.RESULT_OK && record != null) open(record)
+    }
+    trashed?.let { (record, uri) ->
+        GlassDialog(visible = true, onDismissRequest = { trashed = null }) {
+            Text("图片在回收站中", color = colors.textPrimary, style = YuukaType.headline)
+            Spacer(Modifier.height(YuukaSpacing.md))
+            Text(record.filename, color = colors.textSecondary, style = YuukaType.bodyMedium, maxLines = 2)
+            Spacer(Modifier.height(YuukaSpacing.lg))
+            Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+                GlassButton("取消", { trashed = null }, Modifier.weight(1f), GlassButtonTone.Tonal)
+                GlassButton("恢复并打开", modifier = Modifier.weight(1f), onClick = {
+                    runCatching {
+                        val request = MediaStore.createTrashRequest(context.contentResolver, listOf(uri), false)
+                        restore.launch(IntentSenderRequest.Builder(request).build())
+                    }.onFailure {
+                        trashed = null
+                        onShowToast("请在系统相册的最近删除中恢复图片")
+                    }
+                })
+            }
+        }
+    }
 
     val activeDownloads = remember(downloads) {
         downloads.filter { it.status == DownloadStatus.Running || it.status == DownloadStatus.Pending }
@@ -136,7 +178,7 @@ fun DownloadsScreen(
                             title = "进行中",
                             records = activeDownloads,
                             backgroundColor = colors.glassStrong,
-                            onOpenFile = onOpenFile,
+                            onOpenFile = ::open,
                             onCancelDownload = onCancelDownload,
                             onRetryDownload = onRetryDownload,
                             onRequestDelete = { pendingDeleteTarget = it },
@@ -150,7 +192,7 @@ fun DownloadsScreen(
                             title = if (activeDownloads.isNotEmpty()) "下载记录" else null,
                             records = finishedDownloads,
                             backgroundColor = colors.surface,
-                            onOpenFile = onOpenFile,
+                            onOpenFile = ::open,
                             onCancelDownload = onCancelDownload,
                             onRetryDownload = onRetryDownload,
                             onRequestDelete = { pendingDeleteTarget = it },
@@ -256,7 +298,7 @@ private fun DownloadGroupedListSection(
     title: String?,
     records: List<DownloadRecord>,
     backgroundColor: androidx.compose.ui.graphics.Color,
-    onOpenFile: (DownloadRecord) -> Boolean,
+    onOpenFile: (DownloadRecord) -> Unit,
     onCancelDownload: (String) -> Unit,
     onRetryDownload: (String) -> Boolean,
     onRequestDelete: (DownloadRecord) -> Unit,
@@ -281,11 +323,7 @@ private fun DownloadGroupedListSection(
             records.forEachIndexed { index, record ->
                 DownloadListRow(
                     record = record,
-                    onOpen = {
-                        if (!onOpenFile(record)) {
-                            onShowToast("未找到可打开此文件的应用")
-                        }
-                    },
+                    onOpen = { onOpenFile(record) },
                     onCancel = { onCancelDownload(record.id) },
                     onRetry = {
                         if (!onRetryDownload(record.id)) {
