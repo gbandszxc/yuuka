@@ -5,6 +5,8 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import com.github.gbandszxc.yuuka.data.bookmark.bookmarkSubtree
+import com.github.gbandszxc.yuuka.data.bookmark.planBookmarkMove
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -67,6 +69,29 @@ interface BookmarkDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(entities: List<BookmarkEntity>)
+
+    @Transaction
+    suspend fun updateBookmarks(ids: Set<String>, parentId: String?, title: String?, url: String?): Boolean {
+        val moved = getActive().planBookmarkMove(ids, parentId, System.currentTimeMillis()) ?: return false
+        if (title == null) {
+            upsertAll(moved)
+        } else {
+            val item = moved.singleOrNull() ?: return false
+            upsert(item.copy(
+                title = title.trim().ifEmpty { item.title },
+                url = if (item.isFolder) null else url?.trim()?.ifBlank { item.url } ?: item.url,
+            ))
+        }
+        return true
+    }
+
+    @Transaction
+    suspend fun deleteBookmarks(ids: Set<String>) {
+        val all = getActive()
+        val subtree = all.bookmarkSubtree(ids)
+        val now = System.currentTimeMillis()
+        upsertAll(all.filter { it.id in subtree }.map { it.copy(deletedAt = now, updatedAt = now) })
+    }
 
     @Query("UPDATE bookmarks SET deletedAt = :deletedAt, updatedAt = :updatedAt WHERE id = :id")
     suspend fun markDeleted(id: String, deletedAt: Long, updatedAt: Long)
