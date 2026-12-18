@@ -120,6 +120,7 @@ dependencies {
     implementation("androidx.room:room-ktx:2.8.3")
     ksp("androidx.room:room-compiler:2.8.3")
     implementation("androidx.webkit:webkit:1.13.0")
+    implementation("androidx.work:work-runtime:2.11.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("com.composables:icons-lucide-cmp:2.2.1") {

@@ -111,7 +111,7 @@ fun SettingsHubScreen(
     profile: UserProfile,
     webDavSummary: WebDavConfigSummary?,
     webViewDiagnostics: WebViewDiagnostics,
-    enabledUserscriptsCount: Int,
+    scriptUpdates: Int,
     enabledPluginsCount: Int,
     homeWallpaperPath: String?,
     isCompactWidth: Boolean,
@@ -253,7 +253,7 @@ fun SettingsHubScreen(
 
                 ExtensionsToolsCard(
                     webViewDiagnostics = webViewDiagnostics,
-                    enabledUserscriptsCount = enabledUserscriptsCount,
+                    scriptUpdates = scriptUpdates,
                     enabledPluginsCount = enabledPluginsCount,
                     onOpenRoute = onOpenRoute,
                 )
@@ -276,7 +276,7 @@ fun SettingsHubScreen(
                 TabletCategorySidebar(
                     selected = selectedTabletCategory,
                     onSelect = { selectedTabletCategory = it },
-                    enabledUserscriptsCount = enabledUserscriptsCount,
+                    scriptUpdates = scriptUpdates,
                     enabledPluginsCount = enabledPluginsCount,
                     onOpenRoute = onOpenRoute,
                     modifier = Modifier
@@ -382,7 +382,7 @@ fun SettingsHubScreen(
                                 )
                                 ExtensionsToolsCard(
                                     webViewDiagnostics = webViewDiagnostics,
-                                    enabledUserscriptsCount = enabledUserscriptsCount,
+                                    scriptUpdates = scriptUpdates,
                                     enabledPluginsCount = enabledPluginsCount,
                                     onOpenRoute = onOpenRoute,
                                 )
@@ -1059,7 +1059,7 @@ private fun BrowsingSettingsCard(
 @Composable
 private fun ExtensionsToolsCard(
     webViewDiagnostics: WebViewDiagnostics,
-    enabledUserscriptsCount: Int,
+    scriptUpdates: Int,
     enabledPluginsCount: Int,
     onOpenRoute: (AppRoute) -> Unit,
 ) {
@@ -1086,7 +1086,7 @@ private fun ExtensionsToolsCard(
         SettingActionRow(
             icon = YuukaIcons.Script,
             title = "油猴脚本",
-            valueBadge = "$enabledUserscriptsCount 个已启用",
+            valueBadge = if (scriptUpdates > 0) "$scriptUpdates 个可更新" else null,
             onClick = { onOpenRoute(AppRoute.Userscripts) },
         )
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
@@ -1144,7 +1144,7 @@ private fun HelpAboutCard(
 private fun TabletCategorySidebar(
     selected: SettingsTabletCategory,
     onSelect: (SettingsTabletCategory) -> Unit,
-    enabledUserscriptsCount: Int,
+    scriptUpdates: Int,
     enabledPluginsCount: Int,
     onOpenRoute: (AppRoute) -> Unit,
     modifier: Modifier = Modifier,
@@ -1214,7 +1214,7 @@ private fun TabletCategorySidebar(
                 )
                 QuickJumpChip(
                     icon = YuukaIcons.Script,
-                    label = "脚本 ($enabledUserscriptsCount)",
+                    label = if (scriptUpdates > 0) "脚本 ($scriptUpdates)" else "脚本",
                     onClick = { onOpenRoute(AppRoute.Userscripts) },
                 )
                 QuickJumpChip(

@@ -443,6 +443,20 @@ class YuukaRepository(context: Context) {
         dao.upsertAll(reordered + remaining)
     }
 
+    fun observeScriptUpdates(): Flow<Map<String, String>> = activeAccountId.flatMapLatest { account ->
+        dbFor(account).settingDao().observeAll().map { settings ->
+            val raw = settings.firstOrNull { it.key == KEY_SCRIPT_UPDATES }?.value ?: return@map emptyMap()
+            val json = org.json.JSONObject(raw)
+            json.keys().asSequence().associateWith { json.getString(it) }
+        }
+    }
+
+    suspend fun saveScriptUpdates(account: String, updates: Map<String, String>) {
+        if (account == activeAccountId.value) {
+            dbFor(account).settingDao().upsert(SettingEntity(KEY_SCRIPT_UPDATES, org.json.JSONObject(updates).toString()))
+        }
+    }
+
     fun observeUserscripts(): Flow<List<UserscriptEntity>> {
         return activeAccountId.flatMapLatest { accountId ->
             dbFor(accountId).userscriptDao().observeAll()
@@ -1334,6 +1348,7 @@ class YuukaRepository(context: Context) {
             KEY_HOME_SHOW_LOGO to settings.homeShowLogo.toString(),
             KEY_HOME_GRID_COLUMNS to settings.homeGridColumns.coerceIn(4, 6).toString(),
             KEY_HOME_GRID_ROWS to settings.homeGridRows.coerceIn(3, 4).toString(),
+            KEY_SCRIPT_INTERVAL to settings.scriptCheckInterval.name,
             KEY_SEARCH_PREVIEW to settings.searchPreview.name,
             KEY_TAB_LIST_MODE to settings.tabListMode.toString(),
             KEY_HOME_WALLPAPER_OPACITY to settings.homeWallpaperOpacity.coerceIn(0, 100).toString(),
@@ -1374,6 +1389,7 @@ class YuukaRepository(context: Context) {
                 .coerceIn(4, 6),
             homeGridRows = (map[KEY_HOME_GRID_ROWS]?.toIntOrNull() ?: defaults.homeGridRows)
                 .coerceIn(3, 4),
+            scriptCheckInterval = enumOrDefault(map[KEY_SCRIPT_INTERVAL], defaults.scriptCheckInterval),
             searchPreview = enumOrDefault(map[KEY_SEARCH_PREVIEW], defaults.searchPreview),
             tabListMode = map[KEY_TAB_LIST_MODE]?.toBooleanStrictOrNull() ?: defaults.tabListMode,
             homeWallpaperOpacity = map[KEY_HOME_WALLPAPER_OPACITY]?.toIntOrNull()?.coerceIn(0, 100) ?: defaults.homeWallpaperOpacity,
@@ -1483,6 +1499,8 @@ class YuukaRepository(context: Context) {
         private const val KEY_HOME_SHOW_LOGO = "settings.home_show_logo"
         private const val KEY_HOME_GRID_COLUMNS = "settings.home_grid_columns"
         private const val KEY_HOME_GRID_ROWS = "settings.home_grid_rows"
+        private const val KEY_SCRIPT_INTERVAL = "settings.script_check_interval"
+        private const val KEY_SCRIPT_UPDATES = "local.script_updates"
         private const val KEY_SEARCH_PREVIEW = "settings.search_preview"
         private const val KEY_TAB_LIST_MODE = "settings.tab_list_mode"
         private const val KEY_HOME_WALLPAPER_OPACITY = "settings.home_wallpaper_opacity"
@@ -1506,6 +1524,7 @@ class YuukaRepository(context: Context) {
             KEY_HOME_SHOW_LOGO,
             KEY_HOME_GRID_COLUMNS,
             KEY_HOME_GRID_ROWS,
+            KEY_SCRIPT_INTERVAL,
             KEY_SEARCH_PREVIEW,
             KEY_TAB_LIST_MODE,
             KEY_HOME_WALLPAPER_OPACITY,

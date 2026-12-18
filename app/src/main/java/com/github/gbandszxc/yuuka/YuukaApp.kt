@@ -54,6 +54,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import com.github.gbandszxc.yuuka.userscript.ScriptUpdateWorker
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -200,6 +202,11 @@ class YuukaApp : Application() {
             }
         }
         userscriptInstaller = UserscriptInstaller(userscriptStore)
+        appScope.launch {
+            repository.observeSettings().map { it.scriptCheckInterval }.distinctUntilChanged().collect {
+                ScriptUpdateWorker.schedule(this@YuukaApp, it.hours)
+            }
+        }
 
         val hostActions = object : UserscriptHostActions {
             override fun openTab(url: String, active: Boolean) {

@@ -17,7 +17,6 @@ import com.github.gbandszxc.yuuka.data.repository.UserAccount
 import com.github.gbandszxc.yuuka.plugin.ConsoleLogEntry
 import com.github.gbandszxc.yuuka.plugin.PluginRuntimeState
 import com.github.gbandszxc.yuuka.plugin.ReaderArticle
-import com.github.gbandszxc.yuuka.userscript.InstalledUserscript
 import com.github.gbandszxc.yuuka.userscript.RegisteredMenuCommand
 
 sealed interface AppRoute {
@@ -44,7 +43,7 @@ data class BrowserWorkspaceState(
     val quickDials: List<QuickDialEntity>,
     val bookmarks: List<BookmarkEntity>,
     val history: List<HistoryEntity>,
-    val enabledUserscripts: List<InstalledUserscript>,
+    val scriptUpdates: Int,
     val menuCommands: List<RegisteredMenuCommand>,
     val pluginStates: Map<String, PluginRuntimeState>,
     val sniffedMedia: List<SniffedMediaItem>,

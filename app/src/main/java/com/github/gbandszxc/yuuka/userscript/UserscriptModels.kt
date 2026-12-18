@@ -46,6 +46,9 @@ data class UserscriptMetadata(
     val noFrames: Boolean = false,
     val metaHeaderText: String = "",
 ) {
+    val checkUrl: String?
+        get() = (updateUrl?.takeIf { it.isNotBlank() } ?: downloadUrl)?.toHttpUrlOrNull()?.toString()
+
     fun introductionUrl(): String? {
         val sources = listOfNotNull(downloadUrl, updateUrl, homepageUrl)
             .mapNotNull { it.toHttpUrlOrNull() }
@@ -110,11 +113,6 @@ data class UserscriptPreview(
     val sourceCode: String,
     val resolvedDownloadUrl: String,
 )
-
-sealed interface UserscriptUpdateResult {
-    data class UpToDate(val script: InstalledUserscript) : UserscriptUpdateResult
-    data class Updated(val script: InstalledUserscript) : UserscriptUpdateResult
-}
 
 interface UserscriptStore {
     suspend fun getAllScripts(): List<InstalledUserscript>

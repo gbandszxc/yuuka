@@ -555,7 +555,7 @@ private fun PhoneTopAddressBar(
                         )
                     }
 
-                    if (state.enabledUserscripts.isNotEmpty() || scriptBadgeCount > 0) {
+                    if (scriptBadgeCount > 0) {
                         Spacer(Modifier.width(4.dp))
                         Row(
                             modifier = Modifier
@@ -829,7 +829,7 @@ private fun TabletTopChrome(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        if (state.enabledUserscripts.isNotEmpty() || state.menuCommands.isNotEmpty()) {
+                        if (state.menuCommands.isNotEmpty()) {
                             Row(
                                 modifier = Modifier
                                     .clip(YuukaShapes.pill)

@@ -249,7 +249,7 @@ fun BrowserMenuSheet(
             "脚本",
             YuukaIcons.Script,
             AppRoute.Userscripts,
-            badgeCount = state.enabledUserscripts.size,
+            badgeCount = state.scriptUpdates,
         ),
         MenuLibraryDestination(
             "插件",

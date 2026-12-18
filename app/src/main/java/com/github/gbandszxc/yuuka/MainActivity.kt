@@ -238,6 +238,15 @@ private fun YuukaRootHost(
     val allUserscripts by remember(app.repository) {
         app.repository.observeUserscripts().map { list -> list.map { it.toInstalledUserscript() } }
     }.collectAsStateWithLifecycle(emptyList())
+    val availableVersions by remember(app) { app.repository.observeScriptUpdates() }.collectAsStateWithLifecycle(emptyMap())
+    val pendingUpdates = remember(allUserscripts, availableVersions) {
+        allUserscripts.mapNotNull { script ->
+            val version = availableVersions[script.id] ?: return@mapNotNull null
+            if (script.metadata.checkUrl != null &&
+                com.github.gbandszxc.yuuka.userscript.UserscriptMetadataParser.compareVersions(version, script.metadata.version) > 0
+            ) script.id to version else null
+        }.toMap()
+    }
     val menuCommandsByTab by app.userscriptRuntimeBridge.menuCommandsByTab.collectAsStateWithLifecycle()
     val pluginStates by app.pluginHost.states.collectAsStateWithLifecycle()
     val sniffedMediaByTab by app.tabManager.sniffedMediaByTab.collectAsStateWithLifecycle()
@@ -394,7 +403,7 @@ private fun YuukaRootHost(
                 quickDials = quickDials,
                 bookmarks = bookmarks,
                 history = history,
-                enabledUserscripts = enabledUserscripts,
+                scriptUpdates = pendingUpdates.size,
                 menuCommands = menuCommands,
                 pluginStates = pluginStates,
                 sniffedMedia = sniffedMedia,
@@ -628,6 +637,12 @@ private fun YuukaRootHost(
 
                             AppRoute.Userscripts -> UserscriptsScreen(
                                 scripts = allUserscripts,
+                                available = pendingUpdates,
+                                interval = settings.scriptCheckInterval,
+                                onInterval = { interval ->
+                                    scope.launch { app.repository.updateSettings { it.copy(scriptCheckInterval = interval) } }
+                                },
+                                onCheck = { id -> com.github.gbandszxc.yuuka.userscript.ScriptUpdateWorker.check(app, id) },
                                 installer = app.userscriptInstaller,
                                 onToggleEnabled = { scriptId, enabled ->
                                     app.repository.setUserscriptEnabled(scriptId, enabled)
@@ -659,7 +674,7 @@ private fun YuukaRootHost(
                                 profile = profile,
                                 webDavSummary = webDavSummary,
                                 webViewDiagnostics = webViewDiagnostics,
-                                enabledUserscriptsCount = enabledUserscripts.size,
+                                scriptUpdates = pendingUpdates.size,
                                 enabledPluginsCount = pluginStates.values.count { it.enabled },
                                 homeWallpaperPath = wallpaperPath,
                                 isCompactWidth = isCompactWidth,

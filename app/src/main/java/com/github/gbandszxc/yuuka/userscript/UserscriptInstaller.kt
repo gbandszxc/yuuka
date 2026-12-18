@@ -49,6 +49,7 @@ class UserscriptInstaller(
     suspend fun installFromSource(
         sourceCode: String,
         downloadUrl: String? = null,
+        replacing: InstalledUserscript? = null,
     ): Result<InstalledUserscript> = runCatching {
         val parsed = UserscriptMetadataParser.parse(sourceCode)
             ?: throw IllegalArgumentException("Missing ==UserScript== metadata header")
@@ -61,6 +62,7 @@ class UserscriptInstaller(
 
         val cachedResources = fetchAllResources(metadata)
         val existing = store.getScript(metadata.id)
+        if (replacing != null) check(existing == replacing) { "脚本状态已变更，请重新检查" }
         val now = System.currentTimeMillis()
         val installed = InstalledUserscript(
             id = metadata.id,
@@ -76,18 +78,23 @@ class UserscriptInstaller(
         installed
     }
 
-    suspend fun checkAndApplyUpdate(script: InstalledUserscript): Result<UserscriptUpdateResult> = runCatching {
-        val checkUrl = script.metadata.updateUrl?.takeIf { it.isNotBlank() }
-            ?: script.metadata.downloadUrl?.takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("Script has no @updateURL or @downloadURL")
+    suspend fun checkUpdate(script: InstalledUserscript): String? {
+        val url = script.metadata.checkUrl ?: return null
+        val meta = previewFromUrl(url).getOrThrow().metadata
+        require(meta.id == script.id) { "更新源的脚本标识不匹配" }
+        return meta.version.takeIf { UserscriptMetadataParser.compareVersions(it, script.metadata.version) > 0 }
+    }
+
+    suspend fun applyUpdate(script: InstalledUserscript, version: String): Result<InstalledUserscript> = runCatching {
+        val checkUrl = requireNotNull(script.metadata.checkUrl) { "脚本缺少更新地址" }
 
         val (resolvedCheckUrl, checkPayload) = resolveAndFetchScript(checkUrl)
         val remoteMeta = UserscriptMetadataParser.parse(checkPayload)
             ?: throw IllegalArgumentException("Remote script missing ==UserScript== metadata header")
 
-        if (UserscriptMetadataParser.compareVersions(remoteMeta.version, script.metadata.version) <= 0) {
-            return@runCatching UserscriptUpdateResult.UpToDate(script)
-        }
+        require(remoteMeta.id == script.id && version == remoteMeta.version &&
+            UserscriptMetadataParser.compareVersions(version, script.metadata.version) > 0
+        ) { "版本已变化，请重新检查" }
 
         val codeUrl = remoteMeta.downloadUrl?.takeIf { it.isNotBlank() }
             ?: script.metadata.downloadUrl?.takeIf { it.isNotBlank() }
@@ -103,8 +110,11 @@ class UserscriptInstaller(
             resolvedCheckUrl to checkPayload
         }
 
-        val updated = installFromSource(finalSource, finalDownloadUrl).getOrThrow()
-        UserscriptUpdateResult.Updated(updated)
+        val meta = UserscriptMetadataParser.parse(finalSource)
+        require(meta?.id == script.id && meta.version == version && stripHeaderBlock(finalSource).isNotBlank()) {
+            "更新内容与确认的脚本不一致"
+        }
+        installFromSource(finalSource, finalDownloadUrl, replacing = script).getOrThrow()
     }
 
     private suspend fun resolveAndFetchScript(url: String): Pair<String, String> {

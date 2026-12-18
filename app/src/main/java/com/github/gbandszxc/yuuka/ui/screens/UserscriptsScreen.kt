@@ -71,7 +71,8 @@ import com.github.gbandszxc.yuuka.userscript.InstalledUserscript
 import com.github.gbandszxc.yuuka.userscript.UserscriptInstaller
 import com.github.gbandszxc.yuuka.userscript.UserscriptMetadataParser
 import com.github.gbandszxc.yuuka.userscript.UserscriptPreview
-import com.github.gbandszxc.yuuka.userscript.UserscriptUpdateResult
+import com.github.gbandszxc.yuuka.data.repository.ScriptCheckInterval
+import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -80,6 +81,10 @@ import kotlinx.coroutines.withContext
 @Composable
 fun UserscriptsScreen(
     scripts: List<InstalledUserscript>,
+    available: Map<String, String>,
+    interval: ScriptCheckInterval,
+    onInterval: (ScriptCheckInterval) -> Unit,
+    onCheck: suspend (String?) -> Int,
     installer: UserscriptInstaller,
     onToggleEnabled: suspend (scriptId: String, enabled: Boolean) -> Unit,
     onOpenSource: (String) -> Unit,
@@ -98,7 +103,16 @@ fun UserscriptsScreen(
     var pendingDelete by remember { mutableStateOf<InstalledUserscript?>(null) }
     var editingScript by remember { mutableStateOf<InstalledUserscript?>(null) }
     var isCheckingAll by remember { mutableStateOf(false) }
-    var updatingScriptId by remember { mutableStateOf<String?>(null) }
+    var confirming by remember { mutableStateOf(available) }
+    var applying by remember { mutableStateOf(false) }
+    fun checkUpdates(id: String?) {
+        scope.launch {
+            isCheckingAll = true
+            val failures = onCheck(id)
+            isCheckingAll = false
+            onShowToast(if (failures > 0) "有 $failures 个脚本检查失败" else "检查完成")
+        }
+    }
 
     val localFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -143,33 +157,7 @@ fun UserscriptsScreen(
                         .clip(YuukaShapes.pill)
                         .background(colors.surfaceElevated)
                         .border(0.75.dp, colors.divider, YuukaShapes.pill)
-                        .clickable(enabled = !isCheckingAll && scripts.isNotEmpty()) {
-                            scope.launch {
-                                isCheckingAll = true
-                                var updated = 0
-                                var upToDate = 0
-                                var failed = 0
-                                for (script in scripts) {
-                                    if (script.metadata.updateUrl.isNullOrBlank() &&
-                                        script.metadata.downloadUrl.isNullOrBlank()
-                                    ) {
-                                        continue
-                                    }
-                                    val res = installer.checkAndApplyUpdate(script)
-                                    res.fold(
-                                        onSuccess = { outcome ->
-                                            when (outcome) {
-                                                is UserscriptUpdateResult.Updated -> updated++
-                                                is UserscriptUpdateResult.UpToDate -> upToDate++
-                                            }
-                                        },
-                                        onFailure = { failed++ },
-                                    )
-                                }
-                                isCheckingAll = false
-                                onShowToast("检查完成：更新 $updated 个，最新 $upToDate 个，失败 $failed 个")
-                            }
-                        }
+                        .clickable(enabled = !isCheckingAll && scripts.isNotEmpty()) { checkUpdates(null) }
                         .padding(horizontal = YuukaSpacing.md, vertical = 8.dp),
                 ) {
                     Text(
@@ -185,6 +173,23 @@ fun UserscriptsScreen(
                 )
             },
         )
+
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+        ) {
+            Text("自动检查更新", color = colors.textSecondary, style = YuukaType.label)
+            GlassSegmentedPill(
+                options = ScriptCheckInterval.entries,
+                selected = interval,
+                labelOf = { it.label },
+                onSelect = onInterval,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (available.isNotEmpty()) {
+                GlassButton("更新 ${available.size} 个脚本", { confirming = available }, Modifier.fillMaxWidth())
+            }
+        }
 
         if (scripts.isEmpty()) {
             Box(
@@ -229,8 +234,7 @@ fun UserscriptsScreen(
                     val matchPreview = meta.matches.firstOrNull()
                         ?: meta.includes.firstOrNull()
                         ?: "*://*/*"
-                    val hasUpdateSource = !meta.updateUrl.isNullOrBlank() || !meta.downloadUrl.isNullOrBlank()
-                    val isUpdatingThis = updatingScriptId == script.id
+                    val version = available[script.id]
 
                     GroupedListRow(index, scripts.size, contentPadding = PaddingValues(YuukaSpacing.lg)) {
                         Row(
@@ -302,30 +306,14 @@ fun UserscriptsScreen(
                                     onClick = { onOpenSource(source) },
                                 )
                             }
-                            if (hasUpdateSource) {
+                            if (meta.checkUrl != null) {
                                 ScriptActionChip(
                                     icon = YuukaIcons.Refresh,
-                                    label = if (isUpdatingThis) "更新中..." else "更新",
-                                    enabled = !isUpdatingThis,
+                                    label = if (version != null) "更新至 $version" else "检查",
+                                    enabled = !isCheckingAll,
                                     onClick = {
-                                        scope.launch {
-                                            updatingScriptId = script.id
-                                            val res = installer.checkAndApplyUpdate(script)
-                                            updatingScriptId = null
-                                            res.fold(
-                                                onSuccess = { outcome ->
-                                                    when (outcome) {
-                                                        is UserscriptUpdateResult.Updated ->
-                                                            onShowToast("已更新至 v${outcome.script.metadata.version}")
-                                                        is UserscriptUpdateResult.UpToDate ->
-                                                            onShowToast("已是最新版本")
-                                                    }
-                                                },
-                                                onFailure = { err ->
-                                                    onShowToast(err.message ?: "更新失败")
-                                                },
-                                            )
-                                        }
+                                        if (version == null) checkUpdates(script.id)
+                                        else confirming = mapOf(script.id to version)
                                     },
                                 )
                             }
@@ -341,6 +329,37 @@ fun UserscriptsScreen(
                 item {
                     Spacer(Modifier.navigationBarsPadding())
                 }
+            }
+        }
+    }
+
+    val targets = scripts.filter { it.id in confirming && confirming[it.id] == available[it.id] }
+    if (targets.isNotEmpty() || applying) {
+        val cancel = { if (!applying) confirming = emptyMap() }
+        GlassDialog(visible = true, onDismissRequest = cancel) {
+            Text("确认更新脚本？", color = colors.textPrimary, style = YuukaType.headline)
+            Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+                targets.forEach { script ->
+                    Text(script.metadata.displayName(), color = colors.textPrimary, style = YuukaType.bodyMedium,
+                        modifier = Modifier.padding(top = YuukaSpacing.md))
+                    Text("v${script.metadata.version} → v${confirming[script.id]}", color = colors.accent, style = YuukaType.label)
+                }
+            }
+            Spacer(Modifier.height(YuukaSpacing.lg))
+            Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+                GlassButton("取消", cancel, Modifier.weight(1f), GlassButtonTone.Tonal, enabled = !applying)
+                GlassButton(if (applying) "更新中…" else "更新", modifier = Modifier.weight(1f), enabled = !applying, onClick = {
+                    applying = true
+                    scope.launch {
+                        val successes = targets.count { script ->
+                            installer.applyUpdate(script, confirming.getValue(script.id)).isSuccess
+                        }
+                        applying = false
+                        confirming = emptyMap()
+                        onShowToast(if (successes == targets.size) "已更新 $successes 个脚本"
+                            else "更新成功 $successes 个，失败 ${targets.size - successes} 个")
+                    }
+                })
             }
         }
     }
