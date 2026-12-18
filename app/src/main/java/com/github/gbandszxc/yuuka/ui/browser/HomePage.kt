@@ -107,10 +107,6 @@ private val QuickDialPalette = listOf(
     Color(0xFF06B6D4),
 )
 
-private fun <T> List<T>.moveDial(from: Int, to: Int): List<T> = toMutableList().apply {
-    add(to, removeAt(from))
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomePage(
@@ -286,10 +282,6 @@ fun HomePage(
         initialTitle = "",
         initialUrl = "",
         confirmLabel = "添加",
-        canMoveLeft = false,
-        canMoveRight = false,
-        onMoveLeft = {},
-        onMoveRight = {},
         onDismiss = { showAddDialog = false },
         onConfirm = { title, url, icon ->
             actions.onAddQuickDial(title, url, icon)
@@ -299,27 +291,12 @@ fun HomePage(
     )
 
     val currentEdit = editingDial
-    val currentIndex = remember(currentEdit, state.quickDials) {
-        if (currentEdit == null) -1 else state.quickDials.indexOfFirst { it.id == currentEdit.id }
-    }
     QuickDialEditorDialog(
         visible = currentEdit != null,
         initialTitle = currentEdit?.title.orEmpty(),
         initialIcon = currentEdit?.favicon,
         initialUrl = currentEdit?.url.orEmpty(),
         confirmLabel = "保存",
-        canMoveLeft = currentIndex > 0,
-        canMoveRight = currentIndex >= 0 && currentIndex < state.quickDials.lastIndex,
-        onMoveLeft = {
-            if (currentIndex > 0) {
-                actions.onReorderQuickDials(state.quickDials.moveDial(currentIndex, currentIndex - 1).map { it.id })
-            }
-        },
-        onMoveRight = {
-            if (currentIndex >= 0 && currentIndex < state.quickDials.lastIndex) {
-                actions.onReorderQuickDials(state.quickDials.moveDial(currentIndex, currentIndex + 1).map { it.id })
-            }
-        },
         onDismiss = { editingDial = null },
         onConfirm = { title, url, icon ->
             if (currentEdit != null) {
@@ -462,7 +439,10 @@ private fun QuickDialGrid(
     var finger by remember { mutableStateOf(Offset.Zero) }
     var edge by remember { mutableStateOf(0) }
     val preview = remember(dials, from, target) {
-        if (from >= 0 && target >= 0) dials.moveDial(from, target) else dials
+        if (from >= 0 && target >= 0) dials.moved(from, target) else dials
+    }
+    fun reorder(start: Int, end: Int) {
+        actions.onReorderQuickDials(dials.moved(start, end).map { it.id })
     }
 
     BoxWithConstraints(
@@ -510,7 +490,7 @@ private fun QuickDialGrid(
                             if (!change.pressed) {
                                 if (!moved) onEdit(dials[start])
                                 else if (target != start && target >= 0) {
-                                    actions.onReorderQuickDials(dials.moveDial(start, target).map { it.id })
+                                    reorder(start, target)
                                 }
                                 break
                             }
@@ -549,7 +529,9 @@ private fun QuickDialGrid(
                                         contentColor = contentColor,
                                         onClick = { dispatchQuickDial(dial, actions) },
                                         onLongClick = { onEdit(dial) },
-                                        modifier = Modifier.graphicsLayer { alpha = if (index == target) 0.2f else 1f },
+                                        modifier = Modifier
+                                            .reorderActions(index, dials.lastIndex) { reorder(index, it) }
+                                            .graphicsLayer { alpha = if (index == target) 0.2f else 1f },
                                     )
                                     index == preview.size -> AddQuickDialTile(
                                         contentColor = contentColor,
@@ -781,10 +763,6 @@ private fun QuickDialEditorDialog(
     initialUrl: String,
     initialIcon: String? = null,
     confirmLabel: String,
-    canMoveLeft: Boolean,
-    canMoveRight: Boolean,
-    onMoveLeft: () -> Unit,
-    onMoveRight: () -> Unit,
     onDismiss: () -> Unit,
     onConfirm: (title: String, url: String, customIcon: String?) -> Unit,
     onDelete: (() -> Unit)?,
@@ -817,37 +795,11 @@ private fun QuickDialEditorDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.verticalScroll(rememberScrollState()),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = if (onDelete == null) "添加快捷方式" else "编辑快捷方式",
-                color = colors.textPrimary,
-                style = YuukaType.title,
-                modifier = Modifier.weight(1f),
-            )
-            if (onDelete != null && (canMoveLeft || canMoveRight)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs)) {
-                    ValueChip(
-                        text = "前移",
-                        tint = if (canMoveLeft) colors.accentSoft else colors.surfaceSunken,
-                        textColor = if (canMoveLeft) colors.accent else colors.textMuted,
-                        modifier = Modifier
-                            .clip(YuukaShapes.pill)
-                            .clickable(enabled = canMoveLeft, onClick = onMoveLeft),
-                    )
-                    ValueChip(
-                        text = "后移",
-                        tint = if (canMoveRight) colors.accentSoft else colors.surfaceSunken,
-                        textColor = if (canMoveRight) colors.accent else colors.textMuted,
-                        modifier = Modifier
-                            .clip(YuukaShapes.pill)
-                            .clickable(enabled = canMoveRight, onClick = onMoveRight),
-                    )
-                }
-            }
-        }
+        Text(
+            text = if (onDelete == null) "添加快捷方式" else "编辑快捷方式",
+            color = colors.textPrimary,
+            style = YuukaType.title,
+        )
         Spacer(Modifier.height(YuukaSpacing.md))
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
