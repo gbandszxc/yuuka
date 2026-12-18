@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -50,7 +50,8 @@ import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.GlassAnchoredSheet
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
-import com.github.gbandszxc.yuuka.ui.components.GlassCard
+import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
+import com.github.gbandszxc.yuuka.ui.components.GroupedListRow
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
@@ -188,6 +189,16 @@ private fun ConsoleTabContent(
     val context = LocalContext.current
     var filter by remember { mutableStateOf(ConsoleLevelFilter.All) }
 
+    var confirmingClear by remember { mutableStateOf(false) }
+    if (confirmingClear) {
+        DeleteConfirmDialog(
+            title = "清空控制台日志？",
+            name = "全部标签页，共 ${logs.size} 条",
+            onDismiss = { confirmingClear = false },
+            onConfirm = { confirmingClear = false; onClear() },
+            confirmLabel = "清空",
+        )
+    }
     val filtered = remember(logs, activeTabId, filter) {
         logs.asSequence()
             .filter { activeTabId == null || it.tabId == activeTabId }
@@ -238,7 +249,7 @@ private fun ConsoleTabContent(
                     modifier = Modifier
                         .clip(YuukaShapes.pill)
                         .background(colors.dangerSoft)
-                        .clickable(role = Role.Button, onClick = onClear)
+                        .clickable(role = Role.Button) { confirmingClear = true }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Text(
@@ -268,10 +279,11 @@ private fun ConsoleTabContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 360.dp),
-                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
             ) {
-                items(filtered, key = { it.id }) { entry ->
-                    ConsoleLogCard(
+                itemsIndexed(filtered, key = { _, log -> log.id }) { index, entry ->
+                    ConsoleLogRow(
+                        index = index,
+                        count = filtered.size,
                         entry = entry,
                         onClick = {
                             copyToClipboard(context, entry.message)
@@ -285,7 +297,9 @@ private fun ConsoleTabContent(
 }
 
 @Composable
-private fun ConsoleLogCard(
+private fun ConsoleLogRow(
+    index: Int,
+    count: Int,
     entry: ConsoleLogEntry,
     onClick: () -> Unit,
 ) {
@@ -300,9 +314,9 @@ private fun ConsoleLogCard(
         SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(entry.timestampMs))
     }
 
-    GlassCard(
-        backgroundColor = colors.surfaceElevated,
-        shape = YuukaShapes.control,
+    GroupedListRow(
+        index = index,
+        count = count,
         onClick = onClick,
         contentPadding = PaddingValues(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.sm),
     ) {
@@ -351,6 +365,20 @@ private fun EvalJsTabContent(
     val colors = LocalYuukaColors.current
     var script by remember { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
+    var confirmingClear by remember { mutableStateOf(false) }
+    if (confirmingClear) {
+        DeleteConfirmDialog(
+            title = "清空脚本和运行结果？",
+            name = script.ifBlank { output },
+            onDismiss = { confirmingClear = false },
+            onConfirm = {
+                confirmingClear = false
+                script = ""
+                output = ""
+            },
+            confirmLabel = "清空",
+        )
+    }
     val snippets = remember {
         listOf(
             "document.title",
@@ -411,10 +439,8 @@ private fun EvalJsTabContent(
         ) {
             GlassButton(
                 text = "清空",
-                onClick = {
-                    script = ""
-                    output = ""
-                },
+                enabled = script.isNotEmpty() || output.isNotEmpty(),
+                onClick = { confirmingClear = true },
                 tone = GlassButtonTone.Tonal,
                 modifier = Modifier.weight(1f),
             )
@@ -502,10 +528,11 @@ private fun SniffedMediaTabContent(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(max = 380.dp),
-        verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
     ) {
-        items(items, key = { it.url }) { media ->
+        itemsIndexed(items, key = { _, item -> item.url }) { index, media ->
             SniffedMediaRow(
+                index = index,
+                count = items.size,
                 item = media,
                 onCopy = {
                     copyToClipboard(context, media.url)
@@ -521,14 +548,16 @@ private fun SniffedMediaTabContent(
 
 @Composable
 private fun SniffedMediaRow(
+    index: Int,
+    count: Int,
     item: SniffedMediaItem,
     onCopy: () -> Unit,
     onDownload: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
-    GlassCard(
-        backgroundColor = colors.surfaceElevated,
-        shape = YuukaShapes.control,
+    GroupedListRow(
+        index = index,
+        count = count,
         contentPadding = PaddingValues(YuukaSpacing.md),
     ) {
         Row(

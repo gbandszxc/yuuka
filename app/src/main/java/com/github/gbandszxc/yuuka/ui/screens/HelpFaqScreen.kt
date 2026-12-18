@@ -91,7 +91,7 @@ private val FAQ_ENTRIES = listOf(
         question = "如何从 GreasyFork 或本地安装油猴脚本？",
         answer = "1. 在 GreasyFork 或 SleazyFork 点击「安装此脚本」，或在地址栏输入脚本详情页地址或 .user.js 直链。核对匹配域名和权限后再点「安装」。\n" +
             "2. 你也可以在「设置 -> 油猴脚本」右上角点击「+」，输入脚本链接 / GreasyFork 脚本页地址，或选择本地 .user.js 文件导入。\n" +
-            "3. 已安装脚本可在列表右侧点击编辑按钮修改源码，保存后会即时重新编译注入所有打开的标签页。",
+            "3. 点「编辑」修改脚本源码。点「来源」可打开 GreasyFork 介绍页、GitHub 仓库或作者声明的主页。无法识别链接的本地脚本不显示此入口。",
     ),
     FaqEntry(
         id = "userscript_gm_api",
