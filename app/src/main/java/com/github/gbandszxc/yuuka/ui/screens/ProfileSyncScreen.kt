@@ -62,6 +62,7 @@ import com.github.gbandszxc.yuuka.ui.browser.AccountAvatarBadge
 import com.github.gbandszxc.yuuka.ui.browser.AccountSwitcherDialog
 import com.github.gbandszxc.yuuka.ui.browser.CreateAccountDialog
 import com.github.gbandszxc.yuuka.ui.browser.rememberAvatarPicker
+import com.github.gbandszxc.yuuka.ui.components.CardHeading
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
@@ -399,27 +400,14 @@ fun ProfileSyncContent(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = YuukaSpacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
+        val syncTitle: @Composable () -> Unit = {
+            val error = liveResult?.success == false
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
             ) {
-                Icon(
-                    imageVector = YuukaIcons.CloudSync,
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(YuukaSpacing.sm))
-                Text(
-                    text = "WebDAV 云同步",
-                    color = colors.textPrimary,
-                    style = YuukaType.title,
-                    modifier = Modifier.weight(1f),
-                )
-                val error = liveResult?.success == false
+                CardHeading("WebDAV 云同步", Modifier.align(Alignment.CenterVertically).padding(end = YuukaSpacing.sm))
                 ValueChip(
                     text = when {
                         hasUnsavedWebDav -> "未保存"
@@ -429,27 +417,58 @@ fun ProfileSyncContent(
                     },
                     tint = if (error) colors.dangerSoft else colors.accentSoft,
                     textColor = if (error) colors.danger else colors.accent,
+                    modifier = Modifier.align(Alignment.CenterVertically),
                 )
             }
+        }
 
-            if (webDavSummary != null) {
-                GlassCard(contentPadding = PaddingValues(YuukaSpacing.md)) {
-                    val statusMessage = liveResult?.message ?: webDavSummary.lastSyncStatus
-                    webDavSummary.lastSyncAt?.let {
-                        Text("上次同步  ${formatSyncTime(it)}", color = colors.textSecondary, style = YuukaType.label)
-                        Spacer(Modifier.height(YuukaSpacing.sm))
+        if (webDavSummary != null) {
+            GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
+                syncTitle()
+                webDavSummary.lastSyncAt?.let { time ->
+                    Spacer(Modifier.height(YuukaSpacing.sm))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("上次同步", color = colors.textSecondary, style = YuukaType.label)
+                        Text(formatSyncTime(time), color = colors.textSecondary, style = YuukaType.label)
                     }
-                    if (!statusMessage.isNullOrBlank()) {
-                        Text(
-                            text = statusMessage,
-                            color = if (liveResult?.success == false) colors.danger else colors.textPrimary,
-                            style = YuukaType.body,
-                        )
-                        Spacer(Modifier.height(YuukaSpacing.md))
-                    }
+                }
+                val message = liveResult?.message ?: webDavSummary.lastSyncStatus
+                if (!message.isNullOrBlank()) {
+                    Spacer(Modifier.height(YuukaSpacing.xs))
+                    Text(
+                        text = message.removeSurrounding("同步完成 (", ")"),
+                        color = if (liveResult?.success == false) colors.danger else colors.textPrimary,
+                        style = YuukaType.body,
+                    )
+                }
+                Spacer(Modifier.height(YuukaSpacing.md))
+                GlassButton(
+                    text = if (isBusy) "正在同步..." else "立即同步",
+                    tone = GlassButtonTone.Primary,
+                    enabled = !isBusy,
+                    onClick = {
+                        if (hasUnsavedWebDav) {
+                            onShowToast("请先保存 WebDAV 配置")
+                            return@GlassButton
+                        }
+                        scope.launch {
+                            isBusy = true
+                            val result = onSyncBidirectional()
+                            liveResult = result
+                            isBusy = false
+                            onShowToast(result.message)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(YuukaSpacing.sm))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                ) {
                     GlassButton(
-                        text = if (isBusy) "正在同步..." else "立即同步",
-                        tone = GlassButtonTone.Primary,
+                        text = "上传备份",
+                        tone = GlassButtonTone.Tonal,
                         enabled = !isBusy,
                         onClick = {
                             if (hasUnsavedWebDav) {
@@ -458,224 +477,29 @@ fun ProfileSyncContent(
                             }
                             scope.launch {
                                 isBusy = true
-                                val result = onSyncBidirectional()
+                                val result = onUploadBackup()
                                 liveResult = result
                                 isBusy = false
                                 onShowToast(result.message)
                             }
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.height(YuukaSpacing.sm))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                    ) {
-                        GlassButton(
-                            text = "上传备份",
-                            tone = GlassButtonTone.Tonal,
-                            enabled = !isBusy,
-                            onClick = {
-                                if (hasUnsavedWebDav) {
-                                    onShowToast("请先保存 WebDAV 配置")
-                                    return@GlassButton
-                                }
-                                scope.launch {
-                                    isBusy = true
-                                    val result = onUploadBackup()
-                                    liveResult = result
-                                    isBusy = false
-                                    onShowToast(result.message)
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        GlassButton(
-                            text = "从云端恢复",
-                            tone = GlassButtonTone.Tonal,
-                            enabled = !isBusy,
-                            onClick = {
-                                if (hasUnsavedWebDav) {
-                                    onShowToast("请先保存 WebDAV 配置")
-                                    return@GlassButton
-                                }
-                                scope.launch {
-                                    isBusy = true
-                                    val result = onRestoreBackup()
-                                    liveResult = result
-                                    isBusy = false
-                                    onShowToast(result.message)
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-            GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
-                Text("服务器配置", color = colors.textPrimary, style = YuukaType.bodyMedium)
-                Spacer(Modifier.height(YuukaSpacing.sm))
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val columns = if (maxWidth >= 440.dp) 4 else 2
-                    FlowRow(maxItemsInEachRow = columns) {
-                        WebDavPresets.all.forEach { preset ->
-                            val selected = preset.id == presetId
-                            Box(
-                                modifier = Modifier.weight(1f).padding(2.dp).clip(YuukaShapes.control)
-                                    .background(if (selected) colors.accentSoft else colors.surfaceSunken)
-                                    .selectable(selected = selected, role = Role.RadioButton) {
-                                        draftUrlsByPreset[presetId] = serverUrl
-                                        presetId = preset.id
-                                        val savedForTarget = savedSnapshot?.takeIf { it.presetId == preset.id }
-                                        serverUrl = draftUrlsByPreset[preset.id]
-                                            ?: savedForTarget?.serverUrl?.takeIf { it.isNotBlank() }
-                                            ?: preset.defaultUrl
-                                        if (remotePath.isBlank()) {
-                                            remotePath = preset.defaultRemotePath
-                                        }
-                                    }.heightIn(min = 48.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    preset.displayName,
-                                    color = if (selected) colors.accent else colors.textSecondary,
-                                    style = YuukaType.label,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(YuukaSpacing.md))
-
-                GlassTextField(
-                    value = serverUrl,
-                    onValueChange = { serverUrl = it },
-                    placeholder = selectedPreset.urlPlaceholder,
-                    leadingIcon = YuukaIcons.Globe,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Spacer(Modifier.height(YuukaSpacing.sm))
-
-                GlassTextField(
-                    value = remotePath,
-                    onValueChange = { remotePath = it },
-                    placeholder = "远程目录 (例如 Yuuka)",
-                    leadingIcon = YuukaIcons.Folder,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Spacer(Modifier.height(YuukaSpacing.sm))
-
-                GlassTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    placeholder = "用户名",
-                    leadingIcon = YuukaIcons.Profile,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Spacer(Modifier.height(YuukaSpacing.sm))
-
-                PasswordGlassField(
-                    value = password,
-                    onValueChange = { password = it },
-                    placeholder = "应用密码 / 登录密码",
-                    showPassword = showPassword,
-                    onToggleVisible = { showPassword = !showPassword },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                if (isBusy) {
-                    Spacer(Modifier.height(YuukaSpacing.sm))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = YuukaSpacing.xs),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(
-                            color = colors.accent,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(YuukaSpacing.sm))
-                        Text(
-                            text = "正在通信...",
-                            color = colors.textSecondary,
-                            style = YuukaType.label,
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(YuukaSpacing.md))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                ) {
                     GlassButton(
-                        text = "测试连接",
+                        text = "从云端恢复",
                         tone = GlassButtonTone.Tonal,
                         enabled = !isBusy,
                         onClick = {
-                            if (serverUrl.trim().isEmpty()) {
-                                onShowToast("请填写 WebDAV 服务器地址")
+                            if (hasUnsavedWebDav) {
+                                onShowToast("请先保存 WebDAV 配置")
                                 return@GlassButton
                             }
                             scope.launch {
                                 isBusy = true
-                                val result = onTestWebDav(
-                                    ResolvedWebDavCredentials(
-                                        serverUrl = serverUrl.trim(),
-                                        remotePath = normalizedRemotePath,
-                                        username = username.trim(),
-                                        password = password,
-                                    ),
-                                )
+                                val result = onRestoreBackup()
                                 liveResult = result
                                 isBusy = false
                                 onShowToast(result.message)
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    GlassButton(
-                        text = "保存配置",
-                        tone = if (hasUnsavedWebDav || webDavSummary == null) {
-                            GlassButtonTone.Primary
-                        } else {
-                            GlassButtonTone.Tonal
-                        },
-                        enabled = !isBusy,
-                        onClick = {
-                            if (serverUrl.trim().isEmpty()) {
-                                onShowToast("请填写 WebDAV 服务器地址")
-                                return@GlassButton
-                            }
-                            scope.launch {
-                                onSaveWebDavConfig(
-                                    presetId,
-                                    serverUrl.trim(),
-                                    normalizedRemotePath,
-                                    username.trim(),
-                                    password,
-                                    syncSettings,
-                                    syncBookmarks,
-                                    syncProfile,
-                                    syncUserscripts,
-                                    syncHome,
-                                    syncHistory,
-                                )
-                                savedSnapshot = onLoadEditableConfig()
-                                draftUrlsByPreset.clear()
-                                onShowToast("WebDAV 配置已加密保存")
                             }
                         },
                         modifier = Modifier.weight(1f),
@@ -684,56 +508,217 @@ fun ProfileSyncContent(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-            Text(
-                text = "同步内容",
-                color = colors.textPrimary,
-                style = YuukaType.title,
-                modifier = Modifier.padding(horizontal = YuukaSpacing.xs),
+        GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
+            if (webDavSummary == null) syncTitle() else CardHeading("服务器配置")
+            Spacer(Modifier.height(YuukaSpacing.md))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val columns = if (maxWidth >= 440.dp) 4 else 2
+                FlowRow(maxItemsInEachRow = columns) {
+                    WebDavPresets.all.forEach { preset ->
+                        val selected = preset.id == presetId
+                        Box(
+                            modifier = Modifier.weight(1f).padding(2.dp).clip(YuukaShapes.control)
+                                .background(if (selected) colors.accentSoft else colors.surfaceSunken)
+                                .selectable(selected = selected, role = Role.RadioButton) {
+                                    draftUrlsByPreset[presetId] = serverUrl
+                                    presetId = preset.id
+                                    val savedForTarget = savedSnapshot?.takeIf { it.presetId == preset.id }
+                                    serverUrl = draftUrlsByPreset[preset.id]
+                                        ?: savedForTarget?.serverUrl?.takeIf { it.isNotBlank() }
+                                        ?: preset.defaultUrl
+                                    if (remotePath.isBlank()) {
+                                        remotePath = preset.defaultRemotePath
+                                    }
+                                }.heightIn(min = 48.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                preset.displayName,
+                                color = if (selected) colors.accent else colors.textSecondary,
+                                style = YuukaType.label,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(YuukaSpacing.md))
+
+            GlassTextField(
+                value = serverUrl,
+                onValueChange = { serverUrl = it },
+                placeholder = selectedPreset.urlPlaceholder,
+                leadingIcon = YuukaIcons.Globe,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.fillMaxWidth(),
             )
-            GlassCard(contentPadding = PaddingValues(0.dp)) {
-                SettingSwitchRow(
-                    icon = YuukaIcons.Home,
-                    title = "主页图标与壁纸",
-                    checked = syncHome,
-                    onCheckedChange = { syncHome = it },
+
+            Spacer(Modifier.height(YuukaSpacing.sm))
+
+            GlassTextField(
+                value = remotePath,
+                onValueChange = { remotePath = it },
+                placeholder = "远程目录 (例如 Yuuka)",
+                leadingIcon = YuukaIcons.Folder,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(Modifier.height(YuukaSpacing.sm))
+
+            GlassTextField(
+                value = username,
+                onValueChange = { username = it },
+                placeholder = "用户名",
+                leadingIcon = YuukaIcons.Profile,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(Modifier.height(YuukaSpacing.sm))
+
+            PasswordGlassField(
+                value = password,
+                onValueChange = { password = it },
+                placeholder = "应用密码 / 登录密码",
+                showPassword = showPassword,
+                onToggleVisible = { showPassword = !showPassword },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (isBusy) {
+                Spacer(Modifier.height(YuukaSpacing.sm))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = YuukaSpacing.xs),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(
+                        color = colors.accent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(YuukaSpacing.sm))
+                    Text(
+                        text = "正在通信...",
+                        color = colors.textSecondary,
+                        style = YuukaType.label,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(YuukaSpacing.md))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+            ) {
+                GlassButton(
+                    text = "测试连接",
+                    tone = GlassButtonTone.Tonal,
+                    enabled = !isBusy,
+                    onClick = {
+                        if (serverUrl.trim().isEmpty()) {
+                            onShowToast("请填写 WebDAV 服务器地址")
+                            return@GlassButton
+                        }
+                        scope.launch {
+                            isBusy = true
+                            val result = onTestWebDav(
+                                ResolvedWebDavCredentials(
+                                    serverUrl = serverUrl.trim(),
+                                    remotePath = normalizedRemotePath,
+                                    username = username.trim(),
+                                    password = password,
+                                ),
+                            )
+                            liveResult = result
+                            isBusy = false
+                            onShowToast(result.message)
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
                 )
-                HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-                SettingSwitchRow(
-                    icon = YuukaIcons.Bookmark,
-                    title = "书签",
-                    checked = syncBookmarks,
-                    onCheckedChange = { syncBookmarks = it },
-                )
-                HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-                SettingSwitchRow(
-                    icon = YuukaIcons.History,
-                    title = "浏览历史",
-                    checked = syncHistory,
-                    onCheckedChange = { syncHistory = it },
-                )
-                HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-                SettingSwitchRow(
-                    icon = YuukaIcons.Settings,
-                    title = "浏览器设置",
-                    checked = syncSettings,
-                    onCheckedChange = { syncSettings = it },
-                )
-                HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-                SettingSwitchRow(
-                    icon = YuukaIcons.Profile,
-                    title = "个人资料",
-                    checked = syncProfile,
-                    onCheckedChange = { syncProfile = it },
-                )
-                HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-                SettingSwitchRow(
-                    icon = YuukaIcons.Script,
-                    title = "油猴脚本",
-                    checked = syncUserscripts,
-                    onCheckedChange = { syncUserscripts = it },
+                GlassButton(
+                    text = "保存配置",
+                    tone = if (hasUnsavedWebDav || webDavSummary == null) {
+                        GlassButtonTone.Primary
+                    } else {
+                        GlassButtonTone.Tonal
+                    },
+                    enabled = !isBusy,
+                    onClick = {
+                        if (serverUrl.trim().isEmpty()) {
+                            onShowToast("请填写 WebDAV 服务器地址")
+                            return@GlassButton
+                        }
+                        scope.launch {
+                            onSaveWebDavConfig(
+                                presetId,
+                                serverUrl.trim(),
+                                normalizedRemotePath,
+                                username.trim(),
+                                password,
+                                syncSettings,
+                                syncBookmarks,
+                                syncProfile,
+                                syncUserscripts,
+                                syncHome,
+                                syncHistory,
+                            )
+                            savedSnapshot = onLoadEditableConfig()
+                            draftUrlsByPreset.clear()
+                            onShowToast("WebDAV 配置已加密保存")
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
                 )
             }
+        }
+
+        GlassCard {
+            CardHeading("同步内容", Modifier.padding(start = YuukaSpacing.lg, top = YuukaSpacing.lg, bottom = YuukaSpacing.xs))
+            SettingSwitchRow(
+                icon = YuukaIcons.Home,
+                title = "主页图标与壁纸",
+                checked = syncHome,
+                onCheckedChange = { syncHome = it },
+            )
+            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+            SettingSwitchRow(
+                icon = YuukaIcons.Bookmark,
+                title = "书签",
+                checked = syncBookmarks,
+                onCheckedChange = { syncBookmarks = it },
+            )
+            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+            SettingSwitchRow(
+                icon = YuukaIcons.History,
+                title = "浏览历史",
+                checked = syncHistory,
+                onCheckedChange = { syncHistory = it },
+            )
+            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+            SettingSwitchRow(
+                icon = YuukaIcons.Settings,
+                title = "浏览器设置",
+                checked = syncSettings,
+                onCheckedChange = { syncSettings = it },
+            )
+            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+            SettingSwitchRow(
+                icon = YuukaIcons.Profile,
+                title = "个人资料",
+                checked = syncProfile,
+                onCheckedChange = { syncProfile = it },
+            )
+            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+            SettingSwitchRow(
+                icon = YuukaIcons.Script,
+                title = "油猴脚本",
+                checked = syncUserscripts,
+                onCheckedChange = { syncUserscripts = it },
+            )
         }
 
         if (webDavSummary != null) {
@@ -896,6 +881,6 @@ internal fun PasswordGlassField(
 }
 
 private fun formatSyncTime(millis: Long): String {
-    val formatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
+    val formatter = DateTimeFormatter.ofPattern("M月d日 HH:mm")
     return Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(formatter)
 }

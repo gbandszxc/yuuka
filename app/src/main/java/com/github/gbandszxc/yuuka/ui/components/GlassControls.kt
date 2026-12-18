@@ -39,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -324,6 +325,16 @@ fun DeleteConfirmDialog(
             GlassButton(confirmLabel, onConfirm, Modifier.weight(1f), tone = GlassButtonTone.Danger)
         }
     }
+}
+
+@Composable
+fun CardHeading(title: String, modifier: Modifier = Modifier) {
+    Text(
+        text = title,
+        color = LocalYuukaColors.current.textPrimary,
+        style = YuukaType.title,
+        modifier = modifier.semantics { heading() },
+    )
 }
 
 @Composable
