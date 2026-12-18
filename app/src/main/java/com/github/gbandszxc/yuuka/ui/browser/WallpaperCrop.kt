@@ -111,7 +111,7 @@ internal fun WallpaperControls(
 internal fun rememberAvatarPicker(onSave: suspend (ByteArray) -> Unit): () -> Unit {
     val context = LocalContext.current
     return rememberImagePicker(onShowToast = {
-        android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+        (context.applicationContext as com.github.gbandszxc.yuuka.YuukaApp).showToast(it)
     }) { bytes, _, _ -> onSave(checkNotNull(bytes)) }
 }
 

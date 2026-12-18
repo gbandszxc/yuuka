@@ -810,8 +810,8 @@ fun GlassToastPill(
     val motion = LocalYuukaMotion.current
     AnimatedVisibility(
         visible = !message.isNullOrBlank(),
-        enter = motion.sheetOriginEnter(TransformOrigin(0.5f, 1f), slideOffsetRatioY = 0.25f),
-        exit = motion.sheetOriginExit(TransformOrigin(0.5f, 1f), slideOffsetRatioY = 0.25f),
+        enter = motion.sheetOriginEnter(TransformOrigin(0.5f, 0f), slideOffsetRatioY = -0.25f),
+        exit = motion.sheetOriginExit(TransformOrigin(0.5f, 0f), slideOffsetRatioY = -0.25f),
         modifier = modifier,
     ) {
         GlassCapsule(
@@ -820,10 +820,12 @@ fun GlassToastPill(
             opticalSheen = true,
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = YuukaSpacing.lg, vertical = 10.dp),
+                modifier = Modifier.widthIn(max = 440.dp).defaultMinSize(minHeight = 48.dp)
+                    .padding(horizontal = YuukaSpacing.lg, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
             ) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(colors.accent))
                 Text(
                     text = message.orEmpty(),
                     color = colors.textPrimary,
@@ -839,8 +841,9 @@ fun GlassToastPill(
                         style = YuukaType.label,
                         modifier = Modifier
                             .clip(YuukaShapes.pill)
+                            .background(colors.accentSoft)
                             .clickable(onClick = onAction)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
                     )
                 }
             }

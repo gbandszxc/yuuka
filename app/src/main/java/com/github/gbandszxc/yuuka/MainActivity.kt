@@ -26,7 +26,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -407,7 +407,7 @@ private fun YuukaRootHost(
                 fullscreenVideoView = fullscreenVideoView,
             )
 
-            val workspaceActions = remember(app) {
+            val workspaceActions = remember(app, activeAccount.id, activeTab?.id, activeTab?.url, pageBookmark) {
                 BrowserWorkspaceActions(
                     onNavigateInput = app.tabManager::submitAddress,
                     onGoBack = { app.tabManager.activeTab?.id?.let { app.tabManager.goBack(it) } },
@@ -423,7 +423,22 @@ private fun YuukaRootHost(
                     onReopenClosedTab = { app.tabManager.reopenLastClosedTab() },
                     onCloseAllIncognito = { app.tabManager.closeAllIncognitoTabs() },
                     onToggleDesktopUa = { app.tabManager.activeTab?.id?.let { app.tabManager.toggleDesktopUa(it) } },
-                    onToggleBookmark = { showBookmarkEditor = true },
+                    onToggleBookmark = {
+                        if (pageBookmark == null) {
+                            showBookmarkEditor = true
+                        } else {
+                            val accountId = activeAccount.id
+                            scope.launch {
+                                val removed = app.repository.removePageBookmark(accountId, pageBookmark.id)
+                                app.showToast("已取消收藏") {
+                                    scope.launch {
+                                        val ok = app.repository.undoBookmarkRemoval(accountId, pageBookmark.id, removed)
+                                        app.showToast(if (ok) "已恢复收藏" else "书签或目录已变更，无法撤回")
+                                    }
+                                }
+                            }
+                        }
+                    },
                     onAddQuickDial = { title, url ->
                         scope.launch { app.repository.addQuickDial(title, url) }
                     },
@@ -763,25 +778,19 @@ private fun YuukaRootHost(
             }
 
             if (showBookmarkEditor && activeTab != null && !activeTab.isHome && activeTab.url.isNotBlank()) {
-                val existing = remember { pageBookmark }
                 BookmarkEditor(
                     heading = "收藏网页",
                     bookmarks = bookmarks,
-                    initialTitle = existing?.title ?: activeTab.title.ifBlank { activeTab.url },
+                    initialTitle = activeTab.title.ifBlank { activeTab.url },
                     initialUrl = activeTab.url,
-                    initialParent = existing?.parentId,
-                    itemId = existing?.id,
+                    initialParent = null,
+                    itemId = null,
                     onDismiss = { showBookmarkEditor = false },
                     onSave = { title, url, parentId ->
                         showBookmarkEditor = false
                         if (url != null) scope.launch {
-                            if (existing == null) {
-                                app.repository.addBookmark(title, url, parentId)
-                                app.showToast("已加入书签")
-                            } else {
-                                val ok = app.repository.updateBookmark(existing.id, title, url, parentId)
-                                app.showToast(if (ok) "已更新书签" else "书签或目标目录已变更")
-                            }
+                            app.repository.addBookmark(title, url, parentId)
+                            app.showToast("已加入书签")
                         }
                     },
                     onAddHome = { title, url ->
@@ -791,15 +800,6 @@ private fun YuukaRootHost(
                             if (shortcut == null) app.repository.addQuickDial(title, url)
                             else app.repository.updateQuickDial(shortcut.id, title, url)
                             app.showToast(if (shortcut == null) "已添加到主页" else "已更新主页图标")
-                        }
-                    },
-                    onDelete = if (existing == null) null else {
-                        {
-                            showBookmarkEditor = false
-                            scope.launch {
-                                app.repository.deleteBookmarks(setOf(existing.id))
-                                app.showToast("已删除书签")
-                            }
                         }
                     },
                 )
@@ -817,11 +817,13 @@ private fun YuukaRootHost(
             )
 
             GlassToastPill(
-                message = toastMessage,
+                message = toastMessage?.text,
+                actionLabel = "撤回",
+                onAction = toastMessage?.takeIf { it.undo != null }?.let { notice -> { app.undoNotice(notice) } },
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 78.dp),
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
     }

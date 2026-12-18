@@ -150,7 +150,7 @@ fun BrowserMenuSheet(
         ),
         MenuActionCatalog.BOOKMARK_PAGE to MenuActionSpec(
             id = MenuActionCatalog.BOOKMARK_PAGE,
-            label = if (state.isCurrentPageBookmarked) "已收藏" else "收藏网页",
+            label = if (state.isCurrentPageBookmarked) "取消收藏" else "收藏网页",
             icon = if (state.isCurrentPageBookmarked) YuukaIcons.BookmarkFilled else YuukaIcons.Bookmark,
             active = state.isCurrentPageBookmarked,
             enabled = !isHome,

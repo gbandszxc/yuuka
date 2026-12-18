@@ -93,6 +93,13 @@ interface BookmarkDao {
         upsertAll(all.filter { it.id in subtree }.map { it.copy(deletedAt = now, updatedAt = now) })
     }
 
+    @Query("""
+        UPDATE bookmarks SET deletedAt = NULL, updatedAt = :now
+        WHERE id = :id AND deletedAt = :removedAt AND isFolder = 0
+        AND (parentId IS NULL OR parentId IN (SELECT id FROM bookmarks WHERE isFolder = 1 AND deletedAt IS NULL))
+    """)
+    suspend fun restoreBookmark(id: String, removedAt: Long, now: Long): Int
+
     @Query("UPDATE bookmarks SET deletedAt = :deletedAt, updatedAt = :updatedAt WHERE id = :id")
     suspend fun markDeleted(id: String, deletedAt: Long, updatedAt: Long)
 

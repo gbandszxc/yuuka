@@ -60,6 +60,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+class AppNotice(val text: String, val undo: (() -> Unit)?)
+
 class YuukaApp : Application() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -94,8 +96,8 @@ class YuukaApp : Application() {
     private val _pendingUserscriptInstallUrl = MutableStateFlow<String?>(null)
     val pendingUserscriptInstallUrl: StateFlow<String?> = _pendingUserscriptInstallUrl.asStateFlow()
 
-    private val _toastMessage = MutableStateFlow<String?>(null)
-    val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+    private val _toastMessage = MutableStateFlow<AppNotice?>(null)
+    val toastMessage: StateFlow<AppNotice?> = _toastMessage.asStateFlow()
 
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var fileChooserHandler: ((ValueCallback<Array<Uri>>?, WebChromeClient.FileChooserParams?) -> Unit)? = null
@@ -463,16 +465,21 @@ class YuukaApp : Application() {
         }
     }
 
-    fun showToast(message: String) {
+    fun showToast(message: String, undo: (() -> Unit)? = null) {
         if (message.isBlank()) return
         toastJob?.cancel()
-        _toastMessage.value = message
+        val notice = AppNotice(message, undo)
+        _toastMessage.value = notice
         toastJob = appScope.launch {
-            delay(2600L)
-            if (_toastMessage.value == message) {
+            delay(if (undo == null) 2600L else 6000L)
+            if (_toastMessage.value === notice) {
                 _toastMessage.value = null
             }
         }
+    }
+
+    fun undoNotice(notice: AppNotice) {
+        if (_toastMessage.compareAndSet(notice, null)) notice.undo?.invoke()
     }
 
     fun dismissLinkContext() {

@@ -278,6 +278,16 @@ class YuukaRepository(context: Context) {
     suspend fun moveBookmarks(ids: Set<String>, parentId: String?): Boolean =
         dbFor().bookmarkDao().updateBookmarks(ids, parentId, null, null)
 
+    suspend fun removePageBookmark(accountId: String, id: String): Long {
+        val now = System.currentTimeMillis()
+        dbFor(accountId).bookmarkDao().markDeleted(id, now, now)
+        return now
+    }
+
+    suspend fun undoBookmarkRemoval(accountId: String, id: String, removedAt: Long): Boolean =
+        accountId == activeAccountId.value &&
+            dbFor(accountId).bookmarkDao().restoreBookmark(id, removedAt, System.currentTimeMillis()) == 1
+
     suspend fun deleteBookmarks(ids: Set<String>) {
         dbFor().bookmarkDao().deleteBookmarks(ids)
     }

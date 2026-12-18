@@ -505,7 +505,6 @@ internal fun BookmarkEditor(
     onDismiss: () -> Unit,
     onSave: (String, String?, String?) -> Unit,
     onAddHome: ((String, String) -> Unit)? = null,
-    onDelete: (() -> Unit)? = null,
 ) {
     val colors = LocalYuukaColors.current
     val isFolder = initialUrl == null
@@ -514,7 +513,6 @@ internal fun BookmarkEditor(
     var parent by remember { mutableStateOf(initialParent) }
     var home by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf(false) }
     val path = remember(bookmarks, parent) {
         buildBreadcrumbPath(parent, bookmarks.associateBy { it.id })
     }
@@ -532,10 +530,6 @@ internal fun BookmarkEditor(
         )
         return
     }
-    if (deleting && onDelete != null) {
-        DeleteConfirmDialog("删除书签？", initialTitle, { deleting = false }, onDelete)
-        return
-    }
     GlassDialog(visible = true, onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
@@ -543,10 +537,6 @@ internal fun BookmarkEditor(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(heading, color = colors.textPrimary, style = YuukaType.headline, modifier = Modifier.weight(1f))
-                if (onDelete != null && !home) {
-                    Icon(YuukaIcons.Trash, "删除书签", tint = colors.danger, modifier = Modifier.size(44.dp)
-                        .clip(YuukaShapes.pill).clickable { deleting = true }.padding(12.dp))
-                }
             }
             if (onAddHome != null) {
                 GlassSegmentedPill(
