@@ -9,6 +9,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -58,6 +60,8 @@ import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
 import com.github.gbandszxc.yuuka.ui.components.SettingActionRow
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
+import com.github.gbandszxc.yuuka.ui.components.EmptyListCard
+import com.github.gbandszxc.yuuka.ui.components.GlassCard
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
@@ -69,6 +73,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BookmarksScreen(
     bookmarks: List<BookmarkEntity>,
@@ -228,70 +233,57 @@ fun BookmarksScreen(
         )
 
         if (!selecting) {
-            GlassTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = "搜索书签或文件夹",
-                leadingIcon = YuukaIcons.Search,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = YuukaSpacing.lg),
-                trailing = if (searchQuery.isNotEmpty()) {
-                    {
-                        Icon(
-                            imageVector = YuukaIcons.Close,
-                            contentDescription = "清空",
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(32.dp).clip(YuukaShapes.pill)
-                                .clickable { searchQuery = "" }.padding(6.dp),
-                        )
+            GlassCard(Modifier.fillMaxWidth().padding(horizontal = YuukaSpacing.lg)) {
+                GlassTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = "搜索书签或文件夹",
+                    leadingIcon = YuukaIcons.Search,
+                    modifier = Modifier.fillMaxWidth().padding(YuukaSpacing.sm),
+                    trailing = if (searchQuery.isNotEmpty()) {
+                        {
+                            Icon(
+                                imageVector = YuukaIcons.Close,
+                                contentDescription = "清空",
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(32.dp).clip(YuukaShapes.pill)
+                                    .clickable { searchQuery = "" }.padding(6.dp),
+                            )
+                        }
+                    } else null,
+                )
+                if (searchQuery.isBlank()) {
+                    FolderPath(currentFolderId, byId, Modifier.padding(horizontal = YuukaSpacing.sm)) {
+                        currentFolderId = it
                     }
-                } else null,
-            )
-            if (searchQuery.isBlank()) {
-                Spacer(Modifier.height(YuukaSpacing.sm))
-                FolderPath(currentFolderId, byId, Modifier.padding(horizontal = YuukaSpacing.lg)) {
-                    currentFolderId = it
                 }
             }
         }
         Spacer(Modifier.height(YuukaSpacing.md))
 
         if (visibleItems.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(YuukaSpacing.xxl),
-                contentAlignment = Alignment.Center,
+            EmptyListCard(
+                YuukaIcons.Bookmark,
+                if (searchQuery.isNotBlank()) "无匹配书签" else "当前目录为空",
+                Modifier.padding(horizontal = YuukaSpacing.lg),
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-                ) {
-                    Icon(
-                        imageVector = YuukaIcons.Bookmark,
-                        contentDescription = null,
-                        tint = colors.textMuted,
-                        modifier = Modifier.size(40.dp),
-                    )
-                    Text(
-                        text = if (searchQuery.isNotBlank()) "无匹配书签" else "当前目录为空",
-                        color = colors.textSecondary,
-                        style = YuukaType.title,
-                    )
-                    if (searchQuery.isBlank()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-                            GlassButton(
-                                text = "添加书签",
-                                leadingIcon = YuukaIcons.Plus,
-                                onClick = { showAddBookmarkDialog = true },
-                            )
-                            GlassButton(
-                                text = "导入 HTML",
-                                tone = GlassButtonTone.Tonal,
-                                onClick = {
-                                    importLauncher.launch(arrayOf("text/html", "application/xhtml+xml", "*/*"))
-                                },
-                            )
-                        }
+                if (searchQuery.isBlank()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                    ) {
+                        GlassButton(
+                            text = "添加书签",
+                            leadingIcon = YuukaIcons.Plus,
+                            onClick = { showAddBookmarkDialog = true },
+                        )
+                        GlassButton(
+                            text = "导入 HTML",
+                            tone = GlassButtonTone.Tonal,
+                            onClick = {
+                                importLauncher.launch(arrayOf("text/html", "application/xhtml+xml", "*/*"))
+                            },
+                        )
                     }
                 }
             }
@@ -354,8 +346,8 @@ fun BookmarksScreen(
                                 if (!item.isFolder && !item.url.isNullOrBlank()) {
                                     Text(
                                         text = item.url,
-                                        color = colors.textMuted,
-                                        style = YuukaType.caption,
+                                        color = colors.textSecondary,
+                                        style = YuukaType.label,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )

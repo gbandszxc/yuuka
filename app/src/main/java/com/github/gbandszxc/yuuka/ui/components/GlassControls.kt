@@ -338,6 +338,27 @@ fun CardHeading(title: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
+fun EmptyListCard(
+    icon: ImageVector,
+    title: String,
+    modifier: Modifier = Modifier,
+    actions: @Composable () -> Unit = {},
+) {
+    val colors = LocalYuukaColors.current
+    GlassCard(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(YuukaSpacing.xl)) {
+        Column(
+            Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+        ) {
+            Icon(icon, null, Modifier.size(32.dp), tint = colors.textSecondary)
+            Text(title, color = colors.textPrimary, style = YuukaType.bodyMedium)
+            actions()
+        }
+    }
+}
+
+@Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
     shape: Shape = YuukaShapes.card,

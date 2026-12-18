@@ -58,6 +58,9 @@ import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassSwitch
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
+import com.github.gbandszxc.yuuka.ui.components.CardHeading
+import com.github.gbandszxc.yuuka.ui.components.EmptyListCard
+import com.github.gbandszxc.yuuka.ui.components.GlassCard
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
@@ -174,161 +177,134 @@ fun UserscriptsScreen(
             },
         )
 
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
-            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
         ) {
-            Text("自动检查更新", color = colors.textSecondary, style = YuukaType.label)
-            GlassSegmentedPill(
-                options = ScriptCheckInterval.entries,
-                selected = interval,
-                labelOf = { it.label },
-                onSelect = onInterval,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (available.isNotEmpty()) {
-                GlassButton("更新 ${available.size} 个脚本", { confirming = available }, Modifier.fillMaxWidth())
+            item {
+                GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
+                    CardHeading("自动检查更新")
+                    Spacer(Modifier.height(YuukaSpacing.md))
+                    GlassSegmentedPill(
+                        options = ScriptCheckInterval.entries,
+                        selected = interval,
+                        labelOf = { it.label },
+                        onSelect = onInterval,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (available.isNotEmpty()) {
+                        Spacer(Modifier.height(YuukaSpacing.md))
+                        GlassButton("更新 ${available.size} 个脚本", { confirming = available }, Modifier.fillMaxWidth())
+                    }
+                }
+                Spacer(Modifier.height(YuukaSpacing.lg))
             }
-        }
-
-        if (scripts.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(YuukaSpacing.xxl),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-                ) {
-                    Icon(
-                        imageVector = YuukaIcons.Script,
-                        contentDescription = null,
-                        tint = colors.textMuted,
-                        modifier = Modifier.size(40.dp),
-                    )
-                    Text(
-                        text = "暂无已安装脚本",
-                        color = colors.textSecondary,
-                        style = YuukaType.title,
-                    )
-                    GlassButton(
-                        text = "安装脚本",
-                        leadingIcon = YuukaIcons.Plus,
-                        onClick = { showAddDialog = true },
-                    )
+            if (scripts.isEmpty()) {
+                item {
+                    EmptyListCard(YuukaIcons.Script, "暂无已安装脚本") {
+                        GlassButton("安装脚本", { showAddDialog = true }, leadingIcon = YuukaIcons.Plus)
+                    }
                 }
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = YuukaSpacing.lg,
-                    end = YuukaSpacing.lg,
-                    bottom = YuukaSpacing.xxl,
-                ),
-            ) {
-                itemsIndexed(scripts, key = { _, item -> item.id }) { index, script ->
-                    val meta = script.metadata
-                    val matchPreview = meta.matches.firstOrNull()
-                        ?: meta.includes.firstOrNull()
-                        ?: "*://*/*"
-                    val version = available[script.id]
+            itemsIndexed(scripts, key = { _, item -> item.id }) { index, script ->
+                val meta = script.metadata
+                val matchPreview = meta.matches.firstOrNull()
+                    ?: meta.includes.firstOrNull()
+                    ?: "*://*/*"
+                val version = available[script.id]
 
-                    GroupedListRow(index, scripts.size, contentPadding = PaddingValues(YuukaSpacing.lg)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
+                GroupedListRow(index, scripts.size, contentPadding = PaddingValues(YuukaSpacing.lg)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(YuukaShapes.chip)
+                                .background(if (script.enabled) colors.accentSoft else colors.surfaceElevated),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(YuukaShapes.chip)
-                                    .background(if (script.enabled) colors.accentSoft else colors.surfaceElevated),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = YuukaIcons.Script,
-                                    contentDescription = null,
-                                    tint = if (script.enabled) colors.accent else colors.textMuted,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            Spacer(Modifier.width(YuukaSpacing.md))
-                            Column(
-                                modifier = Modifier.weight(1f),
+                            Icon(
+                                imageVector = YuukaIcons.Script,
+                                contentDescription = null,
+                                tint = if (script.enabled) colors.accent else colors.textMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(YuukaSpacing.md))
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                        ) {
+                            Text(
+                                text = meta.displayName(),
+                                color = colors.textPrimary,
+                                style = YuukaType.title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
                                 verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
                             ) {
-                                Text(
-                                    text = meta.displayName(),
-                                    color = colors.textPrimary,
-                                    style = YuukaType.title,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-                                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-                                ) {
-                                    ValueChip(text = "v${meta.version}")
-                                    if (meta.author.isNotBlank()) {
-                                        ValueChip(text = meta.author)
-                                    }
-                                    ValueChip(text = matchPreview)
+                                ValueChip(text = "v${meta.version}")
+                                if (meta.author.isNotBlank()) {
+                                    ValueChip(text = meta.author)
                                 }
+                                ValueChip(text = matchPreview)
                             }
-                            Spacer(Modifier.width(YuukaSpacing.sm))
-                            GlassSwitch(
-                                checked = script.enabled,
-                                onCheckedChange = { next ->
-                                    scope.launch { onToggleEnabled(script.id, next) }
+                        }
+                        Spacer(Modifier.width(YuukaSpacing.sm))
+                        GlassSwitch(
+                            checked = script.enabled,
+                            onCheckedChange = { next ->
+                                scope.launch { onToggleEnabled(script.id, next) }
+                            },
+                        )
+                    }
+
+                    Spacer(Modifier.height(YuukaSpacing.md))
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                    ) {
+                        ScriptActionChip(
+                            icon = YuukaIcons.Edit,
+                            label = "编辑",
+                            onClick = { editingScript = script },
+                        )
+                        remember(meta) { meta.introductionUrl() }?.let { source ->
+                            ScriptActionChip(
+                                icon = YuukaIcons.Globe,
+                                label = "来源",
+                                onClick = { onOpenSource(source) },
+                            )
+                        }
+                        if (meta.checkUrl != null) {
+                            ScriptActionChip(
+                                icon = YuukaIcons.Refresh,
+                                label = if (version != null) "更新至 $version" else "检查",
+                                enabled = !isCheckingAll,
+                                onClick = {
+                                    if (version == null) checkUpdates(script.id)
+                                    else confirming = mapOf(script.id to version)
                                 },
                             )
                         }
-
-                        Spacer(Modifier.height(YuukaSpacing.md))
-
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-                            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-                        ) {
-                            ScriptActionChip(
-                                icon = YuukaIcons.Edit,
-                                label = "编辑",
-                                onClick = { editingScript = script },
-                            )
-                            remember(meta) { meta.introductionUrl() }?.let { source ->
-                                ScriptActionChip(
-                                    icon = YuukaIcons.Globe,
-                                    label = "来源",
-                                    onClick = { onOpenSource(source) },
-                                )
-                            }
-                            if (meta.checkUrl != null) {
-                                ScriptActionChip(
-                                    icon = YuukaIcons.Refresh,
-                                    label = if (version != null) "更新至 $version" else "检查",
-                                    enabled = !isCheckingAll,
-                                    onClick = {
-                                        if (version == null) checkUpdates(script.id)
-                                        else confirming = mapOf(script.id to version)
-                                    },
-                                )
-                            }
-                            ScriptActionChip(
-                                icon = YuukaIcons.Trash,
-                                label = "删除",
-                                isDanger = true,
-                                onClick = { pendingDelete = script },
-                            )
-                        }
+                        ScriptActionChip(
+                            icon = YuukaIcons.Trash,
+                            label = "删除",
+                            isDanger = true,
+                            onClick = { pendingDelete = script },
+                        )
                     }
                 }
-                item {
-                    Spacer(Modifier.navigationBarsPadding())
-                }
+            }
+            item {
+                Spacer(Modifier.navigationBarsPadding())
             }
         }
     }

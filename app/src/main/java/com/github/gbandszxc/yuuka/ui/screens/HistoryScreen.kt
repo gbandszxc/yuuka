@@ -39,6 +39,8 @@ import com.github.gbandszxc.yuuka.ui.components.GroupedListRow
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
+import com.github.gbandszxc.yuuka.ui.components.CardHeading
+import com.github.gbandszxc.yuuka.ui.components.EmptyListCard
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
@@ -151,29 +153,11 @@ fun HistoryScreen(
         Spacer(Modifier.height(YuukaSpacing.md))
 
         if (grouped.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(YuukaSpacing.xxl),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-                ) {
-                    Icon(
-                        imageVector = YuukaIcons.History,
-                        contentDescription = null,
-                        tint = colors.textMuted,
-                        modifier = Modifier.size(40.dp),
-                    )
-                    Text(
-                        text = if (searchQuery.isNotBlank()) "无匹配记录" else "暂无浏览历史",
-                        color = colors.textSecondary,
-                        style = YuukaType.title,
-                    )
-                }
-            }
+            EmptyListCard(
+                YuukaIcons.History,
+                if (searchQuery.isNotBlank()) "无匹配记录" else "暂无浏览历史",
+                Modifier.padding(horizontal = YuukaSpacing.lg),
+            )
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -183,21 +167,14 @@ fun HistoryScreen(
                     bottom = YuukaSpacing.xxl,
                 ),
             ) {
-                grouped.forEach { (sectionLabel, itemsInSection) ->
+                grouped.forEachIndexed { group, (sectionLabel, itemsInSection) ->
                     item(key = "header_$sectionLabel") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = YuukaSpacing.md, bottom = YuukaSpacing.sm),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = sectionLabel,
-                                color = colors.textSecondary,
-                                style = YuukaType.label,
-                                modifier = Modifier.weight(1f),
-                            )
-                            ValueChip(text = "${itemsInSection.size}")
+                        if (group > 0) Spacer(Modifier.height(YuukaSpacing.lg))
+                        GroupedListRow(0, itemsInSection.size + 1) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                CardHeading(sectionLabel, Modifier.weight(1f))
+                                ValueChip(text = "${itemsInSection.size}")
+                            }
                         }
                     }
                     itemsIndexed(itemsInSection, key = { _, item -> item.id }) { index, item ->
@@ -205,7 +182,7 @@ fun HistoryScreen(
                             val zdt = Instant.ofEpochMilli(item.visitedAt).atZone(zone)
                             if (sectionLabel == "更早") zdt.format(dateTimeFmt) else zdt.format(timeFmt)
                         }
-                        GroupedListRow(index, itemsInSection.size,
+                        GroupedListRow(index + 1, itemsInSection.size + 1,
                             onClick = { onOpenUrl(item.url) },
                             contentPadding = PaddingValues(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.md),
                         ) {
@@ -238,8 +215,8 @@ fun HistoryScreen(
                                     )
                                     Text(
                                         text = item.url,
-                                        color = colors.textMuted,
-                                        style = YuukaType.caption,
+                                        color = colors.textSecondary,
+                                        style = YuukaType.label,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )

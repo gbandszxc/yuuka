@@ -42,6 +42,8 @@ import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCard
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
+import com.github.gbandszxc.yuuka.ui.components.CardHeading
+import com.github.gbandszxc.yuuka.ui.components.EmptyListCard
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
@@ -111,29 +113,7 @@ fun DownloadsScreen(
         )
 
         if (downloads.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(YuukaSpacing.xxl),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-                ) {
-                    Icon(
-                        imageVector = YuukaIcons.Download,
-                        contentDescription = null,
-                        tint = colors.textMuted,
-                        modifier = Modifier.size(40.dp),
-                    )
-                    Text(
-                        text = "暂无下载任务",
-                        color = colors.textSecondary,
-                        style = YuukaType.title,
-                    )
-                }
-            }
+            EmptyListCard(YuukaIcons.Download, "暂无下载任务", Modifier.padding(YuukaSpacing.lg))
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -150,7 +130,6 @@ fun DownloadsScreen(
                         DownloadGroupedListSection(
                             title = "进行中",
                             records = activeDownloads,
-                            backgroundColor = colors.glassStrong,
                             onOpenFile = ::open,
                             onCancelDownload = onCancelDownload,
                             onRetryDownload = onRetryDownload,
@@ -165,7 +144,6 @@ fun DownloadsScreen(
                             title = if (activeDownloads.isNotEmpty()) "下载记录" else null,
                             records = finishedDownloads,
                             removed = removed,
-                            backgroundColor = colors.surface,
                             onOpenFile = ::open,
                             onCancelDownload = onCancelDownload,
                             onRetryDownload = onRetryDownload,
@@ -273,49 +251,36 @@ private fun DownloadGroupedListSection(
     title: String?,
     records: List<DownloadRecord>,
     removed: Set<String> = emptySet(),
-    backgroundColor: androidx.compose.ui.graphics.Color,
     onOpenFile: (DownloadRecord) -> Unit,
     onCancelDownload: (String) -> Unit,
     onRetryDownload: (String) -> Boolean,
     onRequestDelete: (DownloadRecord) -> Unit,
-
     onShowToast: (String) -> Unit,
 ) {
     val colors = LocalYuukaColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-        if (!title.isNullOrBlank()) {
-            Text(
-                text = title,
-                color = colors.textSecondary,
-                style = YuukaType.label,
-                modifier = Modifier.padding(horizontal = YuukaSpacing.xs),
-            )
+    GlassCard {
+        if (title != null) {
+            CardHeading(title, Modifier.padding(start = YuukaSpacing.lg, top = YuukaSpacing.lg, bottom = YuukaSpacing.xs))
         }
-        GlassCard(
-            backgroundColor = backgroundColor,
-            shape = YuukaShapes.card,
-            contentPadding = PaddingValues(0.dp),
-        ) {
-            records.forEachIndexed { index, record ->
-                DownloadListRow(
-                    record = record,
-                    removed = record.id in removed,
-                    onOpen = { onOpenFile(record) },
-                    onCancel = { onCancelDownload(record.id) },
-                    onRetry = {
-                        if (!onRetryDownload(record.id)) {
-                            onShowToast("该任务不支持重试")
-                        }
-                    },
-                    onDelete = { onRequestDelete(record) },
+        records.forEachIndexed { index, record ->
+            DownloadListRow(
+                record = record,
+                removed = record.id in removed,
+                onOpen = { onOpenFile(record) },
+                onCancel = { onCancelDownload(record.id) },
+                onRetry = {
+                    if (!onRetryDownload(record.id)) {
+                        onShowToast("该任务不支持重试")
+                    }
+                },
+                onDelete = { onRequestDelete(record) },
+            )
+            if (index < records.lastIndex) {
+                HorizontalDivider(
+                    color = colors.divider,
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 68.dp, end = YuukaSpacing.lg),
                 )
-                if (index < records.lastIndex) {
-                    HorizontalDivider(
-                        color = colors.divider,
-                        thickness = 0.5.dp,
-                        modifier = Modifier.padding(start = 68.dp, end = YuukaSpacing.lg),
-                    )
-                }
             }
         }
     }
@@ -397,8 +362,8 @@ private fun DownloadListRow(
                 )
                 Text(
                     text = statusText,
-                    color = if (record.status == DownloadStatus.Failed) colors.danger else colors.textMuted,
-                    style = YuukaType.caption,
+                    color = if (record.status == DownloadStatus.Failed) colors.danger else colors.textSecondary,
+                    style = YuukaType.label,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

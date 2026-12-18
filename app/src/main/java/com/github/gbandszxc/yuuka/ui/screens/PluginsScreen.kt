@@ -48,6 +48,7 @@ import com.github.gbandszxc.yuuka.ui.components.GroupedListRow
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassSwitch
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
+import com.github.gbandszxc.yuuka.ui.components.CardHeading
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
@@ -216,9 +217,8 @@ private fun AdBlockSettings(
     Column(Modifier.fillMaxSize().yuukaCanvasBackdrop()) {
         GlassTopBar("广告拦截", onBack = onDismiss)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(YuukaSpacing.lg)) {
-            Text("订阅域名规则", color = colors.textSecondary, style = YuukaType.label)
-            Spacer(Modifier.height(YuukaSpacing.sm))
             GlassCard {
+                CardHeading("订阅域名规则", Modifier.padding(start = YuukaSpacing.lg, top = YuukaSpacing.lg, bottom = YuukaSpacing.xs))
                 AdRuleSource.entries.forEach { source ->
                     val checked = source.name in selected
                     Row(
@@ -233,29 +233,31 @@ private fun AdBlockSettings(
                 }
             }
             Spacer(Modifier.height(YuukaSpacing.lg))
-            Text("自定义屏蔽域名", color = colors.textSecondary, style = YuukaType.label)
-            Spacer(Modifier.height(YuukaSpacing.xs))
-            GlassTextField(
-                value = customDomainsText,
-                onValueChange = { customDomainsText = it },
-                placeholder = "每行一个域名，例如 ad.example.com",
-                singleLine = false,
-                maxLines = 5,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
+                CardHeading("自定义屏蔽域名")
+                Spacer(Modifier.height(YuukaSpacing.sm))
+                GlassTextField(
+                    value = customDomainsText,
+                    onValueChange = { customDomainsText = it },
+                    placeholder = "每行一个域名，例如 ad.example.com",
+                    singleLine = false,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth(),
+                )
 
-            Spacer(Modifier.height(YuukaSpacing.md))
+                Spacer(Modifier.height(YuukaSpacing.lg))
 
-            Text("放行白名单域名", color = colors.textSecondary, style = YuukaType.label)
-            Spacer(Modifier.height(YuukaSpacing.xs))
-            GlassTextField(
-                value = allowDomainsText,
-                onValueChange = { allowDomainsText = it },
-                placeholder = "每行一个域名，例如 example.com",
-                singleLine = false,
-                maxLines = 5,
-                modifier = Modifier.fillMaxWidth(),
-            )
+                CardHeading("放行白名单域名")
+                Spacer(Modifier.height(YuukaSpacing.sm))
+                GlassTextField(
+                    value = allowDomainsText,
+                    onValueChange = { allowDomainsText = it },
+                    placeholder = "每行一个域名，例如 example.com",
+                    singleLine = false,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
 
             Spacer(Modifier.height(YuukaSpacing.xl))
             Row(
