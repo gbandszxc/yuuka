@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -70,6 +71,7 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
 import com.github.gbandszxc.yuuka.ui.theme.yuukaSystemBarCutoutInsets
+import kotlin.math.abs
 
 private enum class TabFilterMode {
     Normal,
@@ -362,28 +364,46 @@ private fun TabThumbnailCard(
     val cardShape = if (listMode) YuukaShapes.control else YuukaShapes.card
     var drag by remember(tab.id) { mutableStateOf(0f) }
     val offset by animateFloatAsState(drag, label = "tab-swipe")
-    val layout = if (listMode) Modifier.fillMaxWidth() else {
+    val layout = if (listMode) {
+        Modifier.fillMaxWidth()
+    } else {
         Modifier.aspectRatio(0.76f, matchHeightConstraintsFirst = true)
-            .graphicsLayer {
-                translationY = offset
-                alpha = (1f + offset / size.height.coerceAtLeast(1f)).coerceIn(0.25f, 1f)
-            }
-            .pointerInput(tab.id) {
-                detectVerticalDragGestures(
-                    onDragCancel = { drag = 0f },
-                    onDragEnd = {
-                        if (-drag >= size.height * 0.3f) onClose()
-                        drag = 0f
-                    },
-                ) { change, delta ->
-                    change.consume()
-                    drag = (drag + delta).coerceAtMost(0f)
-                }
-            }
     }
 
     Column(
         modifier = layout
+            .graphicsLayer {
+                translationX = if (listMode) offset else 0f
+                translationY = if (listMode) 0f else offset
+                val extent = if (listMode) size.width else size.height
+                alpha = (1f - abs(offset) / extent.coerceAtLeast(1f)).coerceIn(0.25f, 1f)
+            }
+            .pointerInput(tab.id, listMode) {
+                val reset = { drag = 0f }
+                if (listMode) {
+                    detectHorizontalDragGestures(
+                        onDragCancel = reset,
+                        onDragEnd = {
+                            if (abs(drag) >= minOf(size.width * 0.3f, 120.dp.toPx())) onClose()
+                            reset()
+                        },
+                    ) { change, delta ->
+                        change.consume()
+                        drag += delta
+                    }
+                } else {
+                    detectVerticalDragGestures(
+                        onDragCancel = reset,
+                        onDragEnd = {
+                            if (-drag >= size.height * 0.3f) onClose()
+                            reset()
+                        },
+                    ) { change, delta ->
+                        change.consume()
+                        drag = (drag + delta).coerceAtMost(0f)
+                    }
+                }
+            }
             .yuukaLiquidGlass(
                 shape = cardShape,
                 tint = if (tab.isIncognito) colors.incognitoTint else colors.glassStrong,
