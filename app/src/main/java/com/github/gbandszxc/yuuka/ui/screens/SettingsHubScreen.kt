@@ -155,6 +155,12 @@ fun SettingsHubScreen(
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
 
+    var showCredits by rememberSaveable { mutableStateOf(false) }
+    if (showCredits) {
+        androidx.activity.compose.BackHandler { showCredits = false }
+        OpenSourceCredits(onBack = { showCredits = false }, onOpenUrl = onOpenUrl)
+        return
+    }
     var showSearchEngineDialog by remember { mutableStateOf(false) }
     var showCustomUaDialog by remember { mutableStateOf(false) }
     var showClearDataDialog by remember { mutableStateOf(false) }
@@ -260,6 +266,8 @@ fun SettingsHubScreen(
 
                 HelpAboutCard(
                     onCheckUpdate = onCheckAppUpdate,
+                    onOpenUrl = onOpenUrl,
+                    onCredits = { showCredits = true },
                     onOpenHelp = { onOpenRoute(AppRoute.HelpFaq) },
                 )
 
@@ -404,14 +412,11 @@ fun SettingsHubScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
                             ) {
-                                GlassCard {
-                                    SettingActionRow(
-                                        icon = YuukaIcons.Refresh,
-                                        title = "检查更新",
-                                        valueBadge = "v${BuildConfig.VERSION_NAME}",
-                                        onClick = onCheckAppUpdate,
-                                    )
-                                }
+                                HelpAboutCard(
+                                    onCheckUpdate = onCheckAppUpdate,
+                                    onOpenUrl = onOpenUrl,
+                                    onCredits = { showCredits = true },
+                                )
                                 HelpFaqContent(
                                     modifier = Modifier.weight(1f),
                                 )
@@ -1120,7 +1125,9 @@ private fun ExtensionsToolsCard(
 @Composable
 private fun HelpAboutCard(
     onCheckUpdate: () -> Unit,
-    onOpenHelp: () -> Unit,
+    onOpenUrl: (String) -> Unit,
+    onCredits: () -> Unit,
+    onOpenHelp: (() -> Unit)? = null,
 ) {
     val colors = LocalYuukaColors.current
     GlassCard {
@@ -1131,11 +1138,49 @@ private fun HelpAboutCard(
             onClick = onCheckUpdate,
         )
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-        SettingActionRow(
-            icon = YuukaIcons.Help,
-            title = "帮助与常见问题",
-            onClick = onOpenHelp,
-        )
+        SettingActionRow(YuukaIcons.Globe, "GitHub 项目主页", { onOpenUrl("https://github.com/gbandszxc/yuuka") })
+        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+        SettingActionRow(YuukaIcons.Script, "开源致谢", onCredits)
+        if (onOpenHelp != null) {
+            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+            SettingActionRow(YuukaIcons.Help, "帮助与常见问题", onOpenHelp)
+        }
+    }
+}
+
+private data class Library(val name: String, val project: String, val license: String = "Apache 2.0")
+
+private val libraries = listOf(
+    Library("Kotlin", "JetBrains/kotlin"),
+    Library("Kotlin 协程", "Kotlin/kotlinx.coroutines"),
+    Library("AndroidX · Jetpack Compose", "androidx/androidx"),
+    Library("Room · WebKit · WorkManager", "androidx/androidx"),
+    Library("OkHttp", "square/okhttp"),
+    Library("Okio", "square/okio"),
+    Library("ZXing", "zxing/zxing"),
+    Library("ZXing Android Embedded", "journeyapps/zxing-android-embedded"),
+    Library("Compose Icons", "composablehorizons/composeicons", "MIT"),
+    Library("Lucide", "lucide-icons/lucide", "ISC / MIT"),
+)
+
+@Composable
+private fun OpenSourceCredits(onBack: () -> Unit, onOpenUrl: (String) -> Unit) {
+    val colors = LocalYuukaColors.current
+    Column(Modifier.fillMaxSize().yuukaCanvasBackdrop()) {
+        GlassTopBar("开源致谢", onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(YuukaSpacing.lg)) {
+            GlassCard {
+                libraries.forEachIndexed { index, library ->
+                    if (index != 0) HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+                    SettingActionRow(
+                        icon = YuukaIcons.Script,
+                        title = library.name,
+                        valueBadge = library.license,
+                        onClick = { onOpenUrl("https://github.com/${library.project}") },
+                    )
+                }
+            }
+        }
     }
 }
 
