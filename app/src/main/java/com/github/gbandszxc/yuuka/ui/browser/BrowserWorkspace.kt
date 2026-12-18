@@ -1,5 +1,10 @@
 package com.github.gbandszxc.yuuka.ui.browser
 
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import androidx.compose.runtime.produceState
+import java.io.File
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -175,6 +180,16 @@ fun BrowserWorkspace(
     }
 
     val colors = LocalYuukaColors.current
+    val wallpaper = if (isHome && state.homeWallpaperPath != null) {
+        produceState<Bitmap?>(null, state.homeWallpaperPath, state.settings.homeWallpaperUpdatedAt) {
+            value = decodeHomeImage { ImageDecoder.createSource(File(state.homeWallpaperPath)) }
+        }.value
+    } else null
+    val mode = state.settings.homeTextColor
+    val opacity = state.settings.homeWallpaperOpacity
+    val contentColor = remember(wallpaper, mode, opacity, colors.canvas, colors.textPrimary) {
+        wallpaper?.homeTextColor(mode, colors.canvas, opacity) ?: colors.textPrimary
+    }
     val webTopClearance = if (state.isCompactWidth) PhoneBarHeight else 106.dp
     val webBottomClearance = if (state.isCompactWidth) PhoneBarHeight else 0.dp
 
@@ -215,6 +230,8 @@ fun BrowserWorkspace(
 
             if (isHome) {
                 HomePage(
+                    wallpaper = wallpaper,
+                    contentColor = contentColor,
                     state = state,
                     onOpenOmnibox = { omniboxVisible = true },
                     onOpenHomeCustomize = { homeCustomizeVisible = true },
@@ -252,6 +269,7 @@ fun BrowserWorkspace(
                     modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
                     PhoneBottomDock(
+                        iconTint = contentColor,
                         state = state,
                         actions = actions,
                         onOpenTabSwitcher = {
@@ -404,8 +422,8 @@ fun BrowserWorkspace(
         HomeCustomizationDialog(
             visible = homeCustomizeVisible,
             settings = state.settings,
-            hasWallpaper = !state.homeWallpaperPath.isNullOrBlank(),
-            onSaveWallpaperBytes = actions.onSaveHomeWallpaper,
+            wallpaperPath = state.homeWallpaperPath,
+            onSaveWallpaper = actions.onSaveHomeWallpaper,
             onClearWallpaper = actions.onClearHomeWallpaper,
             onUpdateSettings = actions.onUpdateSettings,
             onShowToast = actions.onShowToast,
@@ -591,6 +609,7 @@ private fun BrowserWorkspaceState.hasBackTarget(): Boolean {
 
 @Composable
 private fun PhoneBottomDock(
+    iconTint: Color,
     state: BrowserWorkspaceState,
     actions: BrowserWorkspaceActions,
     onOpenTabSwitcher: () -> Unit,
@@ -600,9 +619,6 @@ private fun PhoneBottomDock(
     val tab = state.activeTab
     val isHome = tab?.isHome != false
     val isIncognito = tab?.isIncognito == true
-    val overWallpaper = isHome && !state.homeWallpaperPath.isNullOrBlank() &&
-        state.settings.homeWallpaperOpacity >= 55 && !isIncognito
-    val iconTint = if (overWallpaper) Color.White else colors.textPrimary
     val panel = if (isHome) {
         Modifier
             .yuukaBottomSystemInsets()
@@ -641,7 +657,7 @@ private fun PhoneBottomDock(
                 onClick = { if (!isHome) actions.onGoHome() },
                 iconSize = 22.dp,
                 modifier = button,
-                tint = if (isHome && !overWallpaper) colors.accent else iconTint,
+                tint = if (isHome && state.homeWallpaperPath == null) colors.accent else iconTint,
             )
             TabCountButton(state.tabs.size, isIncognito, onOpenTabSwitcher, button, iconTint)
             Box(button) {

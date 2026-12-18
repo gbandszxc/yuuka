@@ -721,28 +721,23 @@ class YuukaRepository(context: Context) {
         return file.takeIf { it.exists() && it.isFile }
     }
 
-    suspend fun saveWallpaperBytes(
-        bytes: ByteArray,
-        opacity: Int,
-        fileName: String = DEFAULT_WALLPAPER_NAME,
-    ): String {
+    suspend fun saveWallpaper(bytes: ByteArray?, opacity: Int, textColor: HomeTextColor) {
         val accountId = _activeAccountId.value
-        return withContext(Dispatchers.IO) {
-            val safeName = sanitizeFileName(fileName, DEFAULT_WALLPAPER_NAME)
-            val currentName = getCurrentSettings(accountId).homeWallpaperFileName
-            if (currentName != null && currentName != safeName) {
-                runCatching { resolveSafeWallpaperFile(currentName, accountId).delete() }
+        withContext(Dispatchers.IO) {
+            if (bytes != null) {
+                val target = resolveSafeWallpaperFile(DEFAULT_WALLPAPER_NAME, accountId)
+                val temp = File(target.parentFile, "home_wallpaper.tmp")
+                temp.writeBytes(bytes)
+                check(temp.renameTo(target))
             }
-            resolveSafeWallpaperFile(safeName, accountId).writeBytes(bytes)
-            val now = System.currentTimeMillis()
             updateSettings {
                 it.copy(
-                    homeWallpaperFileName = safeName,
+                    homeWallpaperFileName = if (bytes == null) it.homeWallpaperFileName else DEFAULT_WALLPAPER_NAME,
                     homeWallpaperOpacity = opacity.coerceIn(0, 100),
-                    homeWallpaperUpdatedAt = now,
+                    homeTextColor = textColor,
+                    homeWallpaperUpdatedAt = if (bytes == null) it.homeWallpaperUpdatedAt else System.currentTimeMillis(),
                 )
             }
-            safeName
         }
     }
 
@@ -757,6 +752,8 @@ class YuukaRepository(context: Context) {
             updateSettings {
                 it.copy(
                     homeWallpaperFileName = null,
+                    homeTextColor = HomeTextColor.Auto,
+                    homeWallpaperOpacity = 100,
                     homeWallpaperUpdatedAt = now,
                 )
             }
@@ -1326,6 +1323,7 @@ class YuukaRepository(context: Context) {
             KEY_HOME_GRID_ROWS to settings.homeGridRows.coerceIn(3, 4).toString(),
             KEY_TAB_LIST_MODE to settings.tabListMode.toString(),
             KEY_HOME_WALLPAPER_OPACITY to settings.homeWallpaperOpacity.coerceIn(0, 100).toString(),
+            KEY_HOME_TEXT_COLOR to settings.homeTextColor.name,
             KEY_HOME_WALLPAPER_FILE to settings.homeWallpaperFileName.orEmpty(),
             KEY_HOME_WALLPAPER_UPDATED_AT to settings.homeWallpaperUpdatedAt.toString(),
             KEY_MENU_ACTIONS to settings.menuActionIds.joinToString(","),
@@ -1364,6 +1362,7 @@ class YuukaRepository(context: Context) {
                 .coerceIn(3, 4),
             tabListMode = map[KEY_TAB_LIST_MODE]?.toBooleanStrictOrNull() ?: defaults.tabListMode,
             homeWallpaperOpacity = map[KEY_HOME_WALLPAPER_OPACITY]?.toIntOrNull()?.coerceIn(0, 100) ?: defaults.homeWallpaperOpacity,
+            homeTextColor = enumOrDefault(map[KEY_HOME_TEXT_COLOR], defaults.homeTextColor),
             homeWallpaperFileName = map[KEY_HOME_WALLPAPER_FILE]?.takeIf { it.isNotBlank() },
             homeWallpaperUpdatedAt = map[KEY_HOME_WALLPAPER_UPDATED_AT]?.toLongOrNull()
                 ?: defaults.homeWallpaperUpdatedAt,
@@ -1471,6 +1470,7 @@ class YuukaRepository(context: Context) {
         private const val KEY_HOME_GRID_ROWS = "settings.home_grid_rows"
         private const val KEY_TAB_LIST_MODE = "settings.tab_list_mode"
         private const val KEY_HOME_WALLPAPER_OPACITY = "settings.home_wallpaper_opacity"
+        private const val KEY_HOME_TEXT_COLOR = "settings.home_text_color"
         private const val KEY_HOME_WALLPAPER_FILE = "settings.home_wallpaper_file"
         private const val KEY_HOME_WALLPAPER_UPDATED_AT = "settings.home_wallpaper_updated_at"
         private const val KEY_MENU_ACTIONS = "settings.menu_actions"
@@ -1492,6 +1492,7 @@ class YuukaRepository(context: Context) {
             KEY_HOME_GRID_ROWS,
             KEY_TAB_LIST_MODE,
             KEY_HOME_WALLPAPER_OPACITY,
+            KEY_HOME_TEXT_COLOR,
             KEY_HOME_WALLPAPER_FILE,
             KEY_HOME_WALLPAPER_UPDATED_AT,
             KEY_MENU_ACTIONS,

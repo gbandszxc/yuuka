@@ -67,8 +67,8 @@ import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.browser.AccountAvatarBadge
 import com.github.gbandszxc.yuuka.ui.browser.MenuCustomizeDialog
-import com.github.gbandszxc.yuuka.ui.browser.rememberWallpaperPicker
-import com.github.gbandszxc.yuuka.ui.browser.WallpaperOpacity
+import com.github.gbandszxc.yuuka.ui.browser.WallpaperControls
+import com.github.gbandszxc.yuuka.data.repository.HomeTextColor
 import com.github.gbandszxc.yuuka.ui.components.ClearBrowsingDataDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
@@ -112,13 +112,13 @@ fun SettingsHubScreen(
     webViewDiagnostics: WebViewDiagnostics,
     enabledUserscriptsCount: Int,
     enabledPluginsCount: Int,
-    hasHomeWallpaper: Boolean,
+    homeWallpaperPath: String?,
     isCompactWidth: Boolean,
     onSwitchAccount: (String) -> Unit,
     onCreateAccount: suspend (String, String, ByteArray?) -> Unit,
     onDeleteAccount: suspend (String) -> Unit,
     onUpdateSettings: suspend ((BrowserSettings) -> BrowserSettings) -> Unit,
-    onSaveHomeWallpaper: suspend (ByteArray, Int) -> Unit,
+    onSaveHomeWallpaper: suspend (ByteArray?, Int, HomeTextColor) -> Unit,
     onClearHomeWallpaper: suspend () -> Unit,
     onClearBrowsingData: (ClearDataSelection) -> Unit,
     onOpenRoute: (AppRoute) -> Unit,
@@ -162,9 +162,8 @@ fun SettingsHubScreen(
         mutableStateOf(SettingsTabletCategory.ProfileSync)
     }
 
-    val wallpaperPicker = rememberWallpaperPicker(settings.homeWallpaperOpacity, onSaveHomeWallpaper, onShowToast)
-    val saveOpacity: (Int) -> Unit = { opacity ->
-        scope.launch { onUpdateSettings { it.copy(homeWallpaperOpacity = opacity) } }
+    val wallpaperControls: @Composable () -> Unit = {
+        WallpaperControls(homeWallpaperPath, settings, onSaveHomeWallpaper, onClearHomeWallpaper, onShowToast)
     }
 
     Column(
@@ -212,15 +211,7 @@ fun SettingsHubScreen(
 
                 HomeCustomizationCard(
                     settings = settings,
-                    hasWallpaper = hasHomeWallpaper,
-                    onOpacityChange = saveOpacity,
-                    onPickWallpaper = wallpaperPicker,
-                    onClearWallpaper = {
-                        scope.launch {
-                            onClearHomeWallpaper()
-                            onShowToast("已清除主页壁纸")
-                        }
-                    },
+                    wallpaperControls = wallpaperControls,
                     onShowLogoChange = { showLogo ->
                         scope.launch { onUpdateSettings { it.copy(homeShowLogo = showLogo) } }
                     },
@@ -339,15 +330,7 @@ fun SettingsHubScreen(
                                 )
                                 HomeCustomizationCard(
                                     settings = settings,
-                                    hasWallpaper = hasHomeWallpaper,
-                                    onOpacityChange = saveOpacity,
-                                    onPickWallpaper = wallpaperPicker,
-                                    onClearWallpaper = {
-                                        scope.launch {
-                                            onClearHomeWallpaper()
-                                            onShowToast("已清除主页壁纸")
-                                        }
-                                    },
+                                    wallpaperControls = wallpaperControls,
                                     onShowLogoChange = { showLogo ->
                                         scope.launch { onUpdateSettings { it.copy(homeShowLogo = showLogo) } }
                                     },
@@ -594,10 +577,7 @@ fun SettingsHubScreen(
 @Composable
 private fun HomeCustomizationCard(
     settings: BrowserSettings,
-    hasWallpaper: Boolean,
-    onOpacityChange: (Int) -> Unit,
-    onPickWallpaper: () -> Unit,
-    onClearWallpaper: () -> Unit,
+    wallpaperControls: @Composable () -> Unit,
     onShowLogoChange: (Boolean) -> Unit,
     onColumnsChange: (Int) -> Unit,
     onRowsChange: (Int) -> Unit,
@@ -624,28 +604,9 @@ private fun HomeCustomizationCard(
                 style = YuukaType.title,
                 modifier = Modifier.weight(1f),
             )
-            ValueChip(
-                text = if (hasWallpaper) "更换壁纸" else "选择壁纸",
-                tint = colors.accentSoft,
-                textColor = colors.accent,
-                modifier = Modifier
-                    .clip(YuukaShapes.pill)
-                    .clickable(onClick = onPickWallpaper),
-            )
-            if (hasWallpaper) {
-                ValueChip(
-                    text = "清除",
-                    tint = colors.dangerSoft,
-                    textColor = colors.danger,
-                    modifier = Modifier
-                        .clip(YuukaShapes.pill)
-                        .clickable(onClick = onClearWallpaper),
-                )
-            }
         }
+        wallpaperControls()
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-
-        if (hasWallpaper) WallpaperOpacity(settings.homeWallpaperOpacity, onCommit = onOpacityChange)
         SettingSwitchRow(
             icon = YuukaIcons.Home,
             title = "显示主页 Logo",

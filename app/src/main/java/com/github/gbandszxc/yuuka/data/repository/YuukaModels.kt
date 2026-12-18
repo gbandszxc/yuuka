@@ -8,6 +8,10 @@ enum class ThemeMode {
     Dark,
 }
 
+enum class HomeTextColor(val label: String) {
+    Auto("自动"), Light("浅色"), Dark("深色"),
+}
+
 enum class MotionSpeedPreset(val durationScale: Float) {
     Snappy(0.75f),
     Balanced(1.0f),
@@ -159,6 +163,7 @@ data class BrowserSettings(
     val homeGridRows: Int = 3,
     val tabListMode: Boolean = false,
     val homeWallpaperOpacity: Int = 100,
+    val homeTextColor: HomeTextColor = HomeTextColor.Auto,
     val homeWallpaperFileName: String? = null,
     val homeWallpaperUpdatedAt: Long = 0L,
     val menuActionIds: List<String> = MenuActionCatalog.defaultIds,

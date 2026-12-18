@@ -1,6 +1,6 @@
 package com.github.gbandszxc.yuuka.ui.browser
 
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -48,16 +48,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -75,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
 import com.github.gbandszxc.yuuka.data.repository.HomeQuickDialPresets
+import com.github.gbandszxc.yuuka.data.repository.HomeTextColor
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
@@ -97,8 +95,6 @@ import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
 import com.github.gbandszxc.yuuka.ui.theme.yuukaSystemBarCutoutInsets
 import kotlin.math.absoluteValue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 private val QuickDialPalette = listOf(
     Color(0xFFEF4444),
@@ -118,6 +114,8 @@ private fun <T> List<T>.moveDial(from: Int, to: Int): List<T> = toMutableList().
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomePage(
+    wallpaper: Bitmap?,
+    contentColor: Color,
     state: BrowserWorkspaceState,
     onOpenOmnibox: () -> Unit,
     onOpenHomeCustomize: () -> Unit,
@@ -131,22 +129,8 @@ fun HomePage(
     var showAddDialog by remember { mutableStateOf(false) }
     var editingDial by remember { mutableStateOf<QuickDialEntity?>(null) }
 
-    val wallpaperBitmap by produceState<ImageBitmap?>(
-        initialValue = null,
-        state.homeWallpaperPath,
-        state.settings.homeWallpaperUpdatedAt,
-    ) {
-        val path = state.homeWallpaperPath
-        value = if (path.isNullOrBlank()) {
-            null
-        } else {
-            withContext(Dispatchers.IO) {
-                runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
-            }
-        }
-    }
     val opacity = state.settings.homeWallpaperOpacity / 100f
-    val hasWallpaper = wallpaperBitmap != null && opacity >= 0.55f
+    val hasWallpaper = wallpaper != null && opacity >= 0.55f
 
     val cols = state.settings.homeGridColumns.coerceIn(4, 6)
     val rows = state.settings.homeGridRows.coerceIn(3, 4)
@@ -155,26 +139,13 @@ fun HomePage(
             .fillMaxSize()
             .yuukaCanvasBackdrop(),
     ) {
-        if (wallpaperBitmap != null) {
+        if (wallpaper != null) {
             Image(
-                bitmap = wallpaperBitmap!!,
+                bitmap = remember(wallpaper) { wallpaper.asImageBitmap() },
                 alpha = opacity,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = opacity }
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.36f to Color.Black.copy(alpha = 0.06f),
-                            0.68f to Color.Black.copy(alpha = if (colors.isDark) 0.56f else 0.34f),
-                            1f to Color.Black.copy(alpha = if (colors.isDark) 0.72f else 0.48f),
-                        ),
-                    ),
             )
         }
 
@@ -233,7 +204,7 @@ fun HomePage(
                             if (state.settings.homeShowLogo) {
                                 HomeBrandBlock(
                                     isIncognito = isIncognito,
-                                    onWallpaper = hasWallpaper,
+                                    contentColor = contentColor,
                                 )
                             } else if (isIncognito) {
                                 ValueChip(
@@ -248,7 +219,7 @@ fun HomePage(
                         if (state.settings.homeShowLogo) {
                             HomeBrandBlock(
                                 isIncognito = isIncognito,
-                                onWallpaper = hasWallpaper,
+                                contentColor = contentColor,
                             )
                         } else {
                             ValueChip(
@@ -270,7 +241,7 @@ fun HomePage(
                     Spacer(Modifier.height(YuukaSpacing.lg))
 
                     QuickDialGrid(
-                        state, actions, cols, rows, rowHeight, gridHeight, hasWallpaper,
+                        state, actions, cols, rows, rowHeight, gridHeight, contentColor,
                         onEdit = { editingDial = it },
                         onAdd = { showAddDialog = true },
                         onOpenHomeCustomize = onOpenHomeCustomize,
@@ -365,7 +336,7 @@ fun HomePage(
 @Composable
 private fun HomeBrandBlock(
     isIncognito: Boolean,
-    onWallpaper: Boolean,
+    contentColor: Color,
 ) {
     val colors = LocalYuukaColors.current
     Column(
@@ -379,9 +350,9 @@ private fun HomeBrandBlock(
         ) {
             Text(
                 text = "Yuuka",
-                color = if (onWallpaper) Color.White else colors.textPrimary,
+                color = contentColor,
                 style = YuukaType.display.copy(
-                    shadow = if (onWallpaper) {
+                    shadow = if (contentColor == Color.White) {
                         Shadow(
                             color = Color.Black.copy(alpha = 0.55f),
                             offset = Offset(0f, 2f),
@@ -461,7 +432,7 @@ private fun QuickDialGrid(
     rows: Int,
     rowHeight: androidx.compose.ui.unit.Dp,
     gridHeight: androidx.compose.ui.unit.Dp,
-    hasWallpaper: Boolean,
+    contentColor: Color,
     onEdit: (QuickDialEntity) -> Unit,
     onAdd: () -> Unit,
     onOpenHomeCustomize: () -> Unit,
@@ -562,13 +533,13 @@ private fun QuickDialGrid(
                                 when {
                                     dial != null -> QuickDialTile(
                                         dial = dial,
-                                        onWallpaper = hasWallpaper,
+                                        contentColor = contentColor,
                                         onClick = { dispatchQuickDial(dial, actions) },
                                         onLongClick = { onEdit(dial) },
                                         modifier = Modifier.graphicsLayer { alpha = if (index == target) 0.2f else 1f },
                                     )
                                     index == preview.size -> AddQuickDialTile(
-                                        onWallpaper = hasWallpaper,
+                                        contentColor = contentColor,
                                         onClick = onAdd,
                                     )
                                 }
@@ -580,7 +551,7 @@ private fun QuickDialGrid(
         }
         dials.getOrNull(from)?.let { dial ->
             QuickDialTile(
-                dial, hasWallpaper, {}, {},
+                dial, contentColor, {}, {},
                 modifier = Modifier.width(cellWidth).graphicsLayer {
                     translationX = finger.x - size.width / 2
                     translationY = finger.y - size.height / 2
@@ -606,7 +577,7 @@ private fun QuickDialGrid(
                         .background(
                             when {
                                 selected -> colors.accent
-                                hasWallpaper -> Color.White.copy(alpha = 0.55f)
+                                contentColor == Color.White -> Color.White.copy(alpha = 0.55f)
                                 else -> colors.outline
                             },
                         ),
@@ -621,7 +592,7 @@ private fun QuickDialGrid(
 @Composable
 private fun QuickDialTile(
     dial: QuickDialEntity,
-    onWallpaper: Boolean,
+    contentColor: Color,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -645,7 +616,7 @@ private fun QuickDialTile(
         fontSize = 11.sp,
         lineHeight = 14.sp,
     )
-    val labelStyle = if (onWallpaper) {
+    val labelStyle = if (contentColor == Color.White) {
         baseLabelStyle.copy(
             shadow = Shadow(
                 color = Color.Black.copy(alpha = 0.72f),
@@ -676,7 +647,7 @@ private fun QuickDialTile(
                 .size(48.dp)
                 .yuukaLiquidGlass(
                     shape = CircleShape,
-                    tint = if (onWallpaper) badgeColor.copy(alpha = 0.90f) else badgeColor,
+                    tint = if (contentColor == Color.White) badgeColor.copy(alpha = 0.90f) else badgeColor,
                     rimWidth = 0.75.dp,
                     shadowElevation = 6.dp,
                     opticalSheen = true,
@@ -703,7 +674,7 @@ private fun QuickDialTile(
         Spacer(Modifier.height(5.dp))
         Text(
             text = dial.title.ifBlank { preset?.title ?: host },
-            color = if (onWallpaper) Color.White else colors.textPrimary,
+            color = contentColor,
             style = labelStyle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -715,7 +686,7 @@ private fun QuickDialTile(
 
 @Composable
 private fun AddQuickDialTile(
-    onWallpaper: Boolean,
+    contentColor: Color,
     onClick: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
@@ -723,7 +694,7 @@ private fun AddQuickDialTile(
         fontSize = 11.sp,
         lineHeight = 14.sp,
     )
-    val labelStyle = if (onWallpaper) {
+    val labelStyle = if (contentColor == Color.White) {
         baseLabelStyle.copy(
             shadow = Shadow(
                 color = Color.Black.copy(alpha = 0.72f),
@@ -747,7 +718,7 @@ private fun AddQuickDialTile(
                 .size(48.dp)
                 .clip(CircleShape)
                 .background(
-                    if (onWallpaper) {
+                    if (contentColor == Color.White) {
                         Color.White.copy(alpha = 0.24f)
                     } else {
                         colors.surfaceElevated.copy(alpha = 0.72f)
@@ -755,7 +726,7 @@ private fun AddQuickDialTile(
                 )
                 .border(
                     width = 0.85.dp,
-                    color = if (onWallpaper) Color.White.copy(alpha = 0.45f) else colors.outline,
+                    color = if (contentColor == Color.White) Color.White.copy(alpha = 0.45f) else colors.outline,
                     shape = CircleShape,
                 ),
             contentAlignment = Alignment.Center,
@@ -763,14 +734,14 @@ private fun AddQuickDialTile(
             Icon(
                 imageVector = YuukaIcons.Plus,
                 contentDescription = "添加快捷方式",
-                tint = if (onWallpaper) Color.White else colors.textSecondary,
+                tint = contentColor,
                 modifier = Modifier.size(20.dp),
             )
         }
         Spacer(Modifier.height(5.dp))
         Text(
             text = "添加",
-            color = if (onWallpaper) Color.White else colors.textSecondary,
+            color = contentColor,
             style = labelStyle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -943,16 +914,15 @@ private fun QuickDialEditorDialog(
 fun HomeCustomizationDialog(
     visible: Boolean,
     settings: BrowserSettings,
-    hasWallpaper: Boolean,
-    onSaveWallpaperBytes: suspend (ByteArray, Int) -> Unit,
-    onClearWallpaper: () -> Unit,
+    wallpaperPath: String?,
+    onSaveWallpaper: suspend (ByteArray?, Int, HomeTextColor) -> Unit,
+    onClearWallpaper: suspend () -> Unit,
     onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onShowToast: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     if (!visible) return
     val colors = LocalYuukaColors.current
-    val wallpaperPicker = rememberWallpaperPicker(settings.homeWallpaperOpacity, onSaveWallpaperBytes, onShowToast)
 
     GlassDialog(
         visible = true,
@@ -971,48 +941,7 @@ fun HomeCustomizationDialog(
                 .clip(YuukaShapes.card)
                 .background(colors.surfaceElevated),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = wallpaperPicker)
-                    .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.md),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-            ) {
-                Icon(
-                    imageVector = YuukaIcons.Image,
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = if (hasWallpaper) "更换主页壁纸" else "设置主页壁纸",
-                    color = colors.textPrimary,
-                    style = YuukaType.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                if (hasWallpaper) {
-                    ValueChip(
-                        text = "清除壁纸",
-                        tint = colors.dangerSoft,
-                        textColor = colors.danger,
-                        modifier = Modifier
-                            .clip(YuukaShapes.pill)
-                            .clickable {
-                                onClearWallpaper()
-                                onShowToast("已恢复默认背景")
-                            },
-                    )
-                } else {
-                    ValueChip(text = "相册选择")
-                }
-            }
-            if (hasWallpaper) {
-                WallpaperOpacity(settings.homeWallpaperOpacity) { opacity ->
-                    onUpdateSettings { it.copy(homeWallpaperOpacity = opacity) }
-                }
-            }
-
+            WallpaperControls(wallpaperPath, settings, onSaveWallpaper, onClearWallpaper, onShowToast)
             HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
 
             Row(

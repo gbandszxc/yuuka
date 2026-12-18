@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -15,12 +16,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -33,6 +37,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
+import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
+import com.github.gbandszxc.yuuka.data.repository.HomeTextColor
+import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
+import com.github.gbandszxc.yuuka.ui.components.ValueChip
+import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
+import java.io.File
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import java.io.ByteArrayOutputStream
@@ -42,91 +53,139 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun rememberWallpaperPicker(
-    initialOpacity: Int,
-    onSave: suspend (ByteArray, Int) -> Unit,
+internal fun WallpaperControls(
+    path: String?,
+    settings: BrowserSettings,
+    onSave: suspend (ByteArray?, Int, HomeTextColor) -> Unit,
+    onClear: suspend () -> Unit,
     onShowToast: (String) -> Unit,
-): () -> Unit {
-    return rememberImagePicker(initialOpacity, avatar = false, onShowToast) { bytes, opacity ->
-        onSave(bytes, opacity)
+) {
+    val colors = LocalYuukaColors.current
+    val scope = rememberCoroutineScope()
+    var preview by remember(path) { mutableStateOf(false) }
+    var clearing by remember(path) { mutableStateOf(false) }
+    val pick = rememberImagePicker(
+        settings = settings,
+        previewPath = path.takeIf { preview },
+        onClose = { preview = false },
+        onShowToast = onShowToast,
+    ) { bytes, opacity, color ->
+        onSave(bytes, opacity, color)
         onShowToast("主页壁纸已更新")
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("主页壁纸", color = colors.textPrimary, style = YuukaType.bodyMedium, modifier = Modifier.weight(1f))
+        if (path != null) {
+            ValueChip("预览", Modifier.clip(YuukaShapes.pill).clickable { preview = true }, colors.accentSoft, colors.accent)
+        }
+        ValueChip(if (path != null) "更换" else "选择图片", Modifier.clip(YuukaShapes.pill).clickable(onClick = pick))
+        if (path != null) {
+            ValueChip("清除", Modifier.clip(YuukaShapes.pill).clickable { clearing = true }, colors.dangerSoft, colors.danger)
+        }
+    }
+    if (clearing) {
+        DeleteConfirmDialog(
+            title = "清除主页壁纸？",
+            name = "恢复默认背景",
+            onDismiss = { clearing = false },
+            onConfirm = {
+                clearing = false
+                scope.launch {
+                    onClear()
+                    onShowToast("已恢复默认背景")
+                }
+            },
+            confirmLabel = "清除",
+        )
     }
 }
 
 @Composable
 internal fun rememberAvatarPicker(onSave: suspend (ByteArray) -> Unit): () -> Unit {
     val context = LocalContext.current
-    return rememberImagePicker(100, avatar = true, onShowToast = {
+    return rememberImagePicker(onShowToast = {
         android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
-    }) { bytes, _ -> onSave(bytes) }
+    }) { bytes, _, _ -> onSave(checkNotNull(bytes)) }
+}
+
+internal suspend fun decodeHomeImage(source: () -> ImageDecoder.Source): Bitmap? = withContext(Dispatchers.IO) {
+    runCatching {
+        ImageDecoder.decodeBitmap(source()) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val (w, h) = info.size.width to info.size.height
+            val scale = minOf(1f, 2400f / maxOf(w, h))
+            decoder.setTargetSize((w * scale).roundToInt().coerceAtLeast(1), (h * scale).roundToInt().coerceAtLeast(1))
+        }
+    }.getOrNull()
 }
 
 @Composable
 private fun rememberImagePicker(
-    initialOpacity: Int,
-    avatar: Boolean,
+    settings: BrowserSettings? = null,
+    previewPath: String? = null,
+    onClose: () -> Unit = {},
     onShowToast: (String) -> Unit,
-    onSave: suspend (ByteArray, Int) -> Unit,
+    onSave: suspend (ByteArray?, Int, HomeTextColor) -> Unit,
 ): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var image by remember { mutableStateOf<Bitmap?>(null) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch {
-            image = withContext(Dispatchers.IO) {
-                runCatching {
-                    ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
-                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                        val (w, h) = info.size.width to info.size.height
-                        val scale = minOf(1f, 2400f / maxOf(w, h))
-                        decoder.setTargetSize((w * scale).roundToInt().coerceAtLeast(1), (h * scale).roundToInt().coerceAtLeast(1))
-                    }
-                }.getOrNull()
-            }
-            if (image == null) onShowToast("无法读取图片，请更换图片重试")
+    var image by remember(previewPath) { mutableStateOf<Bitmap?>(null) }
+    suspend fun open(source: () -> ImageDecoder.Source) {
+        image = decodeHomeImage(source)
+        if (image == null) {
+            onClose()
+            onShowToast("无法读取图片，请更换图片重试")
         }
     }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch { open { ImageDecoder.createSource(context.contentResolver, uri) } }
+    }
+    LaunchedEffect(previewPath) {
+        if (previewPath != null) open { ImageDecoder.createSource(File(previewPath)) }
+    }
     image?.let { bitmap ->
-        ImageCrop(bitmap, avatar, initialOpacity, onDismiss = { image = null }) { bytes, opacity ->
-            onSave(bytes, opacity)
+        ImageCrop(bitmap, settings, previewPath != null, onDismiss = { image = null; onClose() }) { bytes, opacity, mode ->
+            onSave(bytes, opacity, mode)
             image = null
+            onClose()
         }
     }
     return { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 }
 
-@Composable
-internal fun WallpaperOpacity(value: Int, onPreview: (Int) -> Unit = {}, onCommit: (Int) -> Unit) {
-    val colors = LocalYuukaColors.current
-    var draft by remember(value) { mutableIntStateOf(value) }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("不透明度", color = colors.textPrimary, style = YuukaType.bodyMedium)
-        Slider(
-            value = draft.toFloat(),
-            valueRange = 0f..100f,
-            onValueChange = {
-                draft = it.roundToInt()
-                onPreview(draft)
-            },
-            onValueChangeFinished = { onCommit(draft) },
-            modifier = Modifier.weight(1f),
-        )
-        Text("$draft%", color = colors.textSecondary, style = YuukaType.label)
+internal fun Bitmap.homeTextColor(
+    mode: HomeTextColor,
+    background: Color,
+    opacity: Int,
+    left: Int = 0,
+    top: Int = 0,
+    w: Int = width,
+    h: Int = height,
+): Color {
+    if (mode != HomeTextColor.Auto) return if (mode == HomeTextColor.Light) Color.White else Color.Black
+    var luminance = 0f
+    for (row in 4..8) {
+        for (col in 1..9) {
+            val pixel = Color(getPixel(left + w * col / 10, top + h * row / 10))
+            luminance += pixel.copy(alpha = pixel.alpha * opacity / 100f).compositeOver(background).luminance()
+        }
     }
+    return if (luminance / 45 < 0.179f) Color.White else Color.Black
 }
 
 @Composable
 private fun ImageCrop(
     bitmap: Bitmap,
-    avatar: Boolean,
-    initialOpacity: Int,
+    settings: BrowserSettings?,
+    preview: Boolean,
     onDismiss: () -> Unit,
-    onSave: suspend (ByteArray, Int) -> Unit,
+    onSave: suspend (ByteArray?, Int, HomeTextColor) -> Unit,
 ) {
+    val avatar = settings == null
     val window = LocalWindowInfo.current.containerSize
     if (window.width == 0 || window.height == 0) return
     val aspect = if (avatar) 1f else window.width.toFloat() / window.height
@@ -136,7 +195,8 @@ private fun ImageCrop(
     val baseWidth = minOf(bitmap.width.toFloat(), bitmap.height * aspect)
     var zoom by remember(aspect) { mutableFloatStateOf(1f) }
     var center by remember(aspect) { mutableStateOf(Offset(bitmap.width / 2f, bitmap.height / 2f)) }
-    var opacity by remember { mutableIntStateOf(initialOpacity) }
+    var opacity by remember { mutableIntStateOf(settings?.homeWallpaperOpacity ?: 100) }
+    var mode by remember { mutableStateOf(settings?.homeTextColor ?: HomeTextColor.Auto) }
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val width = (baseWidth / zoom).roundToInt().coerceIn(1, bitmap.width)
@@ -166,30 +226,43 @@ private fun ImageCrop(
             val title = when {
                 failed -> "保存失败，请重试"
                 avatar -> "裁切头像"
-                else -> "裁切壁纸"
+                else -> "壁纸预览"
             }
             Text(title, color = colors.textPrimary, style = YuukaType.headline)
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Canvas(
-                    Modifier.aspectRatio(aspect).border(1.dp, colors.outline)
-                        .pointerInput(bitmap, aspect, saving) {
-                            if (saving) return@pointerInput
-                            detectTransformGestures { focus, pan, factor, _ ->
-                                val next = (zoom * factor).coerceIn(1f, 8f)
-                                val half = Offset(size.width / 2f, size.height / 2f)
-                                val scale = baseWidth / size.width
-                                val point = center + (focus - half) * (scale / zoom)
-                                val moved = point - (focus - half + pan) * (scale / next)
-                                setCrop(next, moved)
-                            }
-                        },
-                ) {
-                    drawImage(
-                        image, srcOffset = IntOffset(left, top), srcSize = IntSize(width, height),
-                        dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                        alpha = opacity / 100f,
-                    )
-                    if (avatar) drawAvatarMask()
+                Box(Modifier.aspectRatio(aspect)) {
+                    Canvas(
+                        Modifier.matchParentSize().border(1.dp, colors.outline)
+                            .pointerInput(bitmap, aspect, saving) {
+                                if (saving) return@pointerInput
+                                detectTransformGestures { focus, pan, factor, _ ->
+                                    val next = (zoom * factor).coerceIn(1f, 8f)
+                                    val half = Offset(size.width / 2f, size.height / 2f)
+                                    val scale = baseWidth / size.width
+                                    val point = center + (focus - half) * (scale / zoom)
+                                    val moved = point - (focus - half + pan) * (scale / next)
+                                    setCrop(next, moved)
+                                }
+                            },
+                    ) {
+                        drawImage(
+                            image, srcOffset = IntOffset(left, top), srcSize = IntSize(width, height),
+                            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                            alpha = opacity / 100f,
+                        )
+                        if (avatar) drawAvatarMask()
+                    }
+                    if (!avatar) {
+                        val tint = remember(mode, colors.canvas, opacity, left, top, width, height) {
+                            bitmap.homeTextColor(mode, colors.canvas, opacity, left, top, width, height)
+                        }
+                        Text(
+                            "书签     历史",
+                            color = tint,
+                            style = YuukaType.label,
+                            modifier = Modifier.align(Alignment.Center).fillMaxHeight(0.32f).wrapContentHeight(Alignment.Bottom),
+                        )
+                    }
                 }
             }
             Row(
@@ -207,14 +280,46 @@ private fun ImageCrop(
                 )
                 Text("${(zoom * 100).roundToInt()}%", color = colors.textSecondary, style = YuukaType.label)
             }
-            if (!avatar) WallpaperOpacity(opacity, onPreview = { opacity = it }) { opacity = it }
+            if (!avatar) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("不透明度", color = colors.textPrimary, style = YuukaType.bodyMedium)
+                    Slider(
+                        value = opacity.toFloat(),
+                        valueRange = 0f..100f,
+                        onValueChange = { opacity = it.roundToInt() },
+                        enabled = !saving,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("$opacity%", color = colors.textSecondary, style = YuukaType.label)
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("文字颜色", color = colors.textPrimary, style = YuukaType.bodyMedium)
+                    GlassSegmentedPill(
+                        options = HomeTextColor.entries,
+                        selected = mode,
+                        labelOf = { it.label },
+                        onSelect = { if (!saving) mode = it },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 GlassButton("取消", onDismiss, Modifier.weight(1f), GlassButtonTone.Tonal, enabled = !saving)
                 GlassButton("应用", modifier = Modifier.weight(1f), enabled = !saving, onClick = {
                     saving = true
                     scope.launch {
                         try {
-                            val bytes = withContext(Dispatchers.Default) {
+                            val unchanged = preview && zoom == 1f &&
+                                center == Offset(bitmap.width / 2f, bitmap.height / 2f)
+                            val bytes = if (unchanged) null else withContext(Dispatchers.Default) {
                                 val crop = Bitmap.createBitmap(bitmap, left, top, width, height)
                                 val output = if (avatar) Bitmap.createScaledBitmap(crop, 200, 200, true) else crop
                                 val format = if (avatar) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.JPEG
@@ -223,7 +328,7 @@ private fun ImageCrop(
                                     it.toByteArray()
                                 }
                             }
-                            onSave(bytes, opacity)
+                            onSave(bytes, opacity, mode)
                         } catch (error: kotlinx.coroutines.CancellationException) {
                             throw error
                         } catch (error: Exception) {

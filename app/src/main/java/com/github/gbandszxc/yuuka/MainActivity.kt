@@ -436,10 +436,8 @@ private fun YuukaRootHost(
                     onReorderQuickDials = { orderedIds ->
                         scope.launch { app.repository.reorderQuickDials(orderedIds) }
                     },
-                    onSaveHomeWallpaper = { bytes, opacity -> app.repository.saveWallpaperBytes(bytes, opacity) },
-                    onClearHomeWallpaper = {
-                        scope.launch { app.repository.clearWallpaper() }
-                    },
+                    onSaveHomeWallpaper = app.repository::saveWallpaper,
+                    onClearHomeWallpaper = app.repository::clearWallpaper,
                     onUpdateSettings = { transform ->
                         scope.launch { app.repository.updateSettings(transform) }
                     },
@@ -648,7 +646,7 @@ private fun YuukaRootHost(
                                 webViewDiagnostics = webViewDiagnostics,
                                 enabledUserscriptsCount = enabledUserscripts.size,
                                 enabledPluginsCount = pluginStates.values.count { it.enabled },
-                                hasHomeWallpaper = !wallpaperPath.isNullOrBlank(),
+                                homeWallpaperPath = wallpaperPath,
                                 isCompactWidth = isCompactWidth,
                                 onSwitchAccount = { accountId -> scope.launch { app.switchAccount(accountId) } },
                                 onCreateAccount = { nick, bio, avatar ->
@@ -656,7 +654,7 @@ private fun YuukaRootHost(
                                 },
                                 onDeleteAccount = { accountId -> app.deleteAccount(accountId) },
                                 onUpdateSettings = { transform -> app.repository.updateSettings(transform) },
-                                onSaveHomeWallpaper = { bytes, opacity -> app.repository.saveWallpaperBytes(bytes, opacity) },
+                                onSaveHomeWallpaper = app.repository::saveWallpaper,
                                 onClearHomeWallpaper = { app.repository.clearWallpaper() },
                                 onClearBrowsingData = { selection ->
                                     app.tabManager.clearWebViewData(selection)
