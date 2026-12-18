@@ -32,7 +32,7 @@ enum class SearchEngine(val displayName: String, val searchUrlTemplate: String) 
         }
         val custom = customSearchUrl.trim()
         if (custom.isEmpty()) {
-            return Bing.searchUrlTemplate.replace("%s", encoded)
+            return Google.searchUrlTemplate.replace("%s", encoded)
         }
         return when {
             "%s" in custom -> custom.replace("%s", encoded)
@@ -149,7 +149,7 @@ object HomeQuickDialPresets {
 data class BrowserSettings(
     val themeMode: ThemeMode = ThemeMode.System,
     val motionPreset: MotionSpeedPreset = MotionSpeedPreset.Balanced,
-    val searchEngine: SearchEngine = SearchEngine.Bing,
+    val searchEngine: SearchEngine = SearchEngine.Google,
     val customSearchUrl: String = "",
     val defaultUaMode: UserAgentMode = UserAgentMode.Mobile,
     val customUa: String = "",

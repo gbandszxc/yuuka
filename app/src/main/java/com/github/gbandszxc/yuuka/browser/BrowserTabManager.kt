@@ -33,6 +33,7 @@ import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.plugin.ConsoleLogEntry
 import com.github.gbandszxc.yuuka.plugin.ExternalSchemeDecision
 import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
+import com.github.gbandszxc.yuuka.data.repository.SearchEngine
 import com.github.gbandszxc.yuuka.plugin.PluginHost
 import com.github.gbandszxc.yuuka.plugin.PluginIds
 import com.github.gbandszxc.yuuka.plugin.ReaderArticle
@@ -105,7 +106,7 @@ class BrowserTabManager(
             return _tabs.value.firstOrNull { it.id == id }
         }
 
-    var searchEngineUrlTemplate: String = "https://www.bing.com/search?q=%s"
+    var searchEngineUrlTemplate: String = SearchEngine.Google.searchUrlTemplate
 
     @Volatile
     private var darkModeEnabled: Boolean = false
@@ -1323,7 +1324,7 @@ class BrowserTabManager(
 
         fun resolveInputToUrl(
             input: String,
-            searchTemplate: String = "https://www.bing.com/search?q=%s",
+            searchTemplate: String = SearchEngine.Google.searchUrlTemplate,
         ): String {
             val trimmed = input.trim()
             if (trimmed.isEmpty()) return ""

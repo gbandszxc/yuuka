@@ -1501,11 +1501,6 @@ class YuukaRepository(context: Context) {
         private val DEFAULT_QUICK_DIALS = listOf(
             QuickDialEntity("qd_bookmarks", "书签", HomeQuickDialPresets.URL_BOOKMARKS, 0),
             QuickDialEntity("qd_history", "历史记录", HomeQuickDialPresets.URL_HISTORY, 1),
-            QuickDialEntity("qd_greasyfork", "GreasyFork", "https://greasyfork.org", 2),
-            QuickDialEntity("qd_github", "GitHub", "https://github.com", 3),
-            QuickDialEntity("qd_bing", "Bing", "https://www.bing.com", 4),
-            QuickDialEntity("qd_bilibili", "Bilibili", "https://www.bilibili.com", 5),
-            QuickDialEntity("qd_wikipedia", "Wikipedia", "https://www.wikipedia.org", 6),
         )
 
         @Volatile

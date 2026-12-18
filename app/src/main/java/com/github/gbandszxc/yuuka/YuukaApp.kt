@@ -397,7 +397,7 @@ class YuukaApp : Application() {
                 val searchTemplate = if (settings.searchEngine == SearchEngine.Custom) {
                     val custom = settings.customSearchUrl.trim()
                     when {
-                        custom.isEmpty() -> SearchEngine.Bing.searchUrlTemplate
+                        custom.isEmpty() -> SearchEngine.Google.searchUrlTemplate
                         "%s" in custom -> custom
                         "{searchTerms}" in custom -> custom.replace("{searchTerms}", "%s")
                         else -> "$custom%s"
