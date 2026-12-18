@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -231,6 +233,52 @@ fun <T> GlassSegmentedPill(
                     content(option, isSelected)
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun GroupedListRow(
+    index: Int,
+    count: Int,
+    onClick: (() -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.md),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    val top = if (index == 0) YuukaShapes.card.topStart else CornerSize(0.dp)
+    val bottom = if (index == count - 1) YuukaShapes.card.bottomStart else CornerSize(0.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(YuukaShapes.card.copy(top, top, bottom, bottom))
+            .background(colors.surface)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+    ) {
+        if (index > 0) {
+            HorizontalDivider(Modifier.padding(horizontal = YuukaSpacing.lg), 0.5.dp, colors.divider)
+        }
+        Column(Modifier.fillMaxWidth().padding(contentPadding), content = content)
+    }
+}
+
+@Composable
+fun DeleteConfirmDialog(
+    title: String,
+    name: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+    confirmLabel: String = "删除",
+) {
+    val colors = LocalYuukaColors.current
+    GlassDialog(visible = true, onDismissRequest = onDismiss) {
+        Text(title, color = colors.textPrimary, style = YuukaType.headline)
+        Spacer(Modifier.height(YuukaSpacing.md))
+        Text(name, color = colors.textSecondary, style = YuukaType.body, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(YuukaSpacing.xl))
+        Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md)) {
+            GlassButton("取消", onDismiss, Modifier.weight(1f), tone = GlassButtonTone.Tonal)
+            GlassButton(confirmLabel, onConfirm, Modifier.weight(1f), tone = GlassButtonTone.Danger)
         }
     }
 }

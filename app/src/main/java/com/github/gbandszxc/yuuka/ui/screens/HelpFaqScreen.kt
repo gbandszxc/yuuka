@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -37,7 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.dp
-import com.github.gbandszxc.yuuka.ui.components.GlassCard
+import com.github.gbandszxc.yuuka.ui.components.GroupedListRow
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
@@ -269,11 +269,10 @@ fun HelpFaqContent(
                 end = YuukaSpacing.lg,
                 bottom = YuukaSpacing.xxl,
             ),
-            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
         ) {
-            items(filtered, key = { it.id }) { entry ->
+            itemsIndexed(filtered, key = { _, item -> item.id }) { index, entry ->
                 val isExpanded = entry.id in expandedIds
-                GlassCard(
+                GroupedListRow(index, filtered.size,
                     onClick = {
                         expandedIds = if (isExpanded) expandedIds - entry.id else expandedIds + entry.id
                     },

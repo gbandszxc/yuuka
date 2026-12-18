@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,7 +34,8 @@ import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.data.db.HistoryEntity
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
-import com.github.gbandszxc.yuuka.ui.components.GlassCard
+import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
+import com.github.gbandszxc.yuuka.ui.components.GroupedListRow
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
@@ -65,6 +66,7 @@ fun HistoryScreen(
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var pendingDelete by remember { mutableStateOf<HistoryEntity?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
     val zone = remember { ZoneId.systemDefault() }
@@ -180,14 +182,13 @@ fun HistoryScreen(
                     end = YuukaSpacing.lg,
                     bottom = YuukaSpacing.xxl,
                 ),
-                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
             ) {
                 grouped.forEach { (sectionLabel, itemsInSection) ->
                     item(key = "header_$sectionLabel") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = YuukaSpacing.xs, bottom = YuukaSpacing.xs),
+                                .padding(top = YuukaSpacing.md, bottom = YuukaSpacing.sm),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
@@ -199,12 +200,12 @@ fun HistoryScreen(
                             ValueChip(text = "${itemsInSection.size}")
                         }
                     }
-                    items(itemsInSection, key = { it.id }) { item ->
+                    itemsIndexed(itemsInSection, key = { _, item -> item.id }) { index, item ->
                         val formattedTime = remember(item.visitedAt, sectionLabel) {
                             val zdt = Instant.ofEpochMilli(item.visitedAt).atZone(zone)
                             if (sectionLabel == "更早") zdt.format(dateTimeFmt) else zdt.format(timeFmt)
                         }
-                        GlassCard(
+                        GroupedListRow(index, itemsInSection.size,
                             onClick = { onOpenUrl(item.url) },
                             contentPadding = PaddingValues(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.md),
                         ) {
@@ -254,7 +255,7 @@ fun HistoryScreen(
                                         .size(32.dp)
                                         .clip(YuukaShapes.pill)
                                         .clickable {
-                                            scope.launch { onDeleteItem(item.id) }
+                                            pendingDelete = item
                                         }
                                         .padding(7.dp),
                                 )
@@ -267,6 +268,18 @@ fun HistoryScreen(
                 }
             }
         }
+    }
+
+    pendingDelete?.let { item ->
+        DeleteConfirmDialog(
+            title = "删除历史记录？",
+            name = item.title.ifBlank { item.url },
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                pendingDelete = null
+                scope.launch { onDeleteItem(item.id) }
+            },
+        )
     }
 
     GlassDialog(

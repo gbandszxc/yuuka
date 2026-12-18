@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,7 +34,7 @@ import com.github.gbandszxc.yuuka.plugin.PluginIds
 import com.github.gbandszxc.yuuka.plugin.PluginRuntimeState
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
-import com.github.gbandszxc.yuuka.ui.components.GlassCard
+import com.github.gbandszxc.yuuka.ui.components.GroupedListRow
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassSwitch
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
@@ -86,10 +86,9 @@ fun PluginsScreen(
                 end = YuukaSpacing.lg,
                 bottom = YuukaSpacing.xxl,
             ),
-            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
         ) {
-            items(plugins, key = { it.id }) { plugin ->
-                GlassCard(
+            itemsIndexed(plugins, key = { _, item -> item.id }) { index, plugin ->
+                GroupedListRow(index, plugins.size,
                     onClick = { onTogglePlugin(plugin.id, !plugin.enabled) },
                     contentPadding = PaddingValues(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.md),
                 ) {

@@ -26,7 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -52,7 +52,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
-import com.github.gbandszxc.yuuka.ui.components.GlassCard
+import com.github.gbandszxc.yuuka.ui.components.GroupedListRow
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassSwitch
@@ -220,9 +220,8 @@ fun UserscriptsScreen(
                     end = YuukaSpacing.lg,
                     bottom = YuukaSpacing.xxl,
                 ),
-                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
             ) {
-                items(scripts, key = { it.id }) { script ->
+                itemsIndexed(scripts, key = { _, item -> item.id }) { index, script ->
                     val meta = script.metadata
                     val matchPreview = meta.matches.firstOrNull()
                         ?: meta.includes.firstOrNull()
@@ -230,7 +229,7 @@ fun UserscriptsScreen(
                     val hasUpdateSource = !meta.updateUrl.isNullOrBlank() || !meta.downloadUrl.isNullOrBlank()
                     val isUpdatingThis = updatingScriptId == script.id
 
-                    GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
+                    GroupedListRow(index, scripts.size, contentPadding = PaddingValues(YuukaSpacing.lg)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
