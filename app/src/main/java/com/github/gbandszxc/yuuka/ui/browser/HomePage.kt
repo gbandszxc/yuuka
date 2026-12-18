@@ -678,7 +678,12 @@ private fun QuickDialTile(
                     modifier = Modifier.size(22.dp),
                 )
             } else if (favicon != null) {
-                Image(favicon, contentDescription = null, modifier = Modifier.size(30.dp))
+                Image(
+                    bitmap = favicon,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
             } else {
                 Text(
                     text = monogram,
