@@ -47,6 +47,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.github.gbandszxc.yuuka.R
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.BuildConfig
@@ -1131,14 +1133,28 @@ private fun HelpAboutCard(
 ) {
     val colors = LocalYuukaColors.current
     GlassCard {
-        SettingActionRow(
-            icon = YuukaIcons.Refresh,
-            title = "检查更新",
-            valueBadge = "v${BuildConfig.VERSION_NAME}",
-            onClick = onCheckUpdate,
-        )
-        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-        SettingActionRow(YuukaIcons.Globe, "GitHub 项目主页", { onOpenUrl("https://github.com/gbandszxc/yuuka") })
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = YuukaSpacing.sm, vertical = YuukaSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_github),
+                contentDescription = "GitHub 项目主页",
+                tint = colors.textPrimary,
+                modifier = Modifier.size(48.dp).clip(CircleShape)
+                    .clickable { onOpenUrl("https://github.com/gbandszxc/yuuka") }.padding(11.dp),
+            )
+            Row(
+                Modifier.weight(1f).clip(YuukaShapes.control).clickable(onClick = onCheckUpdate)
+                    .height(52.dp).padding(horizontal = YuukaSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("检查更新", style = YuukaType.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
+                ValueChip("v${BuildConfig.VERSION_NAME}", tint = colors.accentSoft, textColor = colors.accent)
+                Spacer(Modifier.width(YuukaSpacing.xs))
+                Icon(YuukaIcons.Refresh, null, tint = colors.accent, modifier = Modifier.size(16.dp))
+            }
+        }
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
         SettingActionRow(YuukaIcons.Script, "开源致谢", onCredits)
         if (onOpenHelp != null) {
@@ -1153,13 +1169,15 @@ private data class Library(val name: String, val project: String, val license: S
 private val libraries = listOf(
     Library("Kotlin", "JetBrains/kotlin"),
     Library("Kotlin 协程", "Kotlin/kotlinx.coroutines"),
-    Library("AndroidX · Jetpack Compose", "androidx/androidx"),
-    Library("Room · WebKit · WorkManager", "androidx/androidx"),
+    Library("Jetpack Compose", "androidx/androidx"),
+    Library("Room · WebKit", "androidx/androidx"),
+    Library("WorkManager", "androidx/androidx"),
     Library("OkHttp", "square/okhttp"),
     Library("Okio", "square/okio"),
     Library("ZXing", "zxing/zxing"),
     Library("ZXing Android Embedded", "journeyapps/zxing-android-embedded"),
     Library("Compose Icons", "composablehorizons/composeicons", "MIT"),
+    Library("GitHub Octicons", "primer/octicons", "MIT"),
     Library("Lucide", "lucide-icons/lucide", "ISC / MIT"),
 )
 
