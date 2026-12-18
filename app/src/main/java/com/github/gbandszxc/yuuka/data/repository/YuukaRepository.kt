@@ -791,6 +791,7 @@ class YuukaRepository(context: Context) {
                     }
                 }
                 val next = current.copy(
+                    homeStyle = draft.homeStyle,
                     homeGridRows = draft.homeGridRows,
                     homeGridColumns = draft.homeGridColumns,
                     homeShowLogo = draft.homeShowLogo,
@@ -801,7 +802,7 @@ class YuukaRepository(context: Context) {
                     },
                     homeWallpaperFrame = if (remove) null else image?.frame ?: current.homeWallpaperFrame,
                     homeWallpaperOpacity = if (remove) 100 else draft.homeWallpaperOpacity,
-                    homeTextColor = if (remove) HomeTextColor.Auto else draft.homeTextColor,
+                    homeTextColor = draft.homeTextColor,
                     homeWallpaperUpdatedAt = if (remove || image != null) now else current.homeWallpaperUpdatedAt,
                 )
                 persistSettingsDiff(accountId, current, next, now)
@@ -1373,6 +1374,17 @@ class YuukaRepository(context: Context) {
             KEY_ACCEPT_COOKIES to settings.acceptCookies.toString(),
             KEY_DO_NOT_TRACK to settings.doNotTrack.toString(),
             KEY_BLOCK_THIRD_PARTY_COOKIES to settings.blockThirdPartyCookies.toString(),
+            KEY_HOME_LOGO_SIZE to settings.homeStyle.logoSize.toString(),
+            KEY_HOME_LOGO_OPACITY to settings.homeStyle.logoOpacity.toString(),
+            KEY_HOME_SEARCH_RADIUS to settings.homeStyle.searchRadius.toString(),
+            KEY_HOME_SEARCH_OPACITY to settings.homeStyle.searchOpacity.toString(),
+            KEY_HOME_SEARCH_HEIGHT to settings.homeStyle.searchHeight.toString(),
+            KEY_HOME_SEARCH_WIDTH to settings.homeStyle.searchWidth.toString(),
+            KEY_HOME_SEARCH_RIM to settings.homeStyle.searchRim.toString(),
+            KEY_HOME_SEARCH_FONT_SIZE to settings.homeStyle.searchFontSize.toString(),
+            KEY_HOME_ICON_SIZE to settings.homeStyle.iconSize.toString(),
+            KEY_HOME_ICON_RADIUS to settings.homeStyle.iconRadius.toString(),
+            KEY_HOME_LABEL_SIZE to settings.homeStyle.labelSize.toString(),
             KEY_HOME_SHOW_LOGO to settings.homeShowLogo.toString(),
             KEY_HOME_GRID_COLUMNS to settings.homeGridColumns.coerceIn(4, 6).toString(),
             KEY_HOME_GRID_ROWS to settings.homeGridRows.coerceIn(3, 4).toString(),
@@ -1416,6 +1428,19 @@ class YuukaRepository(context: Context) {
             doNotTrack = map[KEY_DO_NOT_TRACK]?.toBooleanStrictOrNull() ?: defaults.doNotTrack,
             blockThirdPartyCookies = map[KEY_BLOCK_THIRD_PARTY_COOKIES]?.toBooleanStrictOrNull()
                 ?: defaults.blockThirdPartyCookies,
+            homeStyle = HomeStyle(
+                logoSize = map[KEY_HOME_LOGO_SIZE]?.toIntOrNull()?.coerceIn(32, 96) ?: defaults.homeStyle.logoSize,
+                logoOpacity = map[KEY_HOME_LOGO_OPACITY]?.toIntOrNull()?.coerceIn(0, 100) ?: defaults.homeStyle.logoOpacity,
+                searchRadius = map[KEY_HOME_SEARCH_RADIUS]?.toIntOrNull()?.coerceIn(0, 100) ?: defaults.homeStyle.searchRadius,
+                searchOpacity = map[KEY_HOME_SEARCH_OPACITY]?.toIntOrNull()?.coerceIn(0, 100) ?: defaults.homeStyle.searchOpacity,
+                searchHeight = map[KEY_HOME_SEARCH_HEIGHT]?.toIntOrNull()?.coerceIn(48, 76) ?: defaults.homeStyle.searchHeight,
+                searchWidth = map[KEY_HOME_SEARCH_WIDTH]?.toIntOrNull()?.coerceIn(60, 100) ?: defaults.homeStyle.searchWidth,
+                searchRim = map[KEY_HOME_SEARCH_RIM]?.toIntOrNull()?.coerceIn(0, 30) ?: defaults.homeStyle.searchRim,
+                searchFontSize = map[KEY_HOME_SEARCH_FONT_SIZE]?.toIntOrNull()?.coerceIn(12, 22) ?: defaults.homeStyle.searchFontSize,
+                iconSize = map[KEY_HOME_ICON_SIZE]?.toIntOrNull()?.coerceIn(32, 56) ?: defaults.homeStyle.iconSize,
+                iconRadius = map[KEY_HOME_ICON_RADIUS]?.toIntOrNull()?.coerceIn(0, 100) ?: defaults.homeStyle.iconRadius,
+                labelSize = map[KEY_HOME_LABEL_SIZE]?.toIntOrNull()?.coerceIn(10, 16) ?: defaults.homeStyle.labelSize,
+            ),
             homeShowLogo = map[KEY_HOME_SHOW_LOGO]?.toBooleanStrictOrNull() ?: defaults.homeShowLogo,
             homeGridColumns = (map[KEY_HOME_GRID_COLUMNS]?.toIntOrNull() ?: defaults.homeGridColumns)
                 .coerceIn(4, 6),
@@ -1528,6 +1553,17 @@ class YuukaRepository(context: Context) {
         private const val KEY_ACCEPT_COOKIES = "settings.accept_cookies"
         private const val KEY_DO_NOT_TRACK = "settings.do_not_track"
         private const val KEY_BLOCK_THIRD_PARTY_COOKIES = "settings.block_third_party_cookies"
+        private const val KEY_HOME_LOGO_SIZE = "settings.home_logo_size"
+        private const val KEY_HOME_LOGO_OPACITY = "settings.home_logo_opacity"
+        private const val KEY_HOME_SEARCH_RADIUS = "settings.home_search_radius"
+        private const val KEY_HOME_SEARCH_OPACITY = "settings.home_search_opacity"
+        private const val KEY_HOME_SEARCH_HEIGHT = "settings.home_search_height"
+        private const val KEY_HOME_SEARCH_WIDTH = "settings.home_search_width"
+        private const val KEY_HOME_SEARCH_RIM = "settings.home_search_rim"
+        private const val KEY_HOME_SEARCH_FONT_SIZE = "settings.home_search_font_size"
+        private const val KEY_HOME_ICON_SIZE = "settings.home_icon_size"
+        private const val KEY_HOME_ICON_RADIUS = "settings.home_icon_radius"
+        private const val KEY_HOME_LABEL_SIZE = "settings.home_label_size"
         private const val KEY_HOME_SHOW_LOGO = "settings.home_show_logo"
         private const val KEY_HOME_GRID_COLUMNS = "settings.home_grid_columns"
         private const val KEY_HOME_GRID_ROWS = "settings.home_grid_rows"
@@ -1555,6 +1591,17 @@ class YuukaRepository(context: Context) {
             KEY_ACCEPT_COOKIES,
             KEY_DO_NOT_TRACK,
             KEY_BLOCK_THIRD_PARTY_COOKIES,
+            KEY_HOME_LOGO_SIZE,
+            KEY_HOME_LOGO_OPACITY,
+            KEY_HOME_SEARCH_RADIUS,
+            KEY_HOME_SEARCH_OPACITY,
+            KEY_HOME_SEARCH_HEIGHT,
+            KEY_HOME_SEARCH_WIDTH,
+            KEY_HOME_SEARCH_RIM,
+            KEY_HOME_SEARCH_FONT_SIZE,
+            KEY_HOME_ICON_SIZE,
+            KEY_HOME_ICON_RADIUS,
+            KEY_HOME_LABEL_SIZE,
             KEY_HOME_SHOW_LOGO,
             KEY_HOME_GRID_COLUMNS,
             KEY_HOME_GRID_ROWS,

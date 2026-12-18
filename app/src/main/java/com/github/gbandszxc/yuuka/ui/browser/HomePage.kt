@@ -23,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,10 +62,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -75,14 +79,14 @@ import androidx.compose.ui.unit.sp
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.repository.HomeQuickDialPresets
 import com.github.gbandszxc.yuuka.data.repository.QuickDialSite
-import com.github.gbandszxc.yuuka.data.repository.SearchEngine
+import com.github.gbandszxc.yuuka.data.repository.HomeStyle
+import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
-import com.github.gbandszxc.yuuka.ui.components.GlassCapsule
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
@@ -127,6 +131,7 @@ fun HomePage(
     var showAddDialog by remember { mutableStateOf(false) }
     var editingDial by remember { mutableStateOf<QuickDialEntity?>(null) }
 
+    val style = state.settings.homeStyle
     val opacity = state.settings.homeWallpaperOpacity / 100f
     val hasWallpaper = wallpaper != null && opacity >= 0.55f
 
@@ -181,11 +186,16 @@ fun HomePage(
                     bottom = if (state.isCompactWidth) 66.dp else YuukaSpacing.xl,
                 ),
         ) {
-            val rowHeight = if (state.isCompactWidth) 78.dp else 82.dp
+            val density = LocalDensity.current
+            val labelHeight = with(density) { (style.labelSize + 3).sp.toDp() }
+            val rowHeight = style.iconSize.dp + labelHeight + if (state.isCompactWidth) 16.dp else 20.dp
             val rowSpacing = YuukaSpacing.md
             val gridHeight = rowHeight * rows + rowSpacing * (rows - 1)
-            val neededBottomHeight = gridHeight + 96.dp
-            val compactVertical = maxHeight < neededBottomHeight + 100.dp
+            val neededBottomHeight = gridHeight + style.searchHeight.dp + 46.dp
+            val brandHeight = if (state.settings.homeShowLogo) {
+                style.logoSize.dp + YuukaSpacing.sm + with(density) { YuukaType.display.lineHeight.toDp() }
+            } else if (isIncognito) 40.dp else 0.dp
+            val compactVertical = maxHeight < neededBottomHeight + brandHeight
 
             val contentColumn: @Composable (useWeightedSpacer: Boolean) -> Unit = { useWeightedSpacer ->
                 Column(
@@ -203,6 +213,7 @@ fun HomePage(
                         ) {
                             if (state.settings.homeShowLogo) {
                                 HomeBrandBlock(
+                                    style = style,
                                     isIncognito = isIncognito,
                                     contentColor = contentColor,
                                 )
@@ -218,6 +229,7 @@ fun HomePage(
                         Spacer(Modifier.height(YuukaSpacing.sm))
                         if (state.settings.homeShowLogo) {
                             HomeBrandBlock(
+                                style = style,
                                 isIncognito = isIncognito,
                                 contentColor = contentColor,
                             )
@@ -232,7 +244,7 @@ fun HomePage(
                     }
 
                     HomeSearchBar(
-                        engine = state.settings.searchEngine,
+                        settings = state.settings,
                         contentColor = contentColor,
                         onOpen = onOpenOmnibox,
                         onShowToast = actions.onShowToast,
@@ -318,6 +330,7 @@ fun HomePage(
 
 @Composable
 private fun HomeBrandBlock(
+    style: HomeStyle,
     isIncognito: Boolean,
     contentColor: Color,
 ) {
@@ -326,7 +339,7 @@ private fun HomeBrandBlock(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
     ) {
-        YuukaLogo(modifier = Modifier.size(64.dp))
+        YuukaLogo(modifier = Modifier.size(style.logoSize.dp).graphicsLayer { alpha = style.logoOpacity / 100f })
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
@@ -359,7 +372,7 @@ private fun HomeBrandBlock(
 
 @Composable
 private fun HomeSearchBar(
-    engine: SearchEngine,
+    settings: BrowserSettings,
     contentColor: Color,
     onOpen: (String) -> Unit,
     onShowToast: (String) -> Unit,
@@ -377,25 +390,37 @@ private fun HomeSearchBar(
             onShowToast("扫码需要相机权限")
         }
     }
-    GlassCapsule(
-        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().height(50.dp),
-        tint = Color.Transparent,
-        shadowElevation = 8.dp,
+    val style = settings.homeStyle
+    val shape = RoundedCornerShape(percent = style.searchRadius / 2)
+    val fill = if (contentColor.luminance() > 0.5f) Color.Black else Color.White
+    Box(
+        Modifier.widthIn(max = 560.dp).fillMaxWidth(style.searchWidth / 100f)
+            .height(style.searchHeight.dp)
+            .yuukaLiquidGlass(
+                shape = shape,
+                tint = fill.copy(alpha = style.searchOpacity / 100f),
+                rimWidth = (style.searchRim / 10f).dp,
+                shadowElevation = 8.dp,
+                opticalSheen = true,
+            )
+            .clip(shape),
     ) {
         Row(
             modifier = Modifier.fillMaxSize().padding(start = YuukaSpacing.lg, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                modifier = Modifier.weight(1f).height(48.dp).clickable(role = Role.Button) { onOpen("") },
+                modifier = Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Button) { onOpen("") },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SearchEngineLogo(engine)
+                SearchEngineLogo(settings.searchEngine)
                 Spacer(Modifier.width(YuukaSpacing.sm))
                 Text(
                     text = "搜索或输入网址",
                     color = contentColor,
                     style = YuukaType.body,
+                    fontSize = style.searchFontSize.sp,
+                    lineHeight = (style.searchFontSize + 6).sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -526,6 +551,7 @@ private fun QuickDialGrid(
                                 when {
                                     dial != null -> QuickDialTile(
                                         dial = dial,
+                                        style = state.settings.homeStyle,
                                         contentColor = contentColor,
                                         onClick = { dispatchQuickDial(dial, actions) },
                                         onLongClick = { onEdit(dial) },
@@ -534,6 +560,7 @@ private fun QuickDialGrid(
                                             .graphicsLayer { alpha = if (index == target) 0.2f else 1f },
                                     )
                                     index == preview.size -> AddQuickDialTile(
+                                        style = state.settings.homeStyle,
                                         contentColor = contentColor,
                                         onClick = onAdd,
                                     )
@@ -546,7 +573,7 @@ private fun QuickDialGrid(
         }
         dials.getOrNull(from)?.let { dial ->
             QuickDialTile(
-                dial, contentColor, {}, {},
+                dial, state.settings.homeStyle, contentColor, {}, {},
                 modifier = Modifier.width(cellWidth).graphicsLayer {
                     translationX = finger.x - size.width / 2
                     translationY = finger.y - size.height / 2
@@ -587,6 +614,7 @@ private fun QuickDialGrid(
 @Composable
 private fun QuickDialTile(
     dial: QuickDialEntity,
+    style: HomeStyle,
     contentColor: Color,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -609,9 +637,10 @@ private fun QuickDialTile(
             QuickDialPalette[seed % QuickDialPalette.size]
         }
     }
+    val shape = RoundedCornerShape(percent = style.iconRadius / 2)
     val baseLabelStyle = YuukaType.caption.copy(
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
+        fontSize = style.labelSize.sp,
+        lineHeight = (style.labelSize + 3).sp,
     )
     val labelStyle = if (contentColor == Color.White) {
         baseLabelStyle.copy(
@@ -641,15 +670,15 @@ private fun QuickDialTile(
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .width(style.iconSize.dp).aspectRatio(1f)
                 .yuukaLiquidGlass(
-                    shape = CircleShape,
+                    shape = shape,
                     tint = if (contentColor == Color.White) badgeColor.copy(alpha = 0.90f) else badgeColor,
                     rimWidth = 0.75.dp,
                     shadowElevation = 6.dp,
                     opticalSheen = true,
                 )
-                .clip(CircleShape),
+                .clip(shape),
             contentAlignment = Alignment.Center,
         ) {
             if (preset != null && favicon == null) {
@@ -657,7 +686,7 @@ private fun QuickDialTile(
                     imageVector = presetIcon(preset.id),
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(style.iconSize.dp * (22f / 48)),
                 )
             } else if (favicon != null) {
                 Image(
@@ -670,7 +699,7 @@ private fun QuickDialTile(
                 Text(
                     text = monogram,
                     color = Color.White,
-                    fontSize = 18.sp,
+                    fontSize = (style.iconSize * 0.375f).sp,
                     fontWeight = FontWeight.Bold,
                 )
             }
@@ -690,13 +719,15 @@ private fun QuickDialTile(
 
 @Composable
 private fun AddQuickDialTile(
+    style: HomeStyle,
     contentColor: Color,
     onClick: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
+    val shape = RoundedCornerShape(percent = style.iconRadius / 2)
     val baseLabelStyle = YuukaType.caption.copy(
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
+        fontSize = style.labelSize.sp,
+        lineHeight = (style.labelSize + 3).sp,
     )
     val labelStyle = if (contentColor == Color.White) {
         baseLabelStyle.copy(
@@ -719,8 +750,8 @@ private fun AddQuickDialTile(
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
+                .width(style.iconSize.dp).aspectRatio(1f)
+                .clip(shape)
                 .background(
                     if (contentColor == Color.White) {
                         Color.White.copy(alpha = 0.24f)
@@ -731,7 +762,7 @@ private fun AddQuickDialTile(
                 .border(
                     width = 0.85.dp,
                     color = if (contentColor == Color.White) Color.White.copy(alpha = 0.45f) else colors.outline,
-                    shape = CircleShape,
+                    shape = shape,
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -739,7 +770,7 @@ private fun AddQuickDialTile(
                 imageVector = YuukaIcons.Plus,
                 contentDescription = "添加快捷方式",
                 tint = contentColor,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(style.iconSize.dp * (20f / 48)),
             )
         }
         Spacer(Modifier.height(5.dp))

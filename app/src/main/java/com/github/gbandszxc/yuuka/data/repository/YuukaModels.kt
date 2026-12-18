@@ -174,6 +174,20 @@ data class WallpaperFrame(val zoom: Float, val x: Float, val y: Float) {
 
 class WallpaperEdit(val cropped: ByteArray, val source: ByteArray?, val frame: WallpaperFrame)
 
+data class HomeStyle(
+    val logoSize: Int = 64,
+    val logoOpacity: Int = 100,
+    val searchRadius: Int = 100,
+    val searchOpacity: Int = 0,
+    val searchHeight: Int = 50,
+    val searchWidth: Int = 100,
+    val searchRim: Int = 9,
+    val searchFontSize: Int = 15,
+    val iconSize: Int = 48,
+    val iconRadius: Int = 100,
+    val labelSize: Int = 11,
+)
+
 data class BrowserSettings(
     val scriptCheckInterval: ScriptCheckInterval = ScriptCheckInterval.Daily,
     val searchPreview: SearchPreview = SearchPreview.None,
@@ -189,6 +203,7 @@ data class BrowserSettings(
     val acceptCookies: Boolean = true,
     val doNotTrack: Boolean = false,
     val blockThirdPartyCookies: Boolean = false,
+    val homeStyle: HomeStyle = HomeStyle(),
     val homeShowLogo: Boolean = true,
     val homeGridColumns: Int = 5,
     val homeGridRows: Int = 3,

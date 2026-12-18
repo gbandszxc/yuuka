@@ -183,7 +183,7 @@ fun BrowserWorkspace(
     val mode = state.settings.homeTextColor
     val opacity = state.settings.homeWallpaperOpacity
     val contentColor = remember(wallpaper, mode, opacity, colors.canvas, colors.textPrimary) {
-        wallpaper?.homeTextColor(mode, colors.canvas, opacity) ?: colors.textPrimary
+        wallpaper?.homeTextColor(mode, colors.canvas, opacity) ?: mode.onCanvas(colors.textPrimary)
     }
     val webTopClearance = if (state.isCompactWidth) PhoneBarHeight else 106.dp
     val webBottomClearance = if (state.isCompactWidth) PhoneBarHeight else 0.dp

@@ -11,7 +11,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.Icon
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.github.gbandszxc.yuuka.data.repository.HomeStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,6 +29,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -80,6 +86,12 @@ internal suspend fun decodeHomeImage(source: () -> ImageDecoder.Source): Bitmap?
     }.getOrNull()
 }
 
+internal fun HomeTextColor.onCanvas(default: Color): Color = when (this) {
+    HomeTextColor.Auto -> default
+    HomeTextColor.Light -> Color.White
+    HomeTextColor.Dark -> Color.Black
+}
+
 internal fun Bitmap.homeTextColor(
     mode: HomeTextColor,
     background: Color,
@@ -89,7 +101,7 @@ internal fun Bitmap.homeTextColor(
     w: Int = width,
     h: Int = height,
 ): Color {
-    if (mode != HomeTextColor.Auto) return if (mode == HomeTextColor.Light) Color.White else Color.Black
+    if (mode != HomeTextColor.Auto) return mode.onCanvas(background)
     var luminance = 0f
     for (row in 4..8) {
         for (col in 1..9) {
@@ -129,6 +141,13 @@ private class CropSelection(val bitmap: Bitmap, private val aspect: Float, initi
         zoom = next
     }
 
+    fun reset() = setZoom(1f, origin)
+
+    fun moveTo(horizontal: Boolean, position: Int) {
+        val moved = if (horizontal) Offset(position + width / 2f, center.y) else Offset(center.x, position + height / 2f)
+        setZoom(zoom, moved)
+    }
+
     fun transform(focus: Offset, pan: Offset, factor: Float, size: IntSize) {
         val next = (zoom * factor).coerceIn(1f, 8f)
         val half = Offset(size.width / 2f, size.height / 2f)
@@ -143,8 +162,16 @@ private class CropSelection(val bitmap: Bitmap, private val aspect: Float, initi
         Bitmap.createScaledBitmap(cropped(), 200, 200, true).encode(Bitmap.CompressFormat.WEBP_LOSSY)
     }
 
-    suspend fun encodeWallpaper(includeSource: Boolean): WallpaperEdit = withContext(Dispatchers.Default) {
-        WallpaperEdit(cropped().encode(), if (includeSource) bitmap.encode() else null, frame)
+    suspend fun encodeWallpaper(includeSource: Boolean, background: Color): WallpaperEdit = withContext(Dispatchers.Default) {
+        val source = if (bitmap.hasAlpha()) {
+            Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888).also {
+                val canvas = android.graphics.Canvas(it)
+                canvas.drawColor(background.toArgb())
+                canvas.drawBitmap(bitmap, 0f, 0f, null)
+            }
+        } else bitmap
+        val selection = Bitmap.createBitmap(source, left, top, width, height)
+        WallpaperEdit(selection.encode(), if (includeSource) source.encode() else null, frame)
     }
 
     private fun Bitmap.encode(format: Bitmap.CompressFormat = Bitmap.CompressFormat.JPEG) =
@@ -264,6 +291,7 @@ internal fun HomeEditor(
     var loading by remember { mutableStateOf(path != null) }
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var tool by remember { mutableStateOf<HomeTool?>(null) }
     var expanded by remember { mutableStateOf(false) }
     var restoredFrame by remember { mutableStateOf<WallpaperFrame?>(null) }
     var original by remember { mutableStateOf<Bitmap?>(null) }
@@ -281,7 +309,8 @@ internal fun HomeEditor(
         }
     }
     val pick = rememberImagePicker {
-        if (image == null) draft = draft.copy(homeWallpaperOpacity = 100, homeTextColor = HomeTextColor.Auto)
+        if (image == null) draft = draft.copy(homeWallpaperOpacity = 100)
+        tool = HomeTool.Wallpaper
         image = it
         removed = false
     }
@@ -291,7 +320,10 @@ internal fun HomeEditor(
     val enabled = !loading && !saving
     val close = { if (expanded) expanded = false else if (!saving) onDismiss() }
     val insets = WindowInsets.safeDrawing.asPaddingValues()
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(
+        onDismissRequest = { if (!expanded && tool != null) tool = null else close() },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
         val view = LocalView.current
         val darkIcons = if (expanded && crop != null) {
             crop.bitmap.homeTextColor(HomeTextColor.Auto, colors.canvas, draft.homeWallpaperOpacity,
@@ -325,7 +357,7 @@ internal fun HomeEditor(
                     scope.launch {
                         try {
                             val edit = crop?.takeUnless { it.bitmap === original && it.unchanged }
-                                ?.encodeWallpaper(includeSource = image !== original || restoredFrame == null)
+                                ?.encodeWallpaper(includeSource = image !== original || restoredFrame == null, background = colors.canvas)
                             onSave(draft, edit, removed)
                             onDismiss()
                             actions.onShowToast("主页已更新")
@@ -348,12 +380,18 @@ internal fun HomeEditor(
                     }
                 }
                 val controls: @Composable (Modifier) -> Unit = { modifier ->
-                    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (crop == null && !loading) {
-                            GlassButton(if (path != null && !removed) "壁纸无法读取，重新选择" else "选择壁纸",
+                    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        tool?.let { selected ->
+                            HomeParameters(selected, crop, draft, enabled) { if (enabled) draft = it }
+                        }
+                        HomeTools(tool, enabled) {
+                            if (it == HomeTool.Wallpaper && crop == null) pick()
+                            else tool = if (it == tool) null else it
+                        }
+                        if (crop == null) {
+                            GlassButton(if (path != null && !removed && !loading) "壁纸无法读取，重新选择" else "选择壁纸",
                                 pick, Modifier.fillMaxWidth(), enabled = enabled, leadingIcon = YuukaIcons.Image)
                         }
-                        HomeParameters(crop, draft, enabled) { if (enabled) draft = it }
                         if (crop != null || (path != null && !removed && !loading)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 if (crop != null) GlassButton("更换图片", pick, Modifier.weight(1f), GlassButtonTone.Tonal, enabled)
@@ -371,7 +409,7 @@ internal fun HomeEditor(
                 } else {
                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         preview(Modifier.fillMaxWidth().weight(1f))
-                        controls(Modifier.fillMaxWidth().heightIn(max = this@BoxWithConstraints.maxHeight * 0.62f))
+                        controls(Modifier.fillMaxWidth().heightIn(max = this@BoxWithConstraints.maxHeight * 0.56f))
                     }
                 }
             }
@@ -384,6 +422,8 @@ internal fun HomeEditor(
                 onConfirm = {
                     removing = false
                     removed = true
+                    tool = null
+                    draft = draft.copy(homeTextColor = HomeTextColor.Auto, homeWallpaperOpacity = 100)
                     image = null
                 },
                 confirmLabel = "移除",
@@ -392,46 +432,182 @@ internal fun HomeEditor(
     }
 }
 
+private enum class HomeTool(val label: String, val icon: ImageVector) {
+    Wallpaper("壁纸", YuukaIcons.Image),
+    Search("搜索框", YuukaIcons.Search),
+    Icons("图标", YuukaIcons.Bookmark),
+    Text("文字", YuukaIcons.TextSize),
+    Logo("Logo", YuukaIcons.MotionWave),
+}
+
+private enum class HomeItem(val label: String, val tool: HomeTool) {
+    Zoom("缩放", HomeTool.Wallpaper),
+    Opacity("不透明度", HomeTool.Wallpaper),
+    Horizontal("水平", HomeTool.Wallpaper),
+    Vertical("垂直", HomeTool.Wallpaper),
+    Radius("圆角", HomeTool.Search),
+    Fill("不透明度", HomeTool.Search),
+    Height("高度", HomeTool.Search),
+    Width("宽度", HomeTool.Search),
+    Rim("描边", HomeTool.Search),
+    Columns("每行图标", HomeTool.Icons),
+    Rows("每页行数", HomeTool.Icons),
+    Size("大小", HomeTool.Icons),
+    Corners("圆角", HomeTool.Icons),
+    Color("颜色", HomeTool.Text),
+    SearchFont("搜索字号", HomeTool.Text),
+    LabelFont("图标字号", HomeTool.Text),
+    ShowLogo("显示", HomeTool.Logo),
+    LogoSize("大小", HomeTool.Logo),
+    LogoOpacity("不透明度", HomeTool.Logo),
+}
+
+@Composable
+private fun HomeTools(selected: HomeTool?, enabled: Boolean, onSelect: (HomeTool) -> Unit) {
+    val colors = LocalYuukaColors.current
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        HomeTool.entries.forEach { tool ->
+            val active = selected == tool
+            val tint = if (active) colors.accent else colors.textSecondary
+            Column(
+                Modifier.weight(1f).clip(YuukaShapes.control)
+                    .background(if (active) colors.accentSoft else Color.Transparent)
+                    .selectable(selected = active, enabled = enabled, role = Role.Tab) { onSelect(tool) }
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(tool.icon, null, Modifier.size(20.dp), tint)
+                Text(tool.label, style = YuukaType.label, color = tint)
+            }
+        }
+    }
+}
+
 @Composable
 private fun HomeParameters(
+    tool: HomeTool,
     crop: CropSelection?,
     draft: BrowserSettings,
     enabled: Boolean,
     onChange: (BrowserSettings) -> Unit,
 ) {
     val colors = LocalYuukaColors.current
-    GlassCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
-        if (crop != null) {
-            SliderRow(crop.zoom, enabled = enabled) { crop.setZoom(it) }
-            SliderRow(draft.homeWallpaperOpacity.toFloat(), opacity = true, enabled = enabled) {
-                onChange(draft.copy(homeWallpaperOpacity = it.roundToInt()))
+    val options = remember(tool) { HomeItem.entries.filter { it.tool == tool } }
+    var item by remember(tool) { mutableStateOf(options.first()) }
+    val style = draft.homeStyle
+    fun update(next: HomeStyle) = onChange(draft.copy(homeStyle = next))
+    GlassCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val width = maxWidth / options.size
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                options.forEach { option ->
+                    val active = item == option
+                    Box(
+                        Modifier.widthIn(min = maxOf(width, 48.dp)).heightIn(min = 48.dp)
+                            .clip(YuukaShapes.control)
+                            .selectable(selected = active, enabled = enabled, role = Role.Tab) { item = option }
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(option.label, style = YuukaType.label, color = if (active) colors.accent else colors.textSecondary)
+                    }
+                }
             }
-            EditorRow("文字颜色") {
-                GlassSegmentedPill(HomeTextColor.entries, draft.homeTextColor, { it.label },
+        }
+        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+            when (item) {
+                HomeItem.Zoom -> if (crop != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            SliderRow(crop.zoom, enabled = enabled) { crop.setZoom(it) }
+                        }
+                        GlassCircleButton(YuukaIcons.Refresh, "重置选区", { crop.reset() }, enabled = enabled, shadowElevation = 2.dp)
+                    }
+                }
+                HomeItem.Opacity -> SliderRow(draft.homeWallpaperOpacity.toFloat(), opacity = true, enabled = enabled) {
+                    onChange(draft.copy(homeWallpaperOpacity = it.roundToInt()))
+                }
+                HomeItem.Horizontal, HomeItem.Vertical -> if (crop != null) {
+                    val horizontal = item == HomeItem.Horizontal
+                    val travel = if (horizontal) crop.bitmap.width - crop.width else crop.bitmap.height - crop.height
+                    val position = if (horizontal) crop.left else crop.top
+                    if (travel == 0) {
+                        Text("放大后可移动", color = colors.textSecondary, style = YuukaType.bodyMedium)
+                    } else {
+                        HomeSlider(item, position, 0..travel, "${(position * 100f / travel).roundToInt()}%", enabled) {
+                            crop.moveTo(horizontal, it)
+                        }
+                    }
+                }
+                HomeItem.Radius -> HomeSlider(item, style.searchRadius, 0..100, "${style.searchRadius}%", enabled) {
+                    update(style.copy(searchRadius = it))
+                }
+                HomeItem.Fill -> HomeSlider(item, style.searchOpacity, 0..100, "${style.searchOpacity}%", enabled) {
+                    update(style.copy(searchOpacity = it))
+                }
+                HomeItem.Height -> HomeSlider(item, style.searchHeight, 48..76, "${style.searchHeight} dp", enabled) {
+                    update(style.copy(searchHeight = it))
+                }
+                HomeItem.Width -> HomeSlider(item, style.searchWidth, 60..100, "${style.searchWidth}%", enabled) {
+                    update(style.copy(searchWidth = it))
+                }
+                HomeItem.Rim -> HomeSlider(item, style.searchRim, 0..30, "${style.searchRim / 10f} dp", enabled) {
+                    update(style.copy(searchRim = it))
+                }
+                HomeItem.Columns -> GlassSegmentedPill(listOf(4, 5, 6), draft.homeGridColumns, { "$it 列" },
+                    { onChange(draft.copy(homeGridColumns = it)) }, Modifier.fillMaxWidth())
+                HomeItem.Rows -> GlassSegmentedPill(listOf(3, 4), draft.homeGridRows, { "$it 行" },
+                    { onChange(draft.copy(homeGridRows = it)) }, Modifier.fillMaxWidth())
+                HomeItem.Size -> HomeSlider(item, style.iconSize, 32..56, "${style.iconSize} dp", enabled) {
+                    update(style.copy(iconSize = it))
+                }
+                HomeItem.Corners -> HomeSlider(item, style.iconRadius, 0..100, "${style.iconRadius}%", enabled) {
+                    update(style.copy(iconRadius = it))
+                }
+                HomeItem.Color -> GlassSegmentedPill(HomeTextColor.entries, draft.homeTextColor, { it.label },
                     { onChange(draft.copy(homeTextColor = it)) }, Modifier.fillMaxWidth())
+                HomeItem.SearchFont -> HomeSlider(item, style.searchFontSize, 12..22, "${style.searchFontSize} sp", enabled) {
+                    update(style.copy(searchFontSize = it))
+                }
+                HomeItem.LabelFont -> HomeSlider(item, style.labelSize, 10..16, "${style.labelSize} sp", enabled) {
+                    update(style.copy(labelSize = it))
+                }
+                HomeItem.ShowLogo -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("显示主页 Logo", style = YuukaType.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
+                    GlassSwitch(draft.homeShowLogo, { onChange(draft.copy(homeShowLogo = it)) }, enabled = enabled)
+                }
+                HomeItem.LogoSize -> HomeSlider(item, style.logoSize, 32..96, "${style.logoSize} dp", enabled) {
+                    update(style.copy(logoSize = it))
+                }
+                HomeItem.LogoOpacity -> HomeSlider(item, style.logoOpacity, 0..100, "${style.logoOpacity}%", enabled) {
+                    update(style.copy(logoOpacity = it))
+                }
             }
-            HorizontalDivider(color = colors.divider, modifier = Modifier.padding(vertical = 6.dp))
-        }
-        EditorRow("每行图标") {
-            GlassSegmentedPill(listOf(4, 5, 6), draft.homeGridColumns, { "$it 列" },
-                { onChange(draft.copy(homeGridColumns = it)) }, Modifier.fillMaxWidth())
-        }
-        EditorRow("每页行数") {
-            GlassSegmentedPill(listOf(3, 4), draft.homeGridRows, { "$it 行" },
-                { onChange(draft.copy(homeGridRows = it)) }, Modifier.fillMaxWidth())
-        }
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("显示主页 Logo", style = YuukaType.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
-            GlassSwitch(draft.homeShowLogo, { onChange(draft.copy(homeShowLogo = it)) }, enabled = enabled)
         }
     }
 }
 
 @Composable
-private fun EditorRow(label: String, content: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = LocalYuukaColors.current.textPrimary, style = YuukaType.bodyMedium, modifier = Modifier.width(76.dp))
-        Box(Modifier.weight(1f)) { content() }
+private fun HomeSlider(
+    item: HomeItem,
+    value: Int,
+    range: IntRange,
+    display: String,
+    enabled: Boolean,
+    onChange: (Int) -> Unit,
+) {
+    val opacity = item == HomeItem.Fill || item == HomeItem.LogoOpacity
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        GlassSlider(
+            value.toFloat(), { onChange(it.roundToInt()) }, range.first.toFloat()..range.last.toFloat(),
+            lowIcon = if (opacity) YuukaIcons.SunDim else YuukaIcons.Shrink,
+            highIcon = if (opacity) YuukaIcons.Sun else YuukaIcons.Expand,
+            enabled = enabled,
+            modifier = Modifier.weight(1f).semantics { contentDescription = item.label },
+        )
+        Text(display, color = LocalYuukaColors.current.textSecondary, style = YuukaType.label,
+            textAlign = TextAlign.End, modifier = Modifier.widthIn(min = 64.dp))
     }
 }
 
@@ -451,7 +627,7 @@ private fun HomePreview(
     val opacity = draft.homeWallpaperOpacity
     val tint = crop?.run {
         bitmap.homeTextColor(draft.homeTextColor, colors.canvas, opacity, left, top, width, height)
-    } ?: colors.textPrimary
+    } ?: draft.homeTextColor.onCanvas(colors.textPrimary)
     val preview = state.copy(settings = draft, activeTab = state.activeTab?.copy(isHome = true),
         homeWallpaperPath = state.homeWallpaperPath.takeIf { crop != null })
     BoxWithConstraints(
