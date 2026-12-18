@@ -432,6 +432,7 @@ class YuukaApp : Application() {
                 mainHandler.post {
                     tabManager.setDarkMode(darkEnabled)
                     tabManager.applyRuntimeSettings(
+                        sites = settings.sites,
                         javaScriptEnabled = settings.javaScriptEnabled,
                         acceptCookies = settings.acceptCookies,
                         blockThirdPartyCookies = settings.blockThirdPartyCookies,

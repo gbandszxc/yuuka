@@ -160,6 +160,7 @@ enum class SearchPreview(val bookmarks: Boolean, val history: Boolean) {
 data class BrowserSettings(
     val scriptCheckInterval: ScriptCheckInterval = ScriptCheckInterval.Daily,
     val searchPreview: SearchPreview = SearchPreview.None,
+    val sites: Map<String, SiteSettings> = emptyMap(),
     val themeMode: ThemeMode = ThemeMode.System,
     val motionPreset: MotionSpeedPreset = MotionSpeedPreset.Balanced,
     val searchEngine: SearchEngine = SearchEngine.Google,

@@ -12,6 +12,7 @@ import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
 import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
+import com.github.gbandszxc.yuuka.data.repository.SiteSettings
 import com.github.gbandszxc.yuuka.data.repository.UserAccount
 import com.github.gbandszxc.yuuka.plugin.ConsoleLogEntry
 import com.github.gbandszxc.yuuka.plugin.PluginRuntimeState
@@ -74,6 +75,7 @@ class BrowserWorkspaceActions(
     val onReorderQuickDials: (List<String>) -> Unit,
     val onEditHome: () -> Unit,
     val onUpdateSettings: ((BrowserSettings) -> BrowserSettings) -> Unit,
+    val onUpdateSite: (String, (SiteSettings) -> SiteSettings) -> Unit,
     val onClearBrowsingData: (ClearDataSelection) -> Unit,
     val onSwitchSearchEngine: (SearchEngine) -> Unit,
     val onFindInPage: (String) -> Unit,

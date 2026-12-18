@@ -499,6 +499,13 @@ private fun YuukaRootHost(
                     onUpdateSettings = { transform ->
                         scope.launch { app.repository.updateSettings(transform) }
                     },
+                    onUpdateSite = { host, change ->
+                        if (activeTab?.isIncognito == true) {
+                            app.tabManager.updatePrivateSite(activeTab.id, host, change)
+                        } else {
+                            scope.launch { app.repository.updateSite(activeAccount.id, host, change) }
+                        }
+                    },
                     onClearBrowsingData = { selection ->
                         app.tabManager.clearWebViewData(selection)
                         scope.launch {

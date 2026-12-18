@@ -6,6 +6,7 @@ import android.view.View
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
+import com.github.gbandszxc.yuuka.data.repository.SiteSettings
 
 data class BrowserTabState(
     val id: String,
@@ -13,6 +14,7 @@ data class BrowserTabState(
     val title: String = "",
     val isHome: Boolean = true,
     val isIncognito: Boolean = false,
+    val privateSites: Map<String, SiteSettings> = emptyMap(),
     val progress: Int = 0,
     val isLoading: Boolean = false,
     val canGoBack: Boolean = false,

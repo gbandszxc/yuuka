@@ -211,6 +211,15 @@ class YuukaRepository(context: Context) {
         }
     }
 
+    suspend fun updateSite(accountId: String, host: String, change: (SiteSettings) -> SiteSettings) {
+        val dao = dbFor(accountId).settingDao()
+        val key = SITE_PREFIX + host
+        settingsMutex.withLock {
+            val next = change(dao.getByKey(key)?.value?.let(SiteSettings::decode) ?: SiteSettings())
+            if (next == SiteSettings()) dao.deleteByKey(key) else dao.upsert(SettingEntity(key, next.encode()))
+        }
+    }
+
     suspend fun saveSettings(settings: BrowserSettings) {
         val accountId = _activeAccountId.value
         settingsMutex.withLock {
@@ -1367,6 +1376,8 @@ class YuukaRepository(context: Context) {
             defaults.menuActionIds
         }
         return BrowserSettings(
+            sites = entities.filter { it.key.startsWith(SITE_PREFIX) }
+                .associate { it.key.removePrefix(SITE_PREFIX) to SiteSettings.decode(it.value) },
             themeMode = enumOrDefault(map[KEY_THEME_MODE], defaults.themeMode),
             motionPreset = enumOrDefault(map[KEY_MOTION_PRESET], defaults.motionPreset),
             searchEngine = enumOrDefault(map[KEY_SEARCH_ENGINE], defaults.searchEngine),
@@ -1497,6 +1508,7 @@ class YuukaRepository(context: Context) {
         private const val KEY_HOME_GRID_ROWS = "settings.home_grid_rows"
         private const val KEY_SCRIPT_INTERVAL = "settings.script_check_interval"
         private const val KEY_SCRIPT_UPDATES = "local.script_updates"
+        private const val SITE_PREFIX = "local.site."
         private const val KEY_SEARCH_PREVIEW = "settings.search_preview"
         private const val KEY_TAB_LIST_MODE = "settings.tab_list_mode"
         private const val KEY_HOME_WALLPAPER_OPACITY = "settings.home_wallpaper_opacity"

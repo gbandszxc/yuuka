@@ -37,6 +37,8 @@ import com.github.gbandszxc.yuuka.plugin.ConsoleLogEntry
 import com.github.gbandszxc.yuuka.plugin.ExternalSchemeDecision
 import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
+import com.github.gbandszxc.yuuka.data.repository.SiteSettings
+import com.github.gbandszxc.yuuka.data.repository.siteHost
 import com.github.gbandszxc.yuuka.plugin.PluginHost
 import com.github.gbandszxc.yuuka.plugin.PluginIds
 import com.github.gbandszxc.yuuka.plugin.ReaderArticle
@@ -118,6 +120,7 @@ class BrowserTabManager(
     private var cookiesEnabled: Boolean = true
     private var blockThirdPartyCookies: Boolean = false
     private var textZoomPercent: Int = 100
+    @Volatile private var sites: Map<String, SiteSettings> = emptyMap()
     private var defaultDesktopUa: Boolean = false
     private var customUserAgent: String = ""
     private var defaultMobileUserAgent: String? = null
@@ -163,6 +166,7 @@ class BrowserTabManager(
     }
 
     fun applyRuntimeSettings(
+        sites: Map<String, SiteSettings>,
         javaScriptEnabled: Boolean,
         acceptCookies: Boolean,
         blockThirdPartyCookies: Boolean,
@@ -171,6 +175,7 @@ class BrowserTabManager(
         customUa: String,
         searchEngineUrlTemplate: String,
     ) {
+        this.sites = sites
         this.jsEnabled = javaScriptEnabled
         this.cookiesEnabled = acceptCookies
         this.blockThirdPartyCookies = blockThirdPartyCookies
@@ -182,19 +187,32 @@ class BrowserTabManager(
         runCatching {
             val cm = activeCookieManager()
             cm.setAcceptCookie(acceptCookies)
-            liveWebViews.values.forEach { pooled ->
-                activeCookieManager(pooled.isIncognito)
-                    .setAcceptThirdPartyCookies(pooled.webView, acceptCookies && !blockThirdPartyCookies)
-            }
         }
         liveWebViews.forEach { (tabId, pooled) ->
             val isDesktop = _tabs.value.firstOrNull { it.id == tabId }?.isDesktopUa ?: defaultDesktopUa
             pooled.webView.settings.apply {
                 this.javaScriptEnabled = javaScriptEnabled
-                this.textZoom = this@BrowserTabManager.textZoomPercent
                 applyUserAgent(this, isDesktop)
             }
+            applySite(tabId, pooled.webView, pooled.webView.url.orEmpty())
         }
+    }
+
+    fun updatePrivateSite(tabId: String, host: String, change: (SiteSettings) -> SiteSettings) {
+        val tab = activeTab?.takeIf { it.id == tabId && it.isIncognito && siteHost(it.url) == host } ?: return
+        val updated = change(tab.privateSites[host] ?: SiteSettings())
+        updateTab(tabId) { it.copy(privateSites = it.privateSites + (host to updated)) }
+        liveWebViews[tabId]?.let { applySite(tabId, it.webView, tab.url) }
+    }
+
+    private fun applySite(tabId: String, view: WebView, url: String) {
+        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        val rule = (if (tab.isIncognito) tab.privateSites else sites)[siteHost(url)]
+        view.settings.textZoom = rule?.textZoom ?: textZoomPercent
+        view.settings.blockNetworkImage = rule?.blockImages == true
+        activeCookieManager(tab.isIncognito).setAcceptThirdPartyCookies(
+            view, cookiesEnabled && !(rule?.blockThirdParty ?: blockThirdPartyCookies),
+        )
     }
 
     fun clearWebViewData(selection: ClearDataSelection) {
@@ -332,7 +350,9 @@ class BrowserTabManager(
             )
         }
         clearTabSniffedMedia(tabId)
-        getOrCreateWebView(tabId, tab.isIncognito).loadUrl(targetUrl)
+        val view = getOrCreateWebView(tabId, tab.isIncognito)
+        applySite(tabId, view, targetUrl)
+        view.loadUrl(targetUrl)
     }
 
     fun openUrlInActiveOrNewTab(url: String, isIncognito: Boolean? = null): String {
@@ -673,6 +693,7 @@ class BrowserTabManager(
 
         val savedBundle = savedWebViewBundles.remove(tabId)
         val tab = _tabs.value.firstOrNull { it.id == tabId }
+        applySite(tabId, webView, tab?.url.orEmpty())
         if (savedBundle != null) {
             webView.restoreState(savedBundle)
         } else if (tab != null && !tab.isHome && tab.url.isNotBlank()) {
@@ -858,6 +879,7 @@ class BrowserTabManager(
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             val currentUrl = url.orEmpty()
+            applySite(tabId, view, currentUrl)
             val isRealPage = currentUrl.isNotBlank() && currentUrl != "about:blank"
             updateTab(tabId) {
                 it.copy(

@@ -132,6 +132,7 @@ fun BrowserWorkspace(
     var scannedText by remember { mutableStateOf("") }
     var omniboxVisible by remember { mutableStateOf(false) }
     var tabSwitcherVisible by remember { mutableStateOf(false) }
+    var siteVisible by remember(activeTab?.id, activeTab?.url) { mutableStateOf(false) }
     var menuSheetVisible by remember { mutableStateOf(false) }
     var findBarVisible by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
@@ -155,7 +156,7 @@ fun BrowserWorkspace(
 
     val anyModalOpen = omniboxVisible ||
         tabSwitcherVisible ||
-        menuSheetVisible ||
+        menuSheetVisible || siteVisible ||
         readerVisible ||
         devToolsVisible ||
         clearDataVisible ||
@@ -259,7 +260,7 @@ fun BrowserWorkspace(
                         state = state,
                         actions = actions,
                         onOpenOmnibox = { omniboxVisible = true },
-                        onOpenMenu = { menuSheetVisible = true },
+                        onOpenSite = { siteVisible = true },
                     )
                 }
 
@@ -301,6 +302,7 @@ fun BrowserWorkspace(
                             actions.onCaptureThumbnail()
                             tabSwitcherVisible = true
                         },
+                        onOpenSite = { siteVisible = true },
                         onOpenMenu = { menuSheetVisible = true },
                     )
                 }
@@ -400,6 +402,10 @@ fun BrowserWorkspace(
             onDismiss = { devToolsVisible = false },
         )
 
+        if (siteVisible && !isHome) {
+            SiteDialog(state, actions) { siteVisible = false }
+        }
+
         LinkContextDialog(
             target = state.pendingLinkContext,
             isIncognito = isIncognito,
@@ -452,14 +458,13 @@ private val AddressBarHeight = 40.dp
 private val AddressBarShadow = 4.dp
 
 @Composable
-private fun ScriptMenuButton(onOpenMenu: () -> Unit) {
-    val colors = LocalYuukaColors.current
-    Icon(
-        imageVector = YuukaIcons.Script,
-        contentDescription = "脚本菜单",
-        tint = colors.accent,
-        modifier = Modifier.size(30.dp).clip(CircleShape).background(colors.accentSoft)
-            .clickable(role = Role.Button, onClick = onOpenMenu).padding(7.dp),
+private fun AddressRefresh(loading: Boolean, actions: BrowserWorkspaceActions) {
+    DockIconButton(
+        icon = if (loading) YuukaIcons.Close else YuukaIcons.Refresh,
+        contentDescription = if (loading) "停止" else "刷新",
+        enabled = true,
+        onClick = if (loading) actions.onStopLoading else actions.onReload,
+        iconSize = 18.dp,
     )
 }
 
@@ -468,7 +473,7 @@ private fun PhoneTopAddressBar(
     state: BrowserWorkspaceState,
     actions: BrowserWorkspaceActions,
     onOpenOmnibox: () -> Unit,
-    onOpenMenu: () -> Unit,
+    onOpenSite: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     val motion = LocalYuukaMotion.current
@@ -497,7 +502,7 @@ private fun PhoneTopAddressBar(
             shadowElevation = AddressBarShadow,
             opticalSheen = true,
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize().clickable(role = Role.Button, onClick = onOpenOmnibox)) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
@@ -507,9 +512,7 @@ private fun PhoneTopAddressBar(
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .height(36.dp)
-                            .clip(YuukaShapes.pill)
-                            .clickable(role = Role.Button, onClick = onOpenOmnibox),
+                            .height(36.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
@@ -537,9 +540,7 @@ private fun PhoneTopAddressBar(
                         )
                     }
 
-                    if (state.menuCommands.isNotEmpty()) {
-                        ScriptMenuButton(onOpenMenu)
-                    }
+                    AddressRefresh(isLoading, actions)
                 }
 
                 if (isLoading) {
@@ -559,9 +560,9 @@ private fun PhoneTopAddressBar(
             }
         }
         GlassCircleButton(
-            icon = if (isLoading) YuukaIcons.Close else YuukaIcons.Refresh,
-            contentDescription = if (isLoading) "停止" else "刷新",
-            onClick = { if (isLoading) actions.onStopLoading() else actions.onReload() },
+            icon = YuukaIcons.MenuDots,
+            contentDescription = "网站信息与设置",
+            onClick = onOpenSite,
             size = AddressBarHeight,
             tint = capsuleTint,
             shadowElevation = AddressBarShadow,
@@ -646,6 +647,7 @@ private fun TabletTopChrome(
     actions: BrowserWorkspaceActions,
     onOpenOmnibox: () -> Unit,
     onOpenTabSwitcher: () -> Unit,
+    onOpenSite: () -> Unit,
     onOpenMenu: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
@@ -737,12 +739,6 @@ private fun TabletTopChrome(
                         onClick = actions.onGoForward,
                     )
                     DockIconButton(
-                        icon = if (isLoading) YuukaIcons.Close else YuukaIcons.Refresh,
-                        contentDescription = if (isLoading) "停止" else "刷新",
-                        enabled = !isHome,
-                        onClick = { if (isLoading) actions.onStopLoading() else actions.onReload() },
-                    )
-                    DockIconButton(
                         icon = YuukaIcons.Home,
                         contentDescription = "主页",
                         enabled = !isHome,
@@ -785,9 +781,6 @@ private fun TabletTopChrome(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        if (state.menuCommands.isNotEmpty()) {
-                            ScriptMenuButton(onOpenMenu)
-                        }
                         if (!isHome) {
                             Box(
                                 modifier = Modifier
@@ -822,8 +815,10 @@ private fun TabletTopChrome(
                                 modifier = Modifier.size(16.dp),
                             )
                         }
+                        if (!isHome) AddressRefresh(isLoading, actions)
                     }
 
+                    if (!isHome) DockIconButton(YuukaIcons.MenuDots, "网站信息与设置", true, onOpenSite)
                     TabCountButton(
                         count = state.tabs.size,
                         isIncognito = isIncognito,
