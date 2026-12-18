@@ -200,8 +200,9 @@ fun BrowserWorkspace(
                 .fillMaxSize()
                 .yuukaModalBackdropBlur(anyModalOpen),
         ) {
+            var pullProgress by remember { mutableStateOf(0f) }
             AndroidView(
-                factory = { context -> FrameLayout(context) },
+                factory = { context -> WebRefreshContainer(context) { pullProgress = it } },
                 update = { container ->
                     val webView = state.activeWebView
                     if (webView == null) {
@@ -228,6 +229,7 @@ fun BrowserWorkspace(
                         bottom = webBottomClearance,
                     ),
             )
+            WebRefreshIndicator(webTopClearance) { pullProgress }
 
             if (isHome) {
                 HomePage(

@@ -1275,6 +1275,35 @@ class BrowserTabManager(
             (() => {
                 if (window !== top) return;
                 let down, menu, button;
+                let start, move, end, blocked;
+                const observe = { capture: true, passive: true };
+                window.addEventListener('touchstart', event => {
+                    start = event;
+                    move = end = null;
+                    blocked = !event.isTrusted || event.touches.length !== 1 || window.scrollY > 0 ||
+                        /(^|[.])(x|twitter)[.]com$/.test(location.hostname);
+                }, observe);
+                window.addEventListener('touchmove', event => {
+                    if (blocked || !start) return;
+                    if (!move) {
+                        blocked = event.composedPath().some(node => {
+                            if (!(node instanceof Element)) return false;
+                            const style = getComputedStyle(node);
+                            return node.scrollTop > 0 || style.overscrollBehaviorY !== 'auto' ||
+                                /^(none|pan-x)$/.test(style.touchAction) ||
+                                (node !== document.scrollingElement && node.scrollHeight > node.clientHeight &&
+                                    /^(auto|scroll)$/.test(style.overflowY)) ||
+                                node.matches('video, canvas, textarea, [contenteditable="true"]');
+                        });
+                    }
+                    blocked ||= move?.defaultPrevented;
+                    move = event;
+                }, observe);
+                window.addEventListener('touchend', event => { end = event; }, observe);
+                window.addEventListener('touchcancel', () => { blocked = true; }, observe);
+                window.__yuukaCanRefresh = () => !!(move && !blocked && !window.scrollY &&
+                    !down?.defaultPrevented && !start.defaultPrevented && !move.defaultPrevented &&
+                    !end?.defaultPrevented && (!end || performance.now() - end.timeStamp < 250));
                 window.addEventListener('pointerdown', event => {
                     down = event;
                     menu = null;
