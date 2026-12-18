@@ -242,7 +242,29 @@ fun <T> GlassSegmentedPill(
 }
 
 @Composable
-fun SelectAllCheckbox(selected: Int, total: Int, onSelect: (Boolean) -> Unit) {
+fun SelectionBar(
+    selected: Int,
+    total: Int,
+    onSelect: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    GlassCapsule(modifier, tint = colors.glassStrong, shadowElevation = 8.dp) {
+        Row(
+            Modifier.fillMaxWidth().padding(end = 6.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SelectAllCheckbox(selected, total, onSelect)
+            Text("已选 $selected", style = YuukaType.bodyMedium, color = colors.textPrimary,
+                maxLines = 1, modifier = Modifier.weight(1f))
+            actions()
+        }
+    }
+}
+
+@Composable
+private fun SelectAllCheckbox(selected: Int, total: Int, onSelect: (Boolean) -> Unit) {
     val all = total > 0 && selected == total
     TriStateCheckbox(
         state = when {

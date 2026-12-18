@@ -25,7 +25,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
-import com.github.gbandszxc.yuuka.ui.components.SelectAllCheckbox
+import com.github.gbandszxc.yuuka.ui.components.SelectionBar
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -179,18 +180,10 @@ fun BookmarksScreen(
             .yuukaCanvasBackdrop(),
     ) {
         GlassTopBar(
-            title = if (selecting) "已选 ${selectedIds.size}" else "书签",
+            title = "书签",
             onBack = ::back,
             actions = {
-                if (visibleItems.isNotEmpty()) {
-                    SelectAllCheckbox(selectedIds.size, visibleItems.size) { all ->
-                        selectedIds = if (all) visibleItems.mapTo(mutableSetOf()) { it.id } else emptySet()
-                    }
-                }
-                if (selecting) {
-                    GlassCircleButton(YuukaIcons.Folder, "移动到", { pendingMove = selectedIds })
-                    GlassCircleButton(YuukaIcons.Trash, "删除", { pendingDelete = selectedIds }, iconTint = colors.danger)
-                } else {
+                if (!selecting) {
                     GlassCircleButton(YuukaIcons.Folder, "新建文件夹", { showAddFolderDialog = true })
                     GlassCircleButton(YuukaIcons.Plus, "添加书签", { showAddBookmarkDialog = true })
                 }
@@ -202,7 +195,7 @@ fun BookmarksScreen(
                         containerColor = colors.surfaceElevated,
                     ) {
                         val folders = visibleItems.filter { it.isFolder }.mapTo(mutableSetOf()) { it.id }
-                        if (folders.isNotEmpty()) {
+                        if (selecting && folders.isNotEmpty()) {
                             val checked = selectedIds.containsAll(folders)
                             DropdownMenuItem(
                                 leadingIcon = { Checkbox(checked, onCheckedChange = null) },
@@ -304,7 +297,7 @@ fun BookmarksScreen(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(
                     start = YuukaSpacing.lg,
                     end = YuukaSpacing.lg,
@@ -336,9 +329,13 @@ fun BookmarksScreen(
                                 .heightIn(min = 60.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(checked, onCheckedChange = { next ->
-                                selectedIds = if (next) selectedIds + item.id else selectedIds - item.id
-                            })
+                            if (selecting) {
+                                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                    Checkbox(checked, onCheckedChange = null)
+                                }
+                            } else {
+                                Spacer(Modifier.width(YuukaSpacing.lg))
+                            }
                             Icon(
                                 imageVector = if (item.isFolder) YuukaIcons.Folder else YuukaIcons.Bookmark,
                                 contentDescription = if (item.isFolder) "文件夹" else "书签",
@@ -394,10 +391,6 @@ fun BookmarksScreen(
                                             onClick = { menuOpen = false; pendingMove = setOf(item.id) },
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("多选", color = colors.textPrimary) },
-                                            onClick = { menuOpen = false; selectedIds = setOf(item.id) },
-                                        )
-                                        DropdownMenuItem(
                                             text = { Text("删除", color = colors.danger) },
                                             onClick = { menuOpen = false; pendingDelete = setOf(item.id) },
                                         )
@@ -407,8 +400,24 @@ fun BookmarksScreen(
                         }
                     }
                 }
-                item {
-                    Spacer(Modifier.navigationBarsPadding())
+                if (!selecting) item { Spacer(Modifier.navigationBarsPadding()) }
+            }
+            if (selecting) {
+                SelectionBar(
+                    selected = selectedIds.size,
+                    total = visibleItems.size,
+                    onSelect = { all ->
+                        selectedIds = if (all) visibleItems.mapTo(mutableSetOf()) { it.id } else emptySet()
+                    },
+                    modifier = Modifier.align(Alignment.CenterHorizontally).navigationBarsPadding()
+                        .widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
+                ) {
+                    Icon(YuukaIcons.Folder, "移动到", tint = colors.accent, modifier = Modifier.size(48.dp)
+                        .clip(YuukaShapes.pill).clickable { pendingMove = selectedIds }.padding(13.dp))
+                    Icon(YuukaIcons.Trash, "删除", tint = colors.danger, modifier = Modifier.size(48.dp)
+                        .clip(YuukaShapes.pill).clickable { pendingDelete = selectedIds }.padding(13.dp))
+                    Icon(YuukaIcons.Close, "退出多选", tint = colors.textSecondary, modifier = Modifier.size(48.dp)
+                        .clip(YuukaShapes.pill).clickable { selectedIds = emptySet() }.padding(13.dp))
                 }
             }
         }

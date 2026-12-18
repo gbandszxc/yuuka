@@ -2,7 +2,8 @@ package com.github.gbandszxc.yuuka.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -84,30 +85,12 @@ fun ClearBrowsingDataDialog(
         visible = true,
         onDismissRequest = onDismiss,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "清除浏览数据",
-                color = colors.textPrimary,
-                style = YuukaType.headline,
-                modifier = Modifier.weight(1f),
-            )
-            SelectAllCheckbox(options.count { it.checked }, options.size) { next ->
-                selection = ClearDataSelection(
-                    clearHistory = next, clearCache = next, clearCookies = next,
-                    clearSiteStorage = next, clearFormData = next, clearDownloadRecords = next,
-                )
-            }
-        }
-
+        Text("清除浏览数据", color = colors.textPrimary, style = YuukaType.headline)
         Spacer(Modifier.height(YuukaSpacing.md))
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(YuukaShapes.card)
+                .weight(1f, fill = false).verticalScroll(rememberScrollState()).clip(YuukaShapes.card)
                 .background(colors.surfaceElevated),
         ) {
             options.forEachIndexed { index, option ->
@@ -138,24 +121,24 @@ fun ClearBrowsingDataDialog(
             }
         }
 
-        Spacer(Modifier.height(YuukaSpacing.lg))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+        Spacer(Modifier.height(YuukaSpacing.md))
+        SelectionBar(
+            selected = options.count { it.checked },
+            total = options.size,
+            onSelect = { next ->
+                selection = ClearDataSelection(
+                    clearHistory = next, clearCache = next, clearCookies = next,
+                    clearSiteStorage = next, clearFormData = next, clearDownloadRecords = next,
+                )
+            },
         ) {
+            Text("取消", style = YuukaType.label, color = colors.textSecondary, modifier = Modifier
+                .clip(YuukaShapes.pill).clickable(onClick = onDismiss).padding(horizontal = 10.dp, vertical = 14.dp))
             GlassButton(
-                text = "取消",
-                tone = GlassButtonTone.Tonal,
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f),
-            )
-            GlassButton(
-                text = "清除所选",
+                text = "清除",
                 tone = GlassButtonTone.Danger,
                 enabled = selection.hasAnySelected,
                 onClick = { confirming = true },
-                modifier = Modifier.weight(1f),
             )
         }
     }
