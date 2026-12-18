@@ -272,49 +272,14 @@ class YuukaRepository(context: Context) {
         return entity
     }
 
-    suspend fun updateBookmark(
-        id: String,
-        title: String,
-        url: String?,
-        parentId: String?,
-    ) {
-        val dao = dbFor().bookmarkDao()
-        val existing = dao.getById(id) ?: return
-        val now = System.currentTimeMillis()
-        dao.upsert(
-            existing.copy(
-                title = title.trim().ifEmpty { existing.title },
-                url = if (existing.isFolder) null else url?.trim(),
-                parentId = parentId,
-                updatedAt = now,
-            ),
-        )
-    }
+    suspend fun updateBookmark(id: String, title: String, url: String?, parentId: String?): Boolean =
+        dbFor().bookmarkDao().updateBookmarks(setOf(id), parentId, title, url)
 
-    suspend fun deleteBookmark(id: String) {
-        val dao = dbFor().bookmarkDao()
-        val all = dao.getAll()
-        val byParent = all.groupBy { it.parentId }
-        val targetIds = LinkedHashSet<String>()
-        val queue = ArrayDeque<String>()
-        queue.addLast(id)
-        while (queue.isNotEmpty()) {
-            val current = queue.removeFirst()
-            if (!targetIds.add(current)) continue
-            byParent[current].orEmpty().forEach { child ->
-                queue.addLast(child.id)
-            }
-        }
-        val now = System.currentTimeMillis()
-        val tombstones = all.filter { it.id in targetIds }.map { entity ->
-            entity.copy(
-                deletedAt = now,
-                updatedAt = now,
-            )
-        }
-        if (tombstones.isNotEmpty()) {
-            dao.upsertAll(tombstones)
-        }
+    suspend fun moveBookmarks(ids: Set<String>, parentId: String?): Boolean =
+        dbFor().bookmarkDao().updateBookmarks(ids, parentId, null, null)
+
+    suspend fun deleteBookmarks(ids: Set<String>) {
+        dbFor().bookmarkDao().deleteBookmarks(ids)
     }
 
     suspend fun isBookmarked(url: String): Boolean {

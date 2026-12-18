@@ -3,8 +3,7 @@ package com.github.gbandszxc.yuuka.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -22,14 +21,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,18 +40,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.data.db.BookmarkEntity
+import com.github.gbandszxc.yuuka.data.bookmark.bookmarkSubtree
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
-import com.github.gbandszxc.yuuka.ui.components.GlassCard
+import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
+import com.github.gbandszxc.yuuka.ui.components.GroupedListRow
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
+import com.github.gbandszxc.yuuka.ui.components.SettingActionRow
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
-import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
@@ -68,8 +74,9 @@ fun BookmarksScreen(
     onOpenUrl: (String) -> Unit,
     onAddBookmark: suspend (title: String, url: String, parentId: String?) -> Unit,
     onAddFolder: suspend (title: String, parentId: String?) -> Unit,
-    onUpdateBookmark: suspend (id: String, title: String, url: String?, parentId: String?) -> Unit,
-    onDeleteBookmark: suspend (id: String) -> Unit,
+    onUpdateBookmark: suspend (id: String, title: String, url: String?, parentId: String?) -> Boolean,
+    onMoveBookmarks: suspend (ids: Set<String>, parentId: String?) -> Boolean,
+    onDeleteBookmarks: suspend (ids: Set<String>) -> Unit,
     onImportHtml: suspend (html: String, targetParentId: String?) -> Int,
     onExportHtml: suspend () -> String,
     onShowToast: (String) -> Unit,
@@ -87,16 +94,23 @@ fun BookmarksScreen(
     var showAddBookmarkDialog by remember { mutableStateOf(false) }
     var showAddFolderDialog by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<BookmarkEntity?>(null) }
-    var pendingDeleteFolder by remember { mutableStateOf<BookmarkEntity?>(null) }
-
+    var selectedIds by remember { mutableStateOf(emptySet<String>()) }
+    var pendingMove by remember { mutableStateOf(emptySet<String>()) }
+    var pendingDelete by remember { mutableStateOf(emptySet<String>()) }
     val byId = remember(bookmarks) { bookmarks.associateBy { it.id } }
-    val breadcrumbPath = remember(bookmarks, currentFolderId) {
-        buildBreadcrumbPath(currentFolderId, byId)
+    val childCounts = remember(bookmarks) { bookmarks.groupingBy { it.parentId }.eachCount() }
+    val selecting = selectedIds.isNotEmpty()
+
+    fun back() {
+        when {
+            selecting -> selectedIds = emptySet()
+            searchQuery.isNotEmpty() -> searchQuery = ""
+            currentFolderId != null -> currentFolderId = byId[currentFolderId]?.parentId
+            else -> onBack()
+        }
     }
 
-    BackHandler(enabled = currentFolderId != null) {
-        currentFolderId = currentFolderId?.let { byId[it]?.parentId }
-    }
+    BackHandler(enabled = selecting || searchQuery.isNotEmpty() || currentFolderId != null) { back() }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -153,122 +167,94 @@ fun BookmarksScreen(
         )
     }
 
-    val allFolders = remember(bookmarks) {
-        bookmarks.filter { it.isFolder }.sortedBy { it.title.lowercase() }
-    }
-
     Column(
         modifier = modifier
             .fillMaxSize()
             .yuukaCanvasBackdrop(),
     ) {
         GlassTopBar(
-            title = "书签",
-            onBack = onBack,
+            title = if (selecting) "已选 ${selectedIds.size}" else "书签",
+            onBack = ::back,
             actions = {
-                GlassCircleButton(
-                    icon = YuukaIcons.Folder,
-                    contentDescription = "新建文件夹",
-                    onClick = { showAddFolderDialog = true },
-                )
-                GlassCircleButton(
-                    icon = YuukaIcons.Plus,
-                    contentDescription = "添加书签",
-                    onClick = { showAddBookmarkDialog = true },
-                )
+                if (selecting) {
+                    GlassCircleButton(YuukaIcons.Folder, "移动到", { pendingMove = selectedIds })
+                    GlassCircleButton(YuukaIcons.Trash, "删除", { pendingDelete = selectedIds }, iconTint = colors.danger)
+                } else {
+                    GlassCircleButton(YuukaIcons.Folder, "新建文件夹", { showAddFolderDialog = true })
+                    GlassCircleButton(YuukaIcons.Plus, "添加书签", { showAddBookmarkDialog = true })
+                }
                 Box {
-                    GlassCircleButton(
-                        icon = YuukaIcons.MenuDots,
-                        contentDescription = "更多",
-                        onClick = { showOverflowMenu = true },
-                    )
+                    GlassCircleButton(YuukaIcons.MenuDots, "更多", { showOverflowMenu = true })
                     DropdownMenu(
                         expanded = showOverflowMenu,
                         onDismissRequest = { showOverflowMenu = false },
                         containerColor = colors.surfaceElevated,
                     ) {
-                        DropdownMenuItem(
-                            text = { Text("导入 HTML 书签", color = colors.textPrimary, style = YuukaType.bodyMedium) },
-                            onClick = {
-                                showOverflowMenu = false
-                                importLauncher.launch(arrayOf("text/html", "application/xhtml+xml", "*/*"))
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("导出 HTML 书签", color = colors.textPrimary, style = YuukaType.bodyMedium) },
-                            onClick = {
-                                showOverflowMenu = false
-                                exportLauncher.launch("yuuka_bookmarks.html")
-                            },
-                        )
+                        if (visibleItems.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("全选", color = colors.textPrimary) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    selectedIds = visibleItems.mapTo(mutableSetOf()) { it.id }
+                                },
+                            )
+                            if (visibleItems.any { it.isFolder }) {
+                                DropdownMenuItem(
+                                    text = { Text("全选文件夹", color = colors.textPrimary) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        selectedIds = visibleItems.filter { it.isFolder }.mapTo(mutableSetOf()) { it.id }
+                                    },
+                                )
+                            }
+                        }
+                        if (!selecting) {
+                            DropdownMenuItem(
+                                text = { Text("导入 HTML 书签", color = colors.textPrimary) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    importLauncher.launch(arrayOf("text/html", "application/xhtml+xml", "*/*"))
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("导出 HTML 书签", color = colors.textPrimary) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    exportLauncher.launch("yuuka_bookmarks.html")
+                                },
+                            )
+                        }
                     }
                 }
             },
         )
 
-        GlassTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = "搜索书签或文件夹",
-            leadingIcon = YuukaIcons.Search,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = YuukaSpacing.lg),
-            trailing = if (searchQuery.isNotEmpty()) {
-                {
-                    Icon(
-                        imageVector = YuukaIcons.Close,
-                        contentDescription = "清空",
-                        tint = colors.textMuted,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(YuukaShapes.pill)
-                            .clickable { searchQuery = "" },
-                    )
-                }
-            } else {
-                null
-            },
-        )
-
-        if (searchQuery.isBlank()) {
-            Spacer(Modifier.height(YuukaSpacing.sm))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = YuukaSpacing.lg),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-            ) {
-                ValueChip(
-                    text = "全部书签",
-                    tint = if (currentFolderId == null) colors.accentSoft else colors.surface,
-                    textColor = if (currentFolderId == null) colors.accent else colors.textSecondary,
-                    modifier = Modifier
-                        .clip(YuukaShapes.pill)
-                        .clickable { currentFolderId = null },
-                )
-                breadcrumbPath.forEachIndexed { idx, folder ->
-                    Icon(
-                        imageVector = YuukaIcons.ChevronRight,
-                        contentDescription = null,
-                        tint = colors.textMuted,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    val isLast = idx == breadcrumbPath.lastIndex
-                    ValueChip(
-                        text = folder.title,
-                        tint = if (isLast) colors.accentSoft else colors.surface,
-                        textColor = if (isLast) colors.accent else colors.textSecondary,
-                        modifier = Modifier
-                            .clip(YuukaShapes.pill)
-                            .clickable { currentFolderId = folder.id },
-                    )
+        if (!selecting) {
+            GlassTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = "搜索书签或文件夹",
+                leadingIcon = YuukaIcons.Search,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = YuukaSpacing.lg),
+                trailing = if (searchQuery.isNotEmpty()) {
+                    {
+                        Icon(
+                            imageVector = YuukaIcons.Close,
+                            contentDescription = "清空",
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(32.dp).clip(YuukaShapes.pill)
+                                .clickable { searchQuery = "" }.padding(6.dp),
+                        )
+                    }
+                } else null,
+            )
+            if (searchQuery.isBlank()) {
+                Spacer(Modifier.height(YuukaSpacing.sm))
+                FolderPath(currentFolderId, byId, Modifier.padding(horizontal = YuukaSpacing.lg)) {
+                    currentFolderId = it
                 }
             }
         }
-
         Spacer(Modifier.height(YuukaSpacing.md))
 
         if (visibleItems.isEmpty()) {
@@ -319,45 +305,46 @@ fun BookmarksScreen(
                     end = YuukaSpacing.lg,
                     bottom = YuukaSpacing.xxl,
                 ),
-                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
             ) {
-                items(visibleItems, key = { it.id }) { item ->
-                    val childCount = remember(bookmarks, item.id) {
-                        if (item.isFolder) bookmarks.count { it.parentId == item.id } else 0
-                    }
-                    GlassCard(
-                        onClick = {
-                            if (item.isFolder) {
-                                searchQuery = ""
-                                currentFolderId = item.id
-                            } else {
-                                item.url?.let(onOpenUrl)
-                            }
-                        },
-                        contentPadding = PaddingValues(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.md),
-                    ) {
+                itemsIndexed(visibleItems, key = { _, item -> item.id }) { index, item ->
+                    val checked = item.id in selectedIds
+                    var menuOpen by remember { mutableStateOf(false) }
+                    GroupedListRow(index, visibleItems.size, contentPadding = PaddingValues(0.dp)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth()
+                                .semantics { if (selecting) selected = checked }
+                                .combinedClickable(
+                                    onLongClickLabel = "多选",
+                                    onLongClick = { selectedIds = selectedIds + item.id },
+                                    onClick = {
+                                        when {
+                                            selecting -> selectedIds = if (checked) selectedIds - item.id else selectedIds + item.id
+                                            item.isFolder -> {
+                                                searchQuery = ""
+                                                currentFolderId = item.id
+                                            }
+                                            else -> item.url?.let(onOpenUrl)
+                                        }
+                                    },
+                                )
+                                .padding(start = YuukaSpacing.lg, end = YuukaSpacing.xs)
+                                .heightIn(min = 60.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(YuukaShapes.chip)
-                                    .background(
-                                        if (item.isFolder) colors.accentSoft else colors.surfaceElevated,
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = if (item.isFolder) YuukaIcons.Folder else YuukaIcons.BookmarkFilled,
-                                    contentDescription = null,
-                                    tint = if (item.isFolder) colors.accent else colors.textSecondary,
-                                    modifier = Modifier.size(18.dp),
-                                )
+                            Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                                if (selecting) {
+                                    Checkbox(checked, onCheckedChange = null)
+                                } else {
+                                    Icon(
+                                        imageVector = if (item.isFolder) YuukaIcons.Folder else YuukaIcons.Bookmark,
+                                        contentDescription = if (item.isFolder) "文件夹" else "书签",
+                                        tint = if (item.isFolder) colors.accent else colors.textSecondary,
+                                        modifier = Modifier.size(21.dp),
+                                    )
+                                }
                             }
                             Spacer(Modifier.width(YuukaSpacing.md))
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f).padding(vertical = YuukaSpacing.sm)) {
                                 Text(
                                     text = item.title,
                                     color = colors.textPrimary,
@@ -376,38 +363,45 @@ fun BookmarksScreen(
                                 }
                             }
                             if (item.isFolder) {
-                                ValueChip(text = "$childCount")
-                                Spacer(Modifier.width(YuukaSpacing.xs))
+                                Text(
+                                    text = (childCounts[item.id] ?: 0).toString(),
+                                    style = YuukaType.label,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.padding(horizontal = YuukaSpacing.sm),
+                                )
                             }
-                            Icon(
-                                imageVector = YuukaIcons.Edit,
-                                contentDescription = "编辑",
-                                tint = colors.textSecondary,
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(YuukaShapes.pill)
-                                    .clickable { editingItem = item }
-                                    .padding(7.dp),
-                            )
-                            Icon(
-                                imageVector = YuukaIcons.Trash,
-                                contentDescription = "删除",
-                                tint = colors.danger,
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(YuukaShapes.pill)
-                                    .clickable {
-                                        if (item.isFolder && childCount > 0) {
-                                            pendingDeleteFolder = item
-                                        } else {
-                                            scope.launch {
-                                                onDeleteBookmark(item.id)
-                                                onShowToast("已删除")
-                                            }
-                                        }
+                            if (!selecting) {
+                                Box {
+                                    Icon(
+                                        YuukaIcons.MenuDots, "更多操作",
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(48.dp).clip(YuukaShapes.pill)
+                                            .clickable { menuOpen = true }.padding(14.dp),
+                                    )
+                                    DropdownMenu(
+                                        expanded = menuOpen,
+                                        onDismissRequest = { menuOpen = false },
+                                        containerColor = colors.surfaceElevated,
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("编辑", color = colors.textPrimary) },
+                                            onClick = { menuOpen = false; editingItem = item },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("移动到", color = colors.textPrimary) },
+                                            onClick = { menuOpen = false; pendingMove = setOf(item.id) },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("多选", color = colors.textPrimary) },
+                                            onClick = { menuOpen = false; selectedIds = setOf(item.id) },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("删除", color = colors.danger) },
+                                            onClick = { menuOpen = false; pendingDelete = setOf(item.id) },
+                                        )
                                     }
-                                    .padding(7.dp),
-                            )
+                                }
+                            }
                         }
                     }
                 }
@@ -418,133 +412,154 @@ fun BookmarksScreen(
         }
     }
 
-    if (showAddFolderDialog) {
-        var folderName by remember { mutableStateOf("") }
-        GlassDialog(
-            visible = true,
-            onDismissRequest = { showAddFolderDialog = false },
-        ) {
-            Text("新建文件夹", color = colors.textPrimary, style = YuukaType.headline)
-            Spacer(Modifier.height(YuukaSpacing.md))
-            GlassTextField(
-                value = folderName,
-                onValueChange = { folderName = it },
-                placeholder = "文件夹名称",
-                leadingIcon = YuukaIcons.Folder,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(YuukaSpacing.xl))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-            ) {
-                GlassButton(
-                    text = "取消",
-                    tone = GlassButtonTone.Tonal,
-                    onClick = { showAddFolderDialog = false },
-                    modifier = Modifier.weight(1f),
-                )
-                GlassButton(
-                    text = "创建",
-                    onClick = {
-                        val name = folderName.trim().ifEmpty { "新建文件夹" }
-                        showAddFolderDialog = false
-                        scope.launch {
-                            onAddFolder(name, currentFolderId)
-                            onShowToast("已创建文件夹")
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
+    val edit = editingItem
+    if (edit != null || showAddBookmarkDialog || showAddFolderDialog) {
+        val isFolder = edit?.isFolder ?: showAddFolderDialog
+        fun dismiss() {
+            showAddBookmarkDialog = false
+            showAddFolderDialog = false
+            editingItem = null
         }
+        BookmarkEditor(
+            heading = when {
+                edit != null -> if (isFolder) "编辑文件夹" else "编辑书签"
+                isFolder -> "新建文件夹"
+                else -> "添加书签"
+            },
+            bookmarks = bookmarks,
+            initialTitle = edit?.title.orEmpty(),
+            initialUrl = if (isFolder) null else edit?.url.orEmpty(),
+            initialParent = if (edit != null) edit.parentId else currentFolderId,
+            itemId = edit?.id,
+            onDismiss = ::dismiss,
+            onSave = { title, url, parentId ->
+                dismiss()
+                scope.launch {
+                    if (edit != null) {
+                        val ok = onUpdateBookmark(edit.id, title, url, parentId)
+                        onShowToast(if (ok) "已更新" else "书签或目标目录已变更")
+                    } else if (url == null) {
+                        onAddFolder(title, parentId)
+                        onShowToast("已创建文件夹")
+                    } else {
+                        onAddBookmark(title, url, parentId)
+                        onShowToast("已添加书签")
+                    }
+                }
+            },
+        )
     }
 
-    if (showAddBookmarkDialog) {
-        var title by remember { mutableStateOf("") }
-        var url by remember { mutableStateOf("") }
-        GlassDialog(
-            visible = true,
-            onDismissRequest = { showAddBookmarkDialog = false },
+    if (pendingMove.isNotEmpty()) {
+        val ids = pendingMove
+        val parent = ids.firstNotNullOfOrNull { byId[it] }?.parentId
+        FolderPicker(
+            bookmarks = bookmarks,
+            initialParent = parent,
+            excluded = ids,
+            isMove = true,
+            onDismiss = { pendingMove = emptySet() },
+            onSelect = { destination ->
+                pendingMove = emptySet()
+                selectedIds = emptySet()
+                scope.launch {
+                    val ok = onMoveBookmarks(ids, destination)
+                    onShowToast(if (ok) "已移动到${byId[destination]?.title ?: "全部书签"}" else "书签或目标目录已变更")
+                }
+            },
+        )
+    }
+
+    if (pendingDelete.isNotEmpty()) {
+        val ids = pendingDelete
+        val includesFolder = ids.any { byId[it]?.isFolder == true }
+        DeleteConfirmDialog(
+            title = if (includesFolder) "删除所选项及文件夹内全部内容？" else "删除书签？",
+            name = byId[ids.singleOrNull()]?.title ?: "已选 ${ids.size} 项",
+            onDismiss = { pendingDelete = emptySet() },
+            onConfirm = {
+                pendingDelete = emptySet()
+                selectedIds = emptySet()
+                scope.launch {
+                    onDeleteBookmarks(ids)
+                    onShowToast("已删除")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+internal fun BookmarkEditor(
+    heading: String,
+    bookmarks: List<BookmarkEntity>,
+    initialTitle: String,
+    initialUrl: String?,
+    initialParent: String?,
+    itemId: String?,
+    onDismiss: () -> Unit,
+    onSave: (String, String?, String?) -> Unit,
+    onAddHome: ((String, String) -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
+) {
+    val colors = LocalYuukaColors.current
+    val isFolder = initialUrl == null
+    var title by remember { mutableStateOf(initialTitle) }
+    var url by remember { mutableStateOf(initialUrl.orEmpty()) }
+    var parent by remember { mutableStateOf(initialParent) }
+    var home by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    val path = remember(bookmarks, parent) {
+        buildBreadcrumbPath(parent, bookmarks.associateBy { it.id })
+    }
+    if (picking) {
+        FolderPicker(
+            bookmarks = bookmarks,
+            initialParent = parent,
+            excluded = setOfNotNull(itemId),
+            isMove = false,
+            onDismiss = { picking = false },
+            onSelect = {
+                parent = it
+                picking = false
+            },
+        )
+        return
+    }
+    if (deleting && onDelete != null) {
+        DeleteConfirmDialog("删除书签？", initialTitle, { deleting = false }, onDelete)
+        return
+    }
+    GlassDialog(visible = true, onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
         ) {
-            Text("添加书签", color = colors.textPrimary, style = YuukaType.headline)
-            Spacer(Modifier.height(YuukaSpacing.md))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(heading, color = colors.textPrimary, style = YuukaType.headline, modifier = Modifier.weight(1f))
+                if (onDelete != null && !home) {
+                    Icon(YuukaIcons.Trash, "删除书签", tint = colors.danger, modifier = Modifier.size(44.dp)
+                        .clip(YuukaShapes.pill).clickable { deleting = true }.padding(12.dp))
+                }
+            }
+            if (onAddHome != null) {
+                GlassSegmentedPill(
+                    options = listOf(false, true),
+                    selected = home,
+                    labelOf = { if (it) "主页" else "书签" },
+                    onSelect = { home = it },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             GlassTextField(
                 value = title,
                 onValueChange = { title = it },
-                placeholder = "标题",
-                leadingIcon = YuukaIcons.Bookmark,
+                placeholder = if (isFolder) "文件夹名称" else "标题",
+                leadingIcon = if (isFolder) YuukaIcons.Folder else YuukaIcons.Bookmark,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(YuukaSpacing.sm))
-            GlassTextField(
-                value = url,
-                onValueChange = { url = it },
-                placeholder = "网址 (https://...)",
-                leadingIcon = YuukaIcons.Globe,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(YuukaSpacing.xl))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-            ) {
-                GlassButton(
-                    text = "取消",
-                    tone = GlassButtonTone.Tonal,
-                    onClick = { showAddBookmarkDialog = false },
-                    modifier = Modifier.weight(1f),
-                )
-                GlassButton(
-                    text = "保存",
-                    enabled = url.trim().isNotEmpty(),
-                    onClick = {
-                        val cleanUrl = normalizeBookmarkUrl(url)
-                        val cleanTitle = title.trim().ifEmpty { cleanUrl }
-                        showAddBookmarkDialog = false
-                        scope.launch {
-                            onAddBookmark(cleanTitle, cleanUrl, currentFolderId)
-                            onShowToast("已添加书签")
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-
-    val targetEdit = editingItem
-    if (targetEdit != null) {
-        var title by remember(targetEdit.id) { mutableStateOf(targetEdit.title) }
-        var url by remember(targetEdit.id) { mutableStateOf(targetEdit.url.orEmpty()) }
-        var selectedParentId by remember(targetEdit.id) { mutableStateOf(targetEdit.parentId) }
-
-        val excludedFolderIds = remember(targetEdit.id, bookmarks) {
-            if (targetEdit.isFolder) collectDescendantIds(targetEdit.id, bookmarks) else emptySet()
-        }
-        val availableParents = remember(allFolders, excludedFolderIds) {
-            allFolders.filter { it.id !in excludedFolderIds }
-        }
-
-        GlassDialog(
-            visible = true,
-            onDismissRequest = { editingItem = null },
-        ) {
-            Text(
-                text = if (targetEdit.isFolder) "编辑文件夹" else "编辑书签",
-                color = colors.textPrimary,
-                style = YuukaType.headline,
-            )
-            Spacer(Modifier.height(YuukaSpacing.md))
-            GlassTextField(
-                value = title,
-                onValueChange = { title = it },
-                placeholder = "名称",
-                leadingIcon = if (targetEdit.isFolder) YuukaIcons.Folder else YuukaIcons.Bookmark,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (!targetEdit.isFolder) {
-                Spacer(Modifier.height(YuukaSpacing.sm))
+            if (!isFolder) {
                 GlassTextField(
                     value = url,
                     onValueChange = { url = it },
@@ -553,143 +568,96 @@ fun BookmarksScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Spacer(Modifier.height(YuukaSpacing.md))
-            Text("所在目录", color = colors.textSecondary, style = YuukaType.label)
-            Spacer(Modifier.height(YuukaSpacing.xs))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 160.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-            ) {
-                FolderChoiceRow(
-                    title = "全部书签",
-                    selected = selectedParentId == null,
-                    onClick = { selectedParentId = null },
-                )
-                availableParents.forEach { folder ->
-                    FolderChoiceRow(
-                        title = folder.title,
-                        selected = selectedParentId == folder.id,
-                        onClick = { selectedParentId = folder.id },
-                    )
-                }
-            }
-            Spacer(Modifier.height(YuukaSpacing.xl))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-            ) {
-                GlassButton(
-                    text = "取消",
-                    tone = GlassButtonTone.Tonal,
-                    onClick = { editingItem = null },
-                    modifier = Modifier.weight(1f),
-                )
-                GlassButton(
-                    text = "保存",
-                    enabled = title.trim().isNotEmpty() && (targetEdit.isFolder || url.trim().isNotEmpty()),
-                    onClick = {
-                        val finalUrl = if (targetEdit.isFolder) null else normalizeBookmarkUrl(url)
-                        val finalTitle = title.trim()
-                        val finalParent = selectedParentId
-                        editingItem = null
-                        scope.launch {
-                            onUpdateBookmark(targetEdit.id, finalTitle, finalUrl, finalParent)
-                            onShowToast("已更新")
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
+            if (!home) {
+                SettingActionRow(
+                    icon = YuukaIcons.Folder,
+                    title = (listOf("全部书签") + path.map { it.title }).joinToString(" / "),
+                    onClick = { picking = true },
                 )
             }
         }
-    }
-
-    val folderToDelete = pendingDeleteFolder
-    GlassDialog(
-        visible = folderToDelete != null,
-        onDismissRequest = { pendingDeleteFolder = null },
-    ) {
-        if (folderToDelete != null) {
-            Text("删除文件夹", color = colors.textPrimary, style = YuukaType.headline)
-            Spacer(Modifier.height(YuukaSpacing.md))
-            Text(
-                text = "确定删除「${folderToDelete.title}」及其全部子书签？",
-                color = colors.textSecondary,
-                style = YuukaType.body,
+        Spacer(Modifier.height(YuukaSpacing.md))
+        Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md)) {
+            GlassButton("取消", onDismiss, Modifier.weight(1f), tone = GlassButtonTone.Tonal)
+            GlassButton(
+                text = "保存",
+                enabled = if (isFolder) title.isNotBlank() else url.isNotBlank(),
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    val cleanUrl = if (isFolder) null else normalizeBookmarkUrl(url)
+                    val name = title.trim().ifEmpty { cleanUrl.orEmpty() }
+                    if (home && cleanUrl != null) onAddHome?.invoke(name, cleanUrl)
+                    else onSave(name, cleanUrl, parent)
+                },
             )
-            Spacer(Modifier.height(YuukaSpacing.xl))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-            ) {
-                GlassButton(
-                    text = "取消",
-                    tone = GlassButtonTone.Tonal,
-                    onClick = { pendingDeleteFolder = null },
-                    modifier = Modifier.weight(1f),
-                )
-                GlassButton(
-                    text = "删除",
-                    tone = GlassButtonTone.Danger,
-                    onClick = {
-                        val id = folderToDelete.id
-                        pendingDeleteFolder = null
-                        scope.launch {
-                            onDeleteBookmark(id)
-                            onShowToast("已删除文件夹")
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
         }
     }
 }
 
 @Composable
-private fun FolderChoiceRow(
-    title: String,
-    selected: Boolean,
-    onClick: () -> Unit,
+private fun FolderPicker(
+    bookmarks: List<BookmarkEntity>,
+    initialParent: String?,
+    excluded: Set<String>,
+    isMove: Boolean,
+    onDismiss: () -> Unit,
+    onSelect: (String?) -> Unit,
 ) {
     val colors = LocalYuukaColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(YuukaShapes.control)
-            .background(if (selected) colors.accentSoft else colors.surfaceSunken)
-            .border(
-                0.75.dp,
-                if (selected) colors.accent else colors.divider,
-                YuukaShapes.control,
+    val byId = remember(bookmarks) { bookmarks.associateBy { it.id } }
+    val blocked = remember(bookmarks, excluded) { bookmarks.bookmarkSubtree(excluded) }
+    var folder by remember { mutableStateOf(initialParent.takeUnless { it in blocked }) }
+    val children = remember(bookmarks, folder, blocked) {
+        bookmarks.filter { it.isFolder && it.parentId == folder && it.id !in blocked }
+    }
+    GlassDialog(visible = true, onDismissRequest = onDismiss) {
+        Text(if (isMove) "移动到" else "选择文件夹", color = colors.textPrimary, style = YuukaType.headline)
+        FolderPath(folder, byId) { folder = it }
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 300.dp)) {
+            itemsIndexed(children, key = { _, item -> item.id }) { index, child ->
+                GroupedListRow(index, children.size, contentPadding = PaddingValues(0.dp)) {
+                    SettingActionRow(YuukaIcons.Folder, child.title, { folder = child.id })
+                }
+            }
+        }
+        Spacer(Modifier.height(YuukaSpacing.lg))
+        Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md)) {
+            GlassButton("取消", onDismiss, Modifier.weight(1f), tone = GlassButtonTone.Tonal)
+            GlassButton(
+                text = if (isMove) "移到此处" else "选择此处",
+                onClick = { onSelect(folder) },
+                modifier = Modifier.weight(1f),
+                enabled = (folder == null || (byId[folder]?.isFolder == true && folder !in blocked)) &&
+                    (!isMove || excluded.any { byId[it]?.parentId != folder }),
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.sm),
+        }
+    }
+}
+
+@Composable
+private fun FolderPath(
+    folderId: String?,
+    byId: Map<String, BookmarkEntity>,
+    modifier: Modifier = Modifier,
+    onSelect: (String?) -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    val path = remember(folderId, byId) { listOf(null) + buildBreadcrumbPath(folderId, byId) }
+    val scroll = rememberScrollState()
+    LaunchedEffect(folderId, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    Row(
+        modifier = modifier.fillMaxWidth().horizontalScroll(scroll),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = YuukaIcons.Folder,
-            contentDescription = null,
-            tint = if (selected) colors.accent else colors.textSecondary,
-            modifier = Modifier.size(16.dp),
-        )
-        Spacer(Modifier.width(YuukaSpacing.sm))
-        Text(
-            text = title,
-            color = if (selected) colors.accent else colors.textPrimary,
-            style = YuukaType.label,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (selected) {
-            Icon(
-                imageVector = YuukaIcons.Check,
-                contentDescription = null,
-                tint = colors.accent,
-                modifier = Modifier.size(16.dp),
+        path.forEach { folder ->
+            if (folder != null) Icon(YuukaIcons.ChevronRight, null, Modifier.size(14.dp), tint = colors.textMuted)
+            Text(
+                text = folder?.title ?: "全部书签",
+                color = if (folderId == folder?.id) colors.accent else colors.textSecondary,
+                style = YuukaType.bodyMedium,
+                maxLines = 1,
+                modifier = Modifier.clip(YuukaShapes.control)
+                    .clickable { onSelect(folder?.id) }.padding(YuukaSpacing.sm, YuukaSpacing.md),
             )
         }
     }
@@ -709,24 +677,6 @@ private fun buildBreadcrumbPath(
         cursor = node.parentId
     }
     return result.asReversed()
-}
-
-private fun collectDescendantIds(
-    rootId: String,
-    all: List<BookmarkEntity>,
-): Set<String> {
-    val byParent = all.groupBy { it.parentId }
-    val visited = HashSet<String>()
-    val queue = ArrayDeque<String>()
-    queue.addLast(rootId)
-    while (queue.isNotEmpty()) {
-        val current = queue.removeFirst()
-        if (!visited.add(current)) continue
-        byParent[current].orEmpty().forEach { child ->
-            if (child.isFolder) queue.addLast(child.id)
-        }
-    }
-    return visited
 }
 
 private fun normalizeBookmarkUrl(raw: String): String {

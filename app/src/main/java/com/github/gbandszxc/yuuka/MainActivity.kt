@@ -576,12 +576,9 @@ private fun YuukaRootHost(
                                 onAddFolder = { title, parentId ->
                                     app.repository.addFolder(title, parentId)
                                 },
-                                onUpdateBookmark = { id, title, url, parentId ->
-                                    app.repository.updateBookmark(id, title, url, parentId)
-                                },
-                                onDeleteBookmark = { id ->
-                                    app.repository.deleteBookmark(id)
-                                },
+                                onUpdateBookmark = app.repository::updateBookmark,
+                                onMoveBookmarks = app.repository::moveBookmarks,
+                                onDeleteBookmarks = app.repository::deleteBookmarks,
                                 onImportHtml = { html, targetParentId ->
                                     app.repository.importBookmarksHtml(html, targetParentId)
                                 },
