@@ -24,6 +24,7 @@ import com.composables.icons.lucide.Expand
 import com.composables.icons.lucide.Shrink
 import com.composables.icons.lucide.Folder
 import com.composables.icons.lucide.Globe
+import com.composables.icons.lucide.GripVertical
 import com.composables.icons.lucide.HatGlasses
 import com.composables.icons.lucide.History
 import com.composables.icons.lucide.House
@@ -72,6 +73,7 @@ object YuukaIcons {
     val Search: ImageVector get() = Lucide.Search
     val MenuDots: ImageVector get() = Lucide.EllipsisVertical
     val MenuLines: ImageVector get() = Lucide.Menu
+    val DragHandle: ImageVector get() = Lucide.GripVertical
     val Home: ImageVector get() = Lucide.House
     val Bookmark: ImageVector get() = Lucide.Bookmark
 

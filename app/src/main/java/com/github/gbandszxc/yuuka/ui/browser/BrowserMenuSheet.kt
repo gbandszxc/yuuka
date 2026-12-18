@@ -1,9 +1,12 @@
 package com.github.gbandszxc.yuuka.ui.browser
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,21 +28,28 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.github.gbandszxc.yuuka.data.repository.MenuActionCatalog
 import com.github.gbandszxc.yuuka.plugin.PluginIds
 import com.github.gbandszxc.yuuka.ui.AppRoute
@@ -53,12 +63,14 @@ import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
+import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaMotion
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaBottomSystemInsets
 import com.github.gbandszxc.yuuka.ui.theme.yuukaTopSystemInsets
+import kotlin.math.roundToInt
 
 private data class MenuActionSpec(
     val id: String,
@@ -640,110 +652,17 @@ fun MenuCustomizeDialog(
 
         Spacer(Modifier.height(YuukaSpacing.md))
 
+        val scroll = rememberScrollState()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .weight(1f, fill = false)
                 .heightIn(max = 380.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(scroll),
             verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
         ) {
             if (draftIds.isNotEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(YuukaShapes.card)
-                        .background(colors.surfaceElevated),
-                ) {
-                    draftIds.forEachIndexed { index, id ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = YuukaSpacing.md, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = menuActionIcon(id),
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(YuukaSpacing.md))
-                            Text(
-                                text = menuActionLabel(id),
-                                color = colors.textPrimary,
-                                style = YuukaType.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .graphicsLayer { alpha = if (index > 0) 1f else 0.3f }
-                                    .clip(YuukaShapes.pill)
-                                    .clickable(enabled = index > 0) {
-                                        val next = draftIds.toMutableList()
-                                        val moved = next.removeAt(index)
-                                        next.add(index - 1, moved)
-                                        draftIds = next
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = YuukaIcons.ChevronRight,
-                                    contentDescription = "上移",
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier
-                                        .size(15.dp)
-                                        .graphicsLayer { rotationZ = -90f },
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .graphicsLayer { alpha = if (index < draftIds.lastIndex) 1f else 0.3f }
-                                    .clip(YuukaShapes.pill)
-                                    .clickable(enabled = index < draftIds.lastIndex) {
-                                        val next = draftIds.toMutableList()
-                                        val moved = next.removeAt(index)
-                                        next.add(index + 1, moved)
-                                        draftIds = next
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = YuukaIcons.ChevronRight,
-                                    contentDescription = "下移",
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier
-                                        .size(15.dp)
-                                        .graphicsLayer { rotationZ = 90f },
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(YuukaShapes.pill)
-                                    .clickable {
-                                        draftIds = draftIds.filterNot { it == id }
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = YuukaIcons.Close,
-                                    contentDescription = "移除",
-                                    tint = colors.danger,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                            }
-                        }
-                        if (index < draftIds.lastIndex) {
-                            HorizontalDivider(
-                                color = colors.divider,
-                                thickness = 0.5.dp,
-                                modifier = Modifier.padding(horizontal = YuukaSpacing.md),
-                            )
-                        }
-                    }
-                }
+                DraggableMenuActions(draftIds, scroll) { draftIds = it }
             }
 
             if (disabledIds.isNotEmpty()) {
@@ -760,7 +679,8 @@ fun MenuCustomizeDialog(
                                 .clickable {
                                     draftIds = draftIds + id
                                 }
-                                .padding(horizontal = YuukaSpacing.md, vertical = 10.dp),
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = YuukaSpacing.md),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
@@ -815,6 +735,114 @@ fun MenuCustomizeDialog(
                 },
                 modifier = Modifier.weight(1f),
             )
+        }
+    }
+}
+
+@Composable
+private fun DraggableMenuActions(ids: List<String>, scroll: ScrollState, onChange: (List<String>) -> Unit) {
+    val colors = LocalYuukaColors.current
+    val motion = LocalYuukaMotion.current
+    val rowHeight = 52.dp
+    val rowPx = with(LocalDensity.current) { rowHeight.roundToPx().toFloat() }
+    var from by remember(ids) { mutableIntStateOf(-1) }
+    var viewportY by remember { mutableFloatStateOf(0f) }
+    fun draggedTop(): Float {
+        val top = viewportY.coerceIn(0f, (scroll.viewportSize - rowPx).coerceAtLeast(0f))
+        return (top + scroll.value).coerceAtMost(ids.lastIndex * rowPx)
+    }
+    fun target() = (draggedTop() / rowPx).roundToInt()
+
+    LaunchedEffect(from, rowPx) {
+        if (from < 0) return@LaunchedEffect
+        scroll.scroll {
+            var last = withFrameMillis { it }
+            while (from >= 0) {
+                val now = withFrameMillis { it }
+                val step = rowPx * (now - last).coerceAtMost(50) / 150f
+                last = now
+                val edge = minOf(rowPx, scroll.viewportSize / 3f)
+                val center = viewportY + rowPx / 2
+                val remaining = ids.size * rowPx - scroll.viewportSize - scroll.value
+                when {
+                    center < edge -> scrollBy(-step)
+                    center > scroll.viewportSize - edge && remaining > 0 -> scrollBy(minOf(step, remaining))
+                }
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().clip(YuukaShapes.card).background(colors.surfaceElevated)) {
+        val to = if (from >= 0) target() else -1
+        ids.forEachIndexed { index, id ->
+            val moving = index == from
+            val shift = when {
+                index > from && index <= to -> -rowPx
+                index < from && index >= to -> rowPx
+                else -> 0f
+            }
+            val offset = if (from >= 0 && !moving) {
+                animateFloatAsState(shift, motion.spatialSpring(), label = "menuOrder")
+            } else null
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(rowHeight)
+                    .zIndex(if (moving) 1f else 0f)
+                    .graphicsLayer {
+                        translationY = if (moving) draggedTop() - index * rowPx else offset?.value ?: 0f
+                    }
+                    .then(if (moving) Modifier.background(colors.surface).background(colors.accentSoft) else Modifier)
+                    .reorderActions(index, ids.lastIndex) { onChange(ids.moved(index, it)) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = YuukaIcons.DragHandle,
+                    contentDescription = null,
+                    tint = if (moving) colors.accent else colors.textMuted,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .pointerInput(ids, rowPx) {
+                            if (ids.size == 1) return@pointerInput
+                            detectVerticalDragGestures(
+                                onDragStart = {
+                                    viewportY = index * rowPx - scroll.value
+                                    from = index
+                                },
+                                onDragCancel = { from = -1 },
+                                onDragEnd = {
+                                    val end = target()
+                                    if (index != end) onChange(ids.moved(index, end))
+                                    from = -1
+                                },
+                            ) { change, delta ->
+                                change.consume()
+                                viewportY += delta
+                            }
+                        }
+                        .padding(14.dp),
+                )
+                Icon(menuActionIcon(id), null, Modifier.size(18.dp), tint = colors.accent)
+                Spacer(Modifier.width(YuukaSpacing.sm))
+                Text(
+                    text = menuActionLabel(id),
+                    color = colors.textPrimary,
+                    style = YuukaType.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(
+                    imageVector = YuukaIcons.Close,
+                    contentDescription = "移除${menuActionLabel(id)}",
+                    tint = colors.danger,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button) { onChange(ids - id) }
+                        .padding(16.dp),
+                )
+            }
         }
     }
 }
