@@ -441,7 +441,11 @@ private fun TabThumbnailCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (listMode) Modifier else Modifier.background(
-                    Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.74f), Color.Black.copy(alpha = 0.48f), Color.Transparent)),
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.76f),
+                        0.65f to Color.Black.copy(alpha = 0.63f),
+                        1f to Color.Transparent,
+                    ),
                 ))
                 .padding(start = YuukaSpacing.md, end = YuukaSpacing.xs, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
