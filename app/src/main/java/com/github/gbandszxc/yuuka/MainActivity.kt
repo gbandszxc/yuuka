@@ -631,6 +631,7 @@ private fun YuukaRootHost(
                                 onToggleEnabled = { scriptId, enabled ->
                                     app.repository.setUserscriptEnabled(scriptId, enabled)
                                 },
+                                onOpenSource = { openUrlInBrowser(it, newTab = true) },
                                 onDeleteScript = { scriptId ->
                                     app.repository.deleteUserscript(scriptId)
                                 },

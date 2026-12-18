@@ -52,6 +52,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
+import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.GroupedListRow
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
@@ -81,6 +82,7 @@ fun UserscriptsScreen(
     scripts: List<InstalledUserscript>,
     installer: UserscriptInstaller,
     onToggleEnabled: suspend (scriptId: String, enabled: Boolean) -> Unit,
+    onOpenSource: (String) -> Unit,
     onDeleteScript: suspend (scriptId: String) -> Unit,
     onShowToast: (String) -> Unit,
     onBack: () -> Unit,
@@ -93,6 +95,7 @@ fun UserscriptsScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var installDialogUrl by remember { mutableStateOf<String?>(null) }
     var localInstallPreview by remember { mutableStateOf<UserscriptPreview?>(null) }
+    var pendingDelete by remember { mutableStateOf<InstalledUserscript?>(null) }
     var editingScript by remember { mutableStateOf<InstalledUserscript?>(null) }
     var isCheckingAll by remember { mutableStateOf(false) }
     var updatingScriptId by remember { mutableStateOf<String?>(null) }
@@ -282,16 +285,23 @@ fun UserscriptsScreen(
 
                         Spacer(Modifier.height(YuukaSpacing.md))
 
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
                         ) {
                             ScriptActionChip(
                                 icon = YuukaIcons.Edit,
-                                label = "编辑源码",
+                                label = "编辑",
                                 onClick = { editingScript = script },
                             )
+                            remember(meta) { meta.introductionUrl() }?.let { source ->
+                                ScriptActionChip(
+                                    icon = YuukaIcons.Globe,
+                                    label = "来源",
+                                    onClick = { onOpenSource(source) },
+                                )
+                            }
                             if (hasUpdateSource) {
                                 ScriptActionChip(
                                     icon = YuukaIcons.Refresh,
@@ -319,17 +329,11 @@ fun UserscriptsScreen(
                                     },
                                 )
                             }
-                            Spacer(Modifier.weight(1f))
                             ScriptActionChip(
                                 icon = YuukaIcons.Trash,
                                 label = "删除",
                                 isDanger = true,
-                                onClick = {
-                                    scope.launch {
-                                        onDeleteScript(script.id)
-                                        onShowToast("已删除脚本")
-                                    }
-                                },
+                                onClick = { pendingDelete = script },
                             )
                         }
                     }
@@ -339,6 +343,21 @@ fun UserscriptsScreen(
                 }
             }
         }
+    }
+
+    pendingDelete?.let { script ->
+        DeleteConfirmDialog(
+            title = "删除脚本？",
+            name = script.metadata.displayName(),
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                pendingDelete = null
+                scope.launch {
+                    onDeleteScript(script.id)
+                    onShowToast("已删除脚本")
+                }
+            },
+        )
     }
 
     if (showAddDialog) {
@@ -775,7 +794,7 @@ private fun ScriptActionChip(
             .clip(YuukaShapes.pill)
             .background(tint)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = YuukaSpacing.md, vertical = 6.dp),
+            .padding(horizontal = YuukaSpacing.sm, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {

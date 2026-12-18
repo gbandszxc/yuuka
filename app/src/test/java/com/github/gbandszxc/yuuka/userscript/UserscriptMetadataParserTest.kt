@@ -10,6 +10,16 @@ import org.junit.Test
 
 class UserscriptMetadataParserTest {
     @Test
+    fun scriptSourcesOpenDescriptionsWithoutExecutingInstallLinks() {
+        val meta = UserscriptMetadata("id", "name", downloadUrl = "https://update.greasyfork.org/scripts/568598/123/foo.user.js?q=1")
+        assertEquals("https://greasyfork.org/zh-CN/scripts/568598", meta.introductionUrl())
+        assertEquals("https://github.com/org/repo", meta.copy(
+            downloadUrl = "https://raw.githubusercontent.com/org/repo/refs/heads/main/foo.user.js",
+        ).introductionUrl())
+        assertNull(meta.copy(downloadUrl = "https://github.com.invalid/org/repo/a.user.js", homepageUrl = "javascript:alert(1)").introductionUrl())
+    }
+
+    @Test
     fun parsesWeiboImageDownloaderMetadataVerbatim() {
         val header = """
             // ==UserScript==

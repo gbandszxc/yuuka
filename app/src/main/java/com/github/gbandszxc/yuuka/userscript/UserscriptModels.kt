@@ -1,5 +1,7 @@
 package com.github.gbandszxc.yuuka.userscript
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
 enum class UserscriptRunAt(val wire: String) {
     DocumentStart("document-start"),
     DocumentBody("document-body"),
@@ -44,6 +46,30 @@ data class UserscriptMetadata(
     val noFrames: Boolean = false,
     val metaHeaderText: String = "",
 ) {
+    fun introductionUrl(): String? {
+        val sources = listOfNotNull(downloadUrl, updateUrl, homepageUrl)
+            .mapNotNull { it.toHttpUrlOrNull() }
+            .filter { it.username.isEmpty() && it.password.isEmpty() }
+        for (url in sources) {
+            val domain = url.host.removePrefix("update.").removePrefix("www.")
+            if (domain == "greasyfork.org" || domain == "sleazyfork.org") {
+                val id = Regex("/scripts/([0-9]+)(?:[-/]|$)").find(url.encodedPath)?.groupValues?.get(1)
+                if (id != null) return "https://$domain/zh-CN/scripts/$id"
+            }
+            val repo = url.encodedPathSegments.take(2)
+            if (repo.size != 2 || repo.any { it.isEmpty() }) continue
+            val base = when (url.host) {
+                "github.com", "raw.githubusercontent.com" -> "github.com"
+                "gist.github.com", "gist.githubusercontent.com" -> "gist.github.com"
+                else -> continue
+            }
+            return "https://$base/${repo.joinToString("/")}"
+        }
+        return homepageUrl?.toHttpUrlOrNull()?.takeIf {
+            it in sources && !it.encodedPath.endsWith(".user.js", ignoreCase = true)
+        }?.toString()
+    }
+
     fun displayName(preferredLocaleTag: String = "zh-CN"): String =
         UserscriptMetadataParser.displayName(this, preferredLocaleTag)
 }
