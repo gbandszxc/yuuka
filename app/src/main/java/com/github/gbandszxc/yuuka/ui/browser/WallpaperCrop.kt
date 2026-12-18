@@ -6,11 +6,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -24,29 +26,30 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.github.gbandszxc.yuuka.ui.components.GlassButton
-import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
 import com.github.gbandszxc.yuuka.data.repository.HomeTextColor
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassButton
+import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
-import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
-import java.io.File
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
+import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import java.io.ByteArrayOutputStream
+import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -78,7 +81,7 @@ internal fun WallpaperControls(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("主页壁纸", color = colors.textPrimary, style = YuukaType.bodyMedium, modifier = Modifier.weight(1f))
+        Text("壁纸", color = colors.textPrimary, style = YuukaType.bodyMedium, modifier = Modifier.weight(1f))
         if (path != null) {
             ValueChip("预览", Modifier.clip(YuukaShapes.pill).clickable { preview = true }, colors.accentSoft, colors.accent)
         }
@@ -188,6 +191,7 @@ private fun ImageCrop(
     val avatar = settings == null
     val window = LocalWindowInfo.current.containerSize
     if (window.width == 0 || window.height == 0) return
+    val shortWindow = with(LocalDensity.current) { window.height.toDp() < 440.dp }
     val aspect = if (avatar) 1f else window.width.toFloat() / window.height
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
@@ -219,7 +223,9 @@ private fun ImageCrop(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Column(
-            Modifier.fillMaxSize().background(colors.canvas).safeDrawingPadding().padding(16.dp),
+            Modifier.fillMaxSize().background(colors.canvas).safeDrawingPadding()
+                .then(if (shortWindow) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -229,7 +235,8 @@ private fun ImageCrop(
                 else -> "壁纸预览"
             }
             Text(title, color = colors.textPrimary, style = YuukaType.headline)
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val previewSize = if (shortWindow) Modifier.height(172.dp) else Modifier.weight(1f)
+            Box(previewSize.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Box(Modifier.aspectRatio(aspect)) {
                     Canvas(
                         Modifier.matchParentSize().border(1.dp, colors.outline)
