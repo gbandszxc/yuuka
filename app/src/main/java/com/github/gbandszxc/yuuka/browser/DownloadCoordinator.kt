@@ -239,34 +239,35 @@ class DownloadCoordinator(
         return true
     }
 
-    suspend fun openDownloadedFile(
-        context: Context,
-        record: DownloadRecord,
-        onTrashed: (Uri) -> Unit,
-    ): Boolean {
-        val uriStr = record.contentUri ?: return false
-        val source = Uri.parse(uriStr)
+    suspend fun removedDownloadIds(records: List<DownloadRecord>): Set<String> = withContext(Dispatchers.IO) {
+        val candidates = records.filter { it.status == DownloadStatus.Completed }
+        if (candidates.isEmpty()) return@withContext emptySet()
+        val available = mutableSetOf<Long>()
+        try {
+            context.contentResolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Downloads._ID),
+                Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_EXCLUDE) },
+                null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) available.add(cursor.getLong(0))
+            } ?: return@withContext emptySet()
+        } catch (_: SecurityException) {
+            return@withContext emptySet()
+        }
+        candidates.filter { record ->
+            record.contentUri?.substringAfterLast('/')?.toLongOrNull() !in available
+        }.mapTo(mutableSetOf()) { it.id }
+    }
+
+    fun openDownloadedFile(context: Context, record: DownloadRecord): Boolean {
+        val source = Uri.parse(record.contentUri ?: return false)
         val mime = record.mimeType.ifBlank { "*/*" }
-        var uri = source
-        if (mime.startsWith("image/") && source.authority == MediaStore.AUTHORITY) {
+        val uri = if (mime.startsWith("image/") && source.authority == MediaStore.AUTHORITY) {
             val id = source.lastPathSegment?.toLongOrNull() ?: return false
             val volume = source.pathSegments.firstOrNull() ?: return false
-            val image = ContentUris.withAppendedId(MediaStore.Images.Media.getContentUri(volume), id)
-            val trashed = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.query(
-                        image, arrayOf(MediaStore.MediaColumns.IS_TRASHED),
-                        Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE) },
-                        null,
-                    )?.use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) != 0 else null }
-                }.getOrNull()
-            }
-            if (trashed == true) {
-                onTrashed(image)
-                return true
-            }
-            if (trashed == false) uri = image
-        }
+            ContentUris.withAppendedId(MediaStore.Images.Media.getContentUri(volume), id)
+        } else source
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)

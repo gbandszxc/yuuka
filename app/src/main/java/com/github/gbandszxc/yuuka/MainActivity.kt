@@ -606,8 +606,9 @@ private fun YuukaRootHost(
 
                             AppRoute.Downloads -> DownloadsScreen(
                                 downloads = downloads,
-                                onOpenFile = { record, onTrashed ->
-                                    app.downloadCoordinator.openDownloadedFile(context, record, onTrashed)
+                                removedDownloadIds = app.downloadCoordinator::removedDownloadIds,
+                                onOpenFile = { record ->
+                                    app.downloadCoordinator.openDownloadedFile(context, record)
                                 },
                                 onCancelDownload = { id ->
                                     app.downloadCoordinator.cancelDownload(id)

@@ -1,12 +1,6 @@
 package com.github.gbandszxc.yuuka.ui.screens
 
-import android.app.Activity
-import android.net.Uri
-import android.provider.MediaStore
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
@@ -61,7 +55,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun DownloadsScreen(
     downloads: List<DownloadRecord>,
-    onOpenFile: suspend (DownloadRecord, (Uri) -> Unit) -> Boolean,
+    removedDownloadIds: suspend (List<DownloadRecord>) -> Set<String>,
+    onOpenFile: (DownloadRecord) -> Boolean,
     onCancelDownload: (String) -> Unit,
     onRetryDownload: (String) -> Boolean,
     onDeleteDownload: (id: String, deleteFile: Boolean) -> Unit,
@@ -75,46 +70,24 @@ fun DownloadsScreen(
     var pendingDeleteTarget by remember { mutableStateOf<DownloadRecord?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
-    val context = LocalContext.current
-    var trashed by remember { mutableStateOf<Pair<DownloadRecord, Uri>?>(null) }
-    fun open(record: DownloadRecord) {
-        scope.launch {
-            if (!onOpenFile(record) { uri -> trashed = record to uri }) {
-                onShowToast("文件不存在或没有可打开它的应用")
-            }
-        }
-    }
-    val restore = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        val record = trashed?.first
-        trashed = null
-        if (result.resultCode == Activity.RESULT_OK && record != null) open(record)
-    }
-    trashed?.let { (record, uri) ->
-        GlassDialog(visible = true, onDismissRequest = { trashed = null }) {
-            Text("图片在回收站中", color = colors.textPrimary, style = YuukaType.headline)
-            Spacer(Modifier.height(YuukaSpacing.md))
-            Text(record.filename, color = colors.textSecondary, style = YuukaType.bodyMedium, maxLines = 2)
-            Spacer(Modifier.height(YuukaSpacing.lg))
-            Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-                GlassButton("取消", { trashed = null }, Modifier.weight(1f), GlassButtonTone.Tonal)
-                GlassButton("恢复并打开", modifier = Modifier.weight(1f), onClick = {
-                    runCatching {
-                        val request = MediaStore.createTrashRequest(context.contentResolver, listOf(uri), false)
-                        restore.launch(IntentSenderRequest.Builder(request).build())
-                    }.onFailure {
-                        trashed = null
-                        onShowToast("请在系统相册的最近删除中恢复图片")
-                    }
-                })
-            }
-        }
-    }
-
     val activeDownloads = remember(downloads) {
         downloads.filter { it.status == DownloadStatus.Running || it.status == DownloadStatus.Pending }
     }
     val finishedDownloads = remember(downloads) {
         downloads.filter { it.status != DownloadStatus.Running && it.status != DownloadStatus.Pending }
+    }
+
+    var removed by remember { mutableStateOf(emptySet<String>()) }
+    LifecycleResumeEffect(finishedDownloads) {
+        val refresh = scope.launch { removed = removedDownloadIds(finishedDownloads) }
+        onPauseOrDispose { refresh.cancel() }
+    }
+    fun open(record: DownloadRecord) {
+        scope.launch {
+            removed = removedDownloadIds(finishedDownloads)
+            if (record.id in removed) pendingDeleteTarget = record
+            else if (!onOpenFile(record)) onShowToast("未找到可打开此文件的应用")
+        }
     }
 
     Column(
@@ -191,6 +164,7 @@ fun DownloadsScreen(
                         DownloadGroupedListSection(
                             title = if (activeDownloads.isNotEmpty()) "下载记录" else null,
                             records = finishedDownloads,
+                            removed = removed,
                             backgroundColor = colors.surface,
                             onOpenFile = ::open,
                             onCancelDownload = onCancelDownload,
@@ -213,8 +187,9 @@ fun DownloadsScreen(
         onDismissRequest = { pendingDeleteTarget = null },
     ) {
         if (targetDelete != null) {
-            var deleteFile by remember(targetDelete.id) { mutableStateOf(false) }
-            Text("删除下载记录？", color = colors.textPrimary, style = YuukaType.headline)
+            val missing = targetDelete.id in removed
+            var deleteFile by remember(targetDelete.id, missing) { mutableStateOf(false) }
+            Text(if (missing) "文件已移除，删除记录？" else "删除下载记录？", color = colors.textPrimary, style = YuukaType.headline)
             Spacer(Modifier.height(YuukaSpacing.sm))
             Text(
                 text = targetDelete.filename,
@@ -223,7 +198,7 @@ fun DownloadsScreen(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (targetDelete.status == DownloadStatus.Completed && !targetDelete.contentUri.isNullOrBlank()) {
+            if (!missing && targetDelete.status == DownloadStatus.Completed && !targetDelete.contentUri.isNullOrBlank()) {
                 Row(
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                         .toggleable(deleteFile, role = androidx.compose.ui.semantics.Role.Checkbox) { deleteFile = it },
@@ -251,7 +226,7 @@ fun DownloadsScreen(
                     onClick = {
                         val id = targetDelete.id
                         pendingDeleteTarget = null
-                        onDeleteDownload(id, deleteFile)
+                        onDeleteDownload(id, !missing && deleteFile)
                     },
                     modifier = Modifier.weight(1f),
                 )
@@ -297,6 +272,7 @@ fun DownloadsScreen(
 private fun DownloadGroupedListSection(
     title: String?,
     records: List<DownloadRecord>,
+    removed: Set<String> = emptySet(),
     backgroundColor: androidx.compose.ui.graphics.Color,
     onOpenFile: (DownloadRecord) -> Unit,
     onCancelDownload: (String) -> Unit,
@@ -323,6 +299,7 @@ private fun DownloadGroupedListSection(
             records.forEachIndexed { index, record ->
                 DownloadListRow(
                     record = record,
+                    removed = record.id in removed,
                     onOpen = { onOpenFile(record) },
                     onCancel = { onCancelDownload(record.id) },
                     onRetry = {
@@ -347,6 +324,7 @@ private fun DownloadGroupedListSection(
 @Composable
 private fun DownloadListRow(
     record: DownloadRecord,
+    removed: Boolean,
     onOpen: () -> Unit,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
@@ -356,12 +334,14 @@ private fun DownloadListRow(
     val isActive = record.status == DownloadStatus.Running || record.status == DownloadStatus.Pending
     val fileIcon = resolveFileTypeIcon(record.filename, record.mimeType)
     val iconTint = when {
+        removed -> colors.textMuted
         isActive -> colors.accent
         record.status == DownloadStatus.Failed -> colors.danger
         record.status == DownloadStatus.Completed -> colors.accent
         else -> colors.textSecondary
     }
     val iconBg = when {
+        removed -> colors.surfaceElevated
         isActive || record.status == DownloadStatus.Completed -> colors.accentSoft
         record.status == DownloadStatus.Failed -> colors.dangerSoft
         else -> colors.surfaceElevated
@@ -374,7 +354,7 @@ private fun DownloadListRow(
         } else {
             "${formatBytes(record.downloadedBytes)} · 下载中"
         }
-        DownloadStatus.Completed -> "${formatBytes(record.downloadedBytes)} · 已完成"
+        DownloadStatus.Completed -> if (removed) "已移除" else "${formatBytes(record.downloadedBytes)} · 已完成"
         DownloadStatus.Failed -> record.errorMessage?.takeIf { it.isNotBlank() } ?: "下载失败"
         DownloadStatus.Cancelled -> "已取消"
     }
