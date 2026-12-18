@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Rect
+import android.view.PixelCopy
 import android.net.Uri
 import com.github.gbandszxc.yuuka.userscript.greasyForkPageRegex
 import android.os.Bundle
@@ -234,7 +236,7 @@ class BrowserTabManager(
     fun captureActiveThumbnail() {
         val id = _activeTabId.value ?: return
         val wv = liveWebViews[id]?.webView ?: return
-        captureThumbnail(id, wv)
+        captureThumbnail(id, wv, fromWindow = true)
     }
 
     fun createTab(
@@ -311,6 +313,7 @@ class BrowserTabManager(
         updateTab(tabId) {
             it.copy(
                 url = targetUrl,
+                thumbnail = null,
                 isHome = false,
                 isLoading = true,
                 progress = 10,
@@ -574,10 +577,10 @@ class BrowserTabManager(
             return
         }
 
-        captureActiveThumbnail()
         val currentActiveId = _activeTabId.value
         if (currentActiveId != null) {
             liveWebViews[currentActiveId]?.let { pooled ->
+                captureThumbnail(currentActiveId, pooled.webView)
                 callbacks.onDetachWebViewFromTab(currentActiveId, pooled.webView)
             }
         }
@@ -854,6 +857,7 @@ class BrowserTabManager(
                     findMatchIndex = 0,
                     findMatchCount = 0,
                     favicon = favicon ?: it.favicon,
+                    thumbnail = if (currentUrl == it.url) it.thumbnail else null,
                 )
             }
             clearTabSniffedMedia(tabId)
@@ -1166,21 +1170,51 @@ class BrowserTabManager(
         if (settings.userAgentString != ua) settings.userAgentString = ua
     }
 
-    private fun captureThumbnail(tabId: String, webView: WebView) {
+    private fun captureThumbnail(tabId: String, webView: WebView, fromWindow: Boolean = false) {
         val width = webView.width
         val height = webView.height
-        if (width <= 0 || height <= 0) return
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
-        if (tab.isHome) return
-        runCatching {
-            val targetW = 360
-            val targetH = ((height.toFloat() / width.toFloat()) * targetW).toInt().coerceIn(200, 640)
-            val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
-            val canvas = Canvas(bitmap)
-            val scale = targetW.toFloat() / width.toFloat()
-            canvas.scale(scale, scale)
-            webView.draw(canvas)
-            updateTab(tabId) { it.copy(thumbnail = bitmap) }
+        if (tab.isHome || width <= 0 || height <= 0) return
+        if (!fromWindow && tab.thumbnail != null) return
+        val scale = minOf(360f / width, 720f / height)
+        val targetW = (width * scale).toInt().coerceAtLeast(1)
+        val targetH = (height * scale).toInt().coerceAtLeast(1)
+        val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+
+        fun publish(): Boolean {
+            val first = bitmap.getPixel(0, 0)
+            val hasContent = (1..16).any { y ->
+                (1..16).any { x -> bitmap.getPixel(targetW * x / 17, targetH * y / 17) != first }
+            }
+            if (!hasContent) return false
+            updateTab(tabId) {
+                if (it.isHome || it.url != tab.url) it else it.copy(thumbnail = bitmap)
+            }
+            return true
+        }
+
+        fun drawFallback() {
+            if (liveWebViews[tabId]?.webView !== webView) return
+            runCatching {
+                val canvas = Canvas(bitmap)
+                canvas.scale(scale, scale)
+                webView.draw(canvas)
+                publish()
+            }
+        }
+
+        if (!fromWindow || !webView.isShown) return drawFallback()
+        val (x, y) = IntArray(2).also(webView::getLocationInWindow)
+        try {
+            val request = PixelCopy.Request.Builder.ofWindow(webView)
+                .setSourceRect(Rect(x, y, x + width, y + height))
+                .setDestinationBitmap(bitmap)
+                .build()
+            PixelCopy.request(request, context.mainExecutor) { result ->
+                if (result.status != PixelCopy.SUCCESS || !publish()) drawFallback()
+            }
+        } catch (_: IllegalArgumentException) {
+            drawFallback()
         }
     }
 

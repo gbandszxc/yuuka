@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -442,12 +443,16 @@ private fun TabThumbnailCard(
                 .fillMaxWidth()
                 .then(if (listMode) Modifier else Modifier.background(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.76f),
-                        0.65f to Color.Black.copy(alpha = 0.63f),
-                        1f to Color.Transparent,
+                        0f to colors.surface,
+                        0.48f to colors.surface.copy(alpha = 0.96f),
+                        0.7f to colors.surface.copy(alpha = 0.87f),
+                        1f to colors.surface.copy(alpha = 0f),
                     ),
                 ))
-                .padding(start = YuukaSpacing.md, end = YuukaSpacing.xs, top = 6.dp, bottom = 6.dp),
+                .padding(
+                    start = YuukaSpacing.md, end = YuukaSpacing.xs,
+                    top = if (listMode) 6.dp else 0.dp, bottom = if (listMode) 6.dp else 12.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val faviconBitmap = remember(tab.favicon) { tab.favicon?.asImageBitmap() }
@@ -467,14 +472,14 @@ private fun TabThumbnailCard(
                         else -> YuukaIcons.Globe
                     },
                     contentDescription = null,
-                    tint = if (!listMode) Color.White else if (isActive) activeAccent else colors.textSecondary,
+                    tint = if (isActive) activeAccent else colors.textSecondary,
                     modifier = Modifier.size(16.dp),
                 )
             }
             Spacer(Modifier.width(YuukaSpacing.xs))
             Text(
                 text = displayTitle,
-                color = if (listMode) colors.textPrimary else Color.White,
+                color = colors.textPrimary,
                 style = if (listMode) YuukaType.bodyMedium else YuukaType.caption,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -482,7 +487,7 @@ private fun TabThumbnailCard(
             )
             Box(
                 modifier = Modifier
-                    .size(if (listMode) 44.dp else 32.dp)
+                    .size(if (listMode) 44.dp else 36.dp)
                     .clip(YuukaShapes.pill)
                     .clickable(role = Role.Button, onClick = onClose),
                 contentAlignment = Alignment.Center,
@@ -490,8 +495,9 @@ private fun TabThumbnailCard(
                 Icon(
                     imageVector = YuukaIcons.Close,
                     contentDescription = "关闭标签页",
-                    tint = if (listMode) colors.textSecondary else Color.White,
-                    modifier = Modifier.size(14.dp),
+                    tint = colors.textSecondary,
+                    modifier = if (listMode) Modifier.size(14.dp) else Modifier
+                        .size(22.dp).background(colors.textPrimary.copy(alpha = 0.08f), CircleShape).padding(4.dp),
                 )
             }
         }
