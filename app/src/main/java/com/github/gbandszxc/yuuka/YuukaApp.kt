@@ -24,6 +24,7 @@ import com.github.gbandszxc.yuuka.browser.UserscriptWebViewBridge
 import com.github.gbandszxc.yuuka.browser.WebJsDialogRequest
 import com.github.gbandszxc.yuuka.browser.WebLinkContextTarget
 import com.github.gbandszxc.yuuka.browser.clearSiteData
+import com.github.gbandszxc.yuuka.browser.restoreTab
 import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.data.db.DownloadEntity
 import com.github.gbandszxc.yuuka.data.db.SessionTabEntity
@@ -513,7 +514,8 @@ class YuukaApp : Application() {
         }
 
         appScope.launch(Dispatchers.Main) {
-            combine(tabManager.tabs, tabManager.activeTabId, repository.settings.map { it.startupMode }.distinctUntilChanged()) { _, _, mode ->
+            val startupMode = repository.settings.map { it.startupMode }.distinctUntilChanged()
+            combine(tabManager.tabs, tabManager.activeTabId, startupMode) { _, _, mode ->
                 if (tabManager.tabs.value.isEmpty() || mode != StartupMode.Restore) null
                 else tabManager.activeAccountId to tabManager.regularSession()
             }.distinctUntilChanged().collect { session ->
@@ -575,10 +577,11 @@ class YuukaApp : Application() {
         }
         val settings = repository.getCurrentSettings(account)
         val saved = repository.loadSession(account, settings.startupMode)
+        val tabs = withContext(Dispatchers.Default) { saved.map { it.restoreTab() } }
         if (repository.activeAccountId.value != account) return@withLock
         tabManager.switchAccount(account)
         val startUrl = settings.homeUrl.takeIf { settings.startupMode == StartupMode.Homepage }
-        tabManager.startSession(saved, startUrl, launchUrl)
+        tabManager.startSession(tabs, saved.firstOrNull { it.selected }?.id, startUrl, launchUrl)
     }
 
     private suspend fun saveSession(account: String, tabs: List<SessionTabEntity>) {

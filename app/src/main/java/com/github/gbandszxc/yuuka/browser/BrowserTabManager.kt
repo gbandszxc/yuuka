@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.net.URLEncoder
 import java.io.ByteArrayInputStream
 import java.nio.charset.StandardCharsets
@@ -634,12 +635,16 @@ class BrowserTabManager(
 
     fun getLiveWebView(tabId: String): WebView? = liveWebViews[tabId]?.webView
 
-    fun regularSession() = _tabs.value.regularSession(lastRegularId)
+    suspend fun regularSession(): List<SessionTabEntity> {
+        val tabs = _tabs.value
+        val selected = lastRegularId
+        return withContext(Dispatchers.Default) { tabs.regularSession(selected) }
+    }
 
-    fun startSession(saved: List<SessionTabEntity>, startUrl: String?, launchUrl: String?) {
+    fun startSession(saved: List<BrowserTabState>, selectedId: String?, startUrl: String?, launchUrl: String?) {
         if (_tabs.value.isEmpty()) {
-            _tabs.value = saved.map { it.restoreTab() }
-            lastRegularId = saved.firstOrNull { it.selected }?.id ?: saved.lastOrNull()?.id
+            _tabs.value = saved
+            lastRegularId = selectedId ?: saved.lastOrNull()?.id
             if (launchUrl == null) {
                 val selected = lastRegularId
                 if (selected == null) createTab(url = startUrl) else selectTab(selected)
