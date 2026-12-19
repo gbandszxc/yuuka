@@ -32,13 +32,27 @@ class CloudBackupsTest {
     private var locked = false
     private var expired = false
     private var etags = true
-    private val store = CloudBackups(WebDavClient(OkHttpClient.Builder().addInterceptor { chain ->
+    private var missingRoot = false
+    private var conflict = false
+    private val client = WebDavClient(OkHttpClient.Builder().addInterceptor { chain ->
         val request = chain.request()
         val path = request.url.encodedPath
         val index = path == "/dav/Yuuka/manifest.json"
         val lock = "yuuka-lock-" in path
         val status = when (request.method) {
-            "MKCOL" -> if (!lock) 405 else if (locked) 405 else { locked = true; 201 }
+            "PROPFIND" -> {
+                check(request.header("Depth") == "0")
+                if (!missingRoot) 207 else if (path == "/dav/Yuuka/") 404 else 409
+            }
+            "MKCOL" -> when {
+                missingRoot -> {
+                    check(path == "/dav/Yuuka/")
+                    missingRoot = false
+                    201
+                }
+                !lock || locked -> 405
+                else -> { locked = true; 201 }
+            }
             "HEAD" -> if (expired) 200 else 405
             "DELETE" -> when {
                 lock -> {
@@ -51,7 +65,11 @@ class CloudBackupsTest {
                 files.remove(path) == null -> 404
                 else -> 204
             }
-            "GET" -> if (path in files) 200 else 404
+            "GET" -> when {
+                missingRoot || conflict -> 409
+                path in files -> 200
+                else -> 404
+            }
             "PUT" -> {
                 if (index && version > 0 && etags) check(request.header("If-Match") == "\"$version\"")
                 else if (index && version > 0) check(locked)
@@ -76,7 +94,8 @@ class CloudBackupsTest {
                 }
             }
             .body((files[path] ?: byteArrayOf()).toResponseBody()).build()
-    }.build()))
+    }.build())
+    private val store = CloudBackups(client)
 
     private fun tempFile(): File {
         val root = File("").absoluteFile.let { if (it.name == "app") it.parentFile else it }
@@ -101,6 +120,20 @@ class CloudBackupsTest {
         } finally {
             file.delete()
         }
+    }
+
+    @Test
+    fun deletedDirectoryIsEmptyButConflictsInAnExistingDirectoryAreNot() = runBlocking {
+        missingRoot = true
+        val empty = store.list(config)
+        assertEquals(CloudIndex(), empty)
+        assertEquals(null, client.getBytes(config.copy(remotePath = "Yuuka/vaults"), "account.json").getOrThrow())
+        assertEquals(true, missingRoot)
+        val first = upload(empty, 1)
+        conflict = true
+        assertEquals(409, assertFailsWith<WebDavClientException> { store.list(config) }.status)
+        conflict = false
+        assertEquals(first, store.list(config))
     }
 
     @Test

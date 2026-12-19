@@ -49,15 +49,7 @@ class WebDavClient(
             val auth = Credentials.basic(config.username, config.password, Charsets.UTF_8)
             val targetUrl = buildDirectoryUrl(baseUrl, segments)
 
-            val propfindBody = PROPFIND_XML.toRequestBody(MEDIA_TYPE_XML)
-            val targetRequest = Request.Builder()
-                .url(targetUrl)
-                .header("Authorization", auth)
-                .header("Depth", "0")
-                .method("PROPFIND", propfindBody)
-                .build()
-
-            httpClient.newCall(targetRequest).execute().use { response ->
+            probeDirectory(targetUrl, auth).use { response ->
                 when (response.code) {
                     200, 207 -> return@executeIo msg(
                         R.string.webdav_conn_success_http,
@@ -101,14 +93,7 @@ class WebDavClient(
                 )
             }
 
-            val rootRequest = Request.Builder()
-                .url(buildDirectoryUrl(baseUrl, emptyList()))
-                .header("Authorization", auth)
-                .header("Depth", "0")
-                .method("PROPFIND", PROPFIND_XML.toRequestBody(MEDIA_TYPE_XML))
-                .build()
-
-            httpClient.newCall(rootRequest).execute().use { rootResponse ->
+            probeDirectory(buildDirectoryUrl(baseUrl, emptyList()), auth).use { rootResponse ->
                 when (rootResponse.code) {
                     200, 207 -> msg(
                         R.string.webdav_conn_success_create_dir,
@@ -144,6 +129,29 @@ class WebDavClient(
         }
     }
 
+    private fun probeDirectory(url: HttpUrl, auth: String) = httpClient.newCall(
+        Request.Builder().url(url)
+            .header("Authorization", auth)
+            .header("Depth", "0")
+            .method("PROPFIND", PROPFIND_XML.toRequestBody(MEDIA_TYPE_XML))
+            .build(),
+    ).execute()
+
+    // Some WebDAV servers return 409 for a missing ancestor. A conflict alone never means an empty backup.
+    private fun missingParent(config: ResolvedWebDavCredentials): Boolean {
+        val base = parseBaseUrl(config.serverUrl)
+        val segments = parseRemoteSegments(config.remotePath)
+        val auth = Credentials.basic(config.username, config.password, Charsets.UTF_8)
+        for (depth in segments.size downTo 1) {
+            when (probeDirectory(buildDirectoryUrl(base, segments.take(depth)), auth).use { it.code }) {
+                404 -> return true
+                409 -> continue
+                else -> return false
+            }
+        }
+        return false
+    }
+
     suspend fun ensureRemoteDirectory(config: ResolvedWebDavCredentials): Result<Unit> {
         return executeIo {
             val baseUrl = parseBaseUrl(config.serverUrl)
@@ -162,8 +170,8 @@ class WebDavClient(
                     .build()
 
                 httpClient.newCall(request).execute().use { response ->
-                    // WebDAV servers return 405, 301/302, or 409 when a collection already exists.
-                    val ok = response.code in MKCOL_SUCCESS_CODES
+                    val ok = response.code in MKCOL_SUCCESS_CODES ||
+                        (response.code == 409 && probeDirectory(dirUrl, auth).use { it.code == 200 || it.code == 207 })
                     if (!ok) {
                         val path = accumulated.joinToString("/")
                         throw WebDavClientException(
@@ -196,7 +204,7 @@ class WebDavClient(
 
             httpClient.newCall(request).execute().use { response ->
                 when {
-                    response.code == 404 -> null
+                    response.code == 404 || (response.code == 409 && missingParent(config)) -> null
                     response.isSuccessful -> {
                         onVersion?.invoke(response.header("ETag"))
                         if (maxBytes == null) response.body?.bytes() ?: ByteArray(0)
@@ -219,6 +227,7 @@ class WebDavClient(
                             fileName,
                             response.code,
                         ),
+                        status = response.code,
                     )
                 }
             }
@@ -465,7 +474,7 @@ class WebDavClient(
 
     companion object {
         private val MEDIA_TYPE_XML = "application/xml; charset=utf-8".toMediaType()
-        private val MKCOL_SUCCESS_CODES = setOf(200, 201, 204, 301, 302, 405, 409)
+        private val MKCOL_SUCCESS_CODES = setOf(200, 201, 204, 301, 302, 405)
         private const val PROPFIND_XML =
             "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/></d:prop></d:propfind>"
 
