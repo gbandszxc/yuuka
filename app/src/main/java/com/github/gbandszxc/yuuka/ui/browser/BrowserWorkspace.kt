@@ -105,8 +105,7 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaBottomSystemInsets
 import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
 import com.github.gbandszxc.yuuka.ui.theme.yuukaModalBackdropBlur
-import com.github.gbandszxc.yuuka.ui.theme.yuukaSystemBarCutoutInsets
-import com.github.gbandszxc.yuuka.ui.theme.yuukaTopSystemInsets
+import com.github.gbandszxc.yuuka.ui.theme.yuukaBrowserInsets
 
 internal fun extractDisplayHost(url: String): String {
     val trimmed = url.trim()
@@ -223,7 +222,7 @@ fun BrowserWorkspace(
                 },
                 modifier = Modifier
                     .fillMaxSize()
-                    .yuukaSystemBarCutoutInsets()
+                    .yuukaBrowserInsets()
                     .padding(
                         top = webTopClearance,
                         bottom = webBottomClearance,
@@ -323,7 +322,7 @@ fun BrowserWorkspace(
                 ),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .yuukaTopSystemInsets()
+                    .yuukaBrowserInsets(topOnly = true)
                     .padding(
                         top = if (state.isCompactWidth) YuukaSpacing.sm else webTopClearance,
                         start = YuukaSpacing.md,
@@ -491,7 +490,7 @@ private fun PhoneTopAddressBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .yuukaTopSystemInsets()
+            .yuukaBrowserInsets(topOnly = true)
             .height(PhoneBarHeight)
             .padding(start = YuukaSpacing.md, end = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -670,7 +669,7 @@ private fun TabletTopChrome(
     }
 
     Column(
-        modifier = Modifier.fillMaxWidth().yuukaTopSystemInsets()
+        modifier = Modifier.fillMaxWidth().yuukaBrowserInsets(topOnly = true)
             .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.xs),
         verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
     ) {

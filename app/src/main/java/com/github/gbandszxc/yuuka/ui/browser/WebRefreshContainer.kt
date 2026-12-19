@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
-import com.github.gbandszxc.yuuka.ui.theme.yuukaSystemBarCutoutInsets
+import com.github.gbandszxc.yuuka.ui.theme.yuukaBrowserInsets
 import kotlin.math.abs
 
 private val RefreshDistance = 100.dp
@@ -94,7 +94,7 @@ internal class WebRefreshContainer(context: Context, private val onPull: (Float)
 internal fun BoxScope.WebRefreshIndicator(top: Dp, progress: () -> Float) {
     val colors = LocalYuukaColors.current
     Box(
-        modifier = Modifier.align(Alignment.TopCenter).yuukaSystemBarCutoutInsets()
+        modifier = Modifier.align(Alignment.TopCenter).yuukaBrowserInsets()
             .padding(top = top)
             .size(width = 64.dp, height = RefreshDistance + 72.dp)
             .graphicsLayer { clip = true },

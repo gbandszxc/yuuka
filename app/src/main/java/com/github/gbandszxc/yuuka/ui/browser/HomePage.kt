@@ -102,7 +102,7 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
-import com.github.gbandszxc.yuuka.ui.theme.yuukaSystemBarCutoutInsets
+import com.github.gbandszxc.yuuka.ui.theme.yuukaBrowserInsets
 import kotlin.math.absoluteValue
 
 private val QuickDialPalette = listOf(
@@ -183,7 +183,7 @@ fun HomePage(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (previewInsets == null) Modifier.yuukaSystemBarCutoutInsets() else Modifier.padding(previewInsets))
+                .then(if (previewInsets == null) Modifier.yuukaBrowserInsets() else Modifier.padding(previewInsets))
                 .padding(
                     start = if (state.isCompactWidth) YuukaSpacing.lg else YuukaSpacing.xxxl,
                     end = if (state.isCompactWidth) YuukaSpacing.lg else YuukaSpacing.xxxl,

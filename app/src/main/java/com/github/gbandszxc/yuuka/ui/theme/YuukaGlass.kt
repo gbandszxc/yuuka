@@ -158,6 +158,12 @@ fun Modifier.yuukaBottomSystemInsets(): Modifier =
     )
 
 @Composable
+fun Modifier.yuukaBrowserInsets(topOnly: Boolean = false): Modifier {
+    val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout.only(WindowInsetsSides.Vertical))
+    return windowInsetsPadding(if (topOnly) bars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) else bars)
+}
+
+@Composable
 fun Modifier.yuukaSystemBarCutoutInsets(): Modifier =
     windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
 
