@@ -148,7 +148,7 @@ fun BrowserMenuSheet(
             label = stringResource(R.string.menu_new_tab),
             icon = YuukaIcons.Plus,
             onClick = {
-                actions.onCreateTab(null, false)
+                actions.onCreateTab(null, isIncognito)
                 onDismiss()
             },
         ),
@@ -157,7 +157,7 @@ fun BrowserMenuSheet(
             icon = YuukaIcons.Incognito,
             active = isIncognito,
             onClick = {
-                actions.onCreateTab(null, true)
+                actions.onToggleIncognito()
                 onDismiss()
             },
         ),

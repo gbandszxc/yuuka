@@ -513,6 +513,7 @@ private fun YuukaRootHost(
                             if (url.isEmpty()) app.tabManager.goHome(tab.id) else app.tabManager.navigate(tab.id, url)
                         }
                     },
+                    onToggleIncognito = app.tabManager::toggleIncognito,
                     onCreateTab = { url, isIncognito ->
                         app.tabManager.createTab(url = url, isIncognito = isIncognito, switchTo = true)
                     },

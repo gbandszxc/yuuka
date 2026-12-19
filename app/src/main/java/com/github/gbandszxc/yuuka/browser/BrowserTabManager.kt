@@ -494,6 +494,17 @@ class BrowserTabManager(
         }
     }
 
+    fun toggleIncognito() {
+        val privateTabs = _tabs.value.filter { it.isIncognito }
+        if (activeTab?.isIncognito == true) {
+            lastRegularId?.let(::selectTab)
+            closeTabs(privateTabs.mapTo(mutableSetOf()) { it.id })
+        } else {
+            val existing = privateTabs.lastOrNull()
+            if (existing == null) createTab(isIncognito = true) else selectTab(existing.id)
+        }
+    }
+
     fun closeTab(tabId: String) = closeTabs(setOf(tabId))
 
     fun closeTabs(ids: Set<String>) {
