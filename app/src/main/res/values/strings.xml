@@ -512,7 +512,6 @@
     <string name="applink_schemes_placeholder">Enter one scheme per line, e.g. bilibili or weixin</string>
     <string name="section_expand">Expand</string>
     <string name="section_collapse">Collapse</string>
-    <string name="bookmark_folders">Folders</string>
     <string name="history_today">Today</string>
     <string name="history_yesterday">Yesterday</string>
     <string name="history_search_placeholder">Search titles or URLs</string>

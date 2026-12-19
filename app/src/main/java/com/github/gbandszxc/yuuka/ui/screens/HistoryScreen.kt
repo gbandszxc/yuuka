@@ -64,7 +64,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun rememberCollapsedSections(query: String): MutableState<Set<String>> {
+internal fun rememberCollapsedSections(query: String = ""): MutableState<Set<String>> {
     val browsing = rememberSaveable { mutableStateOf(emptySet<String>()) }
     return if (query.isBlank()) browsing else remember(query) { mutableStateOf(emptySet()) }
 }

@@ -77,6 +77,7 @@ fun DownloadsScreen(
     val recordsClearedMessage = stringResource(R.string.toast_download_records_cleared)
     var pendingDeleteTarget by remember { mutableStateOf<DownloadRecord?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var collapsed by rememberCollapsedSections()
 
     val activeDownloads = remember(downloads) {
         downloads.filter { it.status == DownloadStatus.Running || it.status == DownloadStatus.Pending }
@@ -145,13 +146,19 @@ fun DownloadsScreen(
                 ),
             ) {
                 sections.entries.forEachIndexed { group, (date, records) ->
-                    item(key = "header_$date") {
+                    val key = "header_$date"
+                    val folded = key in collapsed
+                    item(key = key) {
                         if (group > 0) Spacer(Modifier.height(YuukaSpacing.lg))
-                        RecordSectionHeader(
-                            date?.let { recordDateLabel(it) } ?: stringResource(R.string.download_in_progress),
-                            records.size,
-                        )
+                        if (date == null) {
+                            RecordSectionHeader(stringResource(R.string.download_in_progress), records.size)
+                        } else {
+                            RecordSectionHeader(recordDateLabel(date), records.size, folded) {
+                                collapsed = if (folded) collapsed - key else collapsed + key
+                            }
+                        }
                     }
+                    if (folded) return@forEachIndexed
                     itemsIndexed(records, key = { _, record -> record.id }) { index, record ->
                         GroupedListRow(index + 1, records.size + 1, contentPadding = PaddingValues(0.dp)) {
                             DownloadListRow(
