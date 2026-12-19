@@ -27,14 +27,22 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
     private val pending = MutableStateFlow<PasswordPrompt?>(null)
     val prompt = pending.asStateFlow()
     private val supported = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
-    val formScript get() = FORM_SCRIPT.takeIf { supported && state.enabled && !state.locked }
+    val allowedLan get() = state.allowedLan
+
+    fun formScript(origin: String? = null): String? {
+        if (!supported || !state.enabled || state.locked) return null
+        if (origin == null || origin.startsWith("https://")) return HTTPS_SCRIPT
+        if (origin !in allowedLan) return null
+        return scriptFor("location.origin !== " + JSONObject.quote(origin))
+    }
 
     fun dismiss() {
         pending.value = null
     }
 
     fun update(next: PasswordState): Boolean {
-        val changed = state.account != next.account || state.enabled != next.enabled || state.locked != next.locked
+        val changed = state.account != next.account || state.enabled != next.enabled ||
+            state.locked != next.locked || state.allowedLan != next.allowedLan
         state = next
         dismiss()
         return changed
@@ -47,8 +55,8 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
         if (state.enabled && !wasEnabled && view.isAttachedToWindow) {
             view.rootView.context.getSystemService(AutofillManager::class.java)?.cancel()
         }
-        if (incognito || !supported || loginOrigin(view.url) == null) return
-        val script = formScript
+        if (incognito || !supported) return
+        val script = loginOrigin(view.url, allowedLan)?.let(::formScript)
         if (script != null) view.evaluateJavascript(script, null)
         else if (wasEnabled) view.evaluateJavascript("window.__yuukaLoginAbort?.abort()", null)
     }
@@ -59,8 +67,8 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
         WebViewCompat.addWebMessageListener(view, "YuukaLogin", setOf("*")) { source, message, uri, main, reply ->
             if (!main || !state.enabled || !active(tab, source) || pending.value != null) return@addWebMessageListener
             val vault = state.vault ?: return@addWebMessageListener
-            val origin = loginOrigin(uri.toString()) ?: return@addWebMessageListener
-            if (origin != loginOrigin(source.url) || message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
+            val origin = loginOrigin(uri.toString(), allowedLan) ?: return@addWebMessageListener
+            if (origin != loginOrigin(source.url, allowedLan) || message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
             val data = message.data?.takeIf { it.length <= 16384 } ?: return@addWebMessageListener
             val saved = vault.logins.filter { it.origin == origin }
             val proposed = if (data == "fill") {
@@ -77,7 +85,7 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
             }
             val current = state
             pending.value = PasswordPrompt(current.account, tab, origin, saved, proposed) { item ->
-                if (state === current && item in saved && active(tab, source) && loginOrigin(source.url) == origin) {
+                if (state === current && item in saved && active(tab, source) && loginOrigin(source.url, allowedLan) == origin) {
                     reply.postMessage(JSONObject().put("user", item.username).put("password", item.password).toString())
                 }
             }
@@ -85,16 +93,21 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
     }
 
     private companion object {
-        val FORM_SCRIPT = """
+        val HTTPS_SCRIPT = scriptFor("location.protocol !== 'https:'")
+        fun scriptFor(rejectOrigin: String) = """
             (() => {
-              if (window !== top || location.protocol !== 'https:' || !window.YuukaLogin) return;
+              if (window !== top || $rejectOrigin || !window.YuukaLogin) return;
               if (window.__yuukaLoginAbort?.signal?.aborted === false) return;
               const controller = window.__yuukaLoginAbort = new AbortController();
               const options = {capture:true, signal:controller.signal};
               const visible = el => el && !el.disabled && el.getClientRects().length > 0 &&
                 getComputedStyle(el).visibility === 'visible';
-              const safe = form => !form || !form.hasAttribute('action') ||
-                /^(https:|javascript:)/i.test(form.action);
+              const safe = form => {
+                if (!form || !form.hasAttribute('action')) return true;
+                if (location.protocol === 'https:') return /^(https:|javascript:)/i.test(form.action);
+                try { return new URL(form.action, location.href).origin === location.origin; }
+                catch { return false; }
+              };
               const inputs = form => form ? [...form.elements] : [...document.querySelectorAll('input')];
               const user = pw => {
                 const candidates = inputs(pw.form).filter(el => ['text','email','tel'].includes(el.type) &&

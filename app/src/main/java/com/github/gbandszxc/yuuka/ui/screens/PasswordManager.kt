@@ -27,6 +27,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.github.gbandszxc.yuuka.browser.PasswordPrompt
 import com.github.gbandszxc.yuuka.data.crypto.SiteLogin
+import com.github.gbandszxc.yuuka.data.crypto.displayLoginOrigin
+import com.github.gbandszxc.yuuka.data.crypto.lanLoginOrigin
 import com.github.gbandszxc.yuuka.data.crypto.manualLoginOrigin
 import com.github.gbandszxc.yuuka.data.repository.PasswordState
 import com.github.gbandszxc.yuuka.data.repository.SyncResult
@@ -43,7 +45,7 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import kotlinx.coroutines.launch
 
-private enum class Panel { Choose, Create, Unlock, Saved, Add, Details, Verify, Edit, Delete }
+private enum class Panel { Choose, Create, Unlock, Saved, Add, Lan, Details, Verify, Edit, Delete }
 
 @Composable
 internal fun PasswordPromptDialog(request: PasswordPrompt, dismiss: () -> Unit, save: (SiteLogin) -> Unit) {
@@ -57,7 +59,10 @@ internal fun PasswordPromptDialog(request: PasswordPrompt, dismiss: () -> Unit, 
     GlassDialog(true, dismiss, secure = true) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md)) {
             Text("Yuuka · ${action}网站密码？", color = colors.textPrimary, style = YuukaType.headline)
-            Text(request.origin, color = colors.textPrimary, style = YuukaType.bodyMedium)
+            Text(displayLoginOrigin(request.origin), color = colors.textPrimary, style = YuukaType.bodyMedium)
+            if (request.origin.startsWith("http://")) {
+                Text("HTTP 未加密，请确认当前网络和设备可信。", color = colors.danger, style = YuukaType.bodyMedium)
+            }
             if (login == null) {
                 for (item in request.choices) {
                     GlassButton(item.username.ifBlank { "填充密码" }, {
@@ -133,7 +138,11 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
         SettingActionRow(YuukaIcons.TabList, "已保存的密码", {
             open(if (state.locked) Panel.Unlock else Panel.Saved)
         }, valueBadge = if (state.locked) "待解锁" else items.size.toString())
-        if (!state.locked) SettingActionRow(YuukaIcons.Plus, "添加密码", { open(Panel.Add) })
+        if (!state.locked) {
+            SettingActionRow(YuukaIcons.Plus, "添加密码", { open(Panel.Add) })
+            SettingActionRow(YuukaIcons.Shield, "局域网 HTTP 授权", { open(Panel.Lan) },
+                valueBadge = state.allowedLan.size.toString())
+        }
     }
     val current = panel ?: return
     val dismiss = {
@@ -164,6 +173,7 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                     Panel.Unlock -> "解锁 Yuuka 密码库"
                     Panel.Saved -> "已保存的密码"
                     Panel.Add -> "添加密码"
+                    Panel.Lan -> "局域网 HTTP 授权"
                     Panel.Details -> "网站密码"
                     Panel.Verify -> "验证主密码"
                     Panel.Edit -> "编辑网站密码"
@@ -217,8 +227,30 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                             selected = item
                             open(Panel.Details)
                         }.padding(vertical = 8.dp)) {
-                            Text(item.origin, color = colors.textPrimary, style = YuukaType.bodyMedium)
+                            Text(displayLoginOrigin(item.origin), color = colors.textPrimary, style = YuukaType.bodyMedium)
                             Text(item.username.ifBlank { "未填写用户名" }, color = colors.textSecondary)
+                        }
+                    }
+                }
+                Panel.Lan -> {
+                    var address by remember { mutableStateOf("") }
+                    val origin = lanLoginOrigin(address)
+                    Text("HTTP 未加密。不同网络可能使用相同的 IP，请只允许可信设备。", color = colors.danger,
+                        style = YuukaType.bodyMedium)
+                    GlassTextField(address, { address = it }, "私网 IPv4:端口", Modifier.fillMaxWidth())
+                    GlassButton("允许此地址", {
+                        when {
+                            origin == null -> error = "请输入私网 IPv4 和端口，例如 192.168.1.10:8096"
+                            origin in state.allowedLan -> error = "此地址已授权"
+                            else -> execute { store.setLanPermission(account, displayLoginOrigin(origin), true) }
+                        }
+                    }, Modifier.fillMaxWidth(), enabled = !busy && address.isNotBlank())
+                    for (allowed in state.allowedLan) {
+                        val target = displayLoginOrigin(allowed)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+                            Text(target, Modifier.weight(1f), color = colors.textPrimary, style = YuukaType.bodyMedium)
+                            GlassButton("撤销", { execute { store.setLanPermission(account, target, false) } },
+                                tone = GlassButtonTone.Danger, enabled = !busy)
                         }
                     }
                 }
@@ -230,8 +262,8 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                     GlassTextField(user, { user = it }, "用户名", Modifier.fillMaxWidth())
                     SecretField(secret, { secret = it }, "网站密码")
                     GlassButton("保存并同步", {
-                        val origin = manualLoginOrigin(website)
-                        if (origin == null) error = "请输入有效的域名或 HTTPS 网址"
+                        val origin = manualLoginOrigin(website, state.allowedLan)
+                        if (origin == null) error = "请输入有效的 HTTPS 网址，或先授权局域网 HTTP 地址"
                         else execute { store.save(account, SiteLogin(origin, user, secret)) }
                     }, Modifier.fillMaxWidth(), enabled = !busy && website.isNotBlank() && secret.isNotEmpty())
                 }
@@ -278,7 +310,7 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                 }
                 Panel.Details, Panel.Edit, Panel.Delete -> {
                     val item = checkNotNull(selected)
-                    Text(item.origin, color = colors.textPrimary, style = YuukaType.bodyMedium)
+                    Text(displayLoginOrigin(item.origin), color = colors.textPrimary, style = YuukaType.bodyMedium)
                     if (current == Panel.Details) {
                         Text(item.username.ifBlank { "未填写用户名" }, color = colors.textSecondary)
                         Text("••••••••", color = colors.textPrimary, style = YuukaType.title)

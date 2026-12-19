@@ -1154,16 +1154,19 @@ class BrowserTabManager(
             runCatching { handler.remove() }
         }
         pooled.scriptHandlers.clear()
-        val scripts = buildList {
-            add("pageGestures" to PAGE_GESTURES)
-            if (!pooled.isIncognito) passwords.formScript?.let { add("login" to it) }
-            addAll(pluginHost.collectDocumentStartScripts())
-        }
-        for ((_, js) in scripts) {
+        fun install(js: String, origins: Set<String> = ALL_ORIGINS) {
             runCatching {
-                WebViewCompat.addDocumentStartJavaScript(pooled.webView, js, ALL_ORIGINS)
+                WebViewCompat.addDocumentStartJavaScript(pooled.webView, js, origins)
             }.getOrNull()?.let { pooled.scriptHandlers += it }
         }
+        install(PAGE_GESTURES)
+        if (!pooled.isIncognito) {
+            passwords.formScript()?.let { install(it) }
+            for (origin in passwords.allowedLan) {
+                passwords.formScript(origin)?.let { install(it, setOf(origin)) }
+            }
+        }
+        for ((_, js) in pluginHost.collectDocumentStartScripts()) install(js)
     }
 
     private fun evictLruIfNeeded(keepTabId: String) {
