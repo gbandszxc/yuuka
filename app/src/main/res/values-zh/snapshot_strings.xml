@@ -1,0 +1,11 @@
+<resources>
+    <string name="snapshot_failed">备份操作失败，请检查文件完整性、格式和可用空间</string>
+    <string name="snapshot_vault_pending">浏览数据同步完成，密码库未同步。请检查密码库和网络后重试。</string>
+    <string name="snapshot_overwritten">已用本机数据覆盖云端</string>
+    <string name="snapshot_created">已创建云端备份</string>
+    <string name="snapshot_synced">同步完成</string>
+    <string name="snapshot_exported">已导出备份</string>
+    <string name="snapshot_large">备份包不能超过 128 MB</string>
+    <string name="snapshot_expired">预览已失效，请重新选择备份</string>
+    <string name="snapshot_restored">已恢复所选内容</string>
+</resources>

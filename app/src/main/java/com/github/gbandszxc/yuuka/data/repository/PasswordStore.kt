@@ -33,7 +33,6 @@ import org.json.JSONObject
 
 private const val VAULT = "password_vault_v1"
 private const val LAN_PERMISSIONS = "password_lan_permissions"
-private const val FILE = "passwords.v1.json"
 
 class PasswordState(
     val account: String,
@@ -46,10 +45,11 @@ class PasswordState(
     val locked get() = exists && vault == null
 }
 
-internal fun ResolvedWebDavCredentials.forAccount(id: String): ResolvedWebDavCredentials {
-    if (id == AccountIds.DEFAULT) return this
-    val base = remotePath.trim().trimEnd('/')
-    return copy(remotePath = listOf(base, "accounts", id).filter { it.isNotEmpty() }.joinToString("/"))
+private fun ResolvedWebDavCredentials.vaultFolder() = copy(remotePath = remotePath.trimEnd('/') + "/vaults")
+
+private fun vaultFile(id: String): String {
+    require(AccountIds.isValid(id))
+    return "$id.json"
 }
 
 private class LocalVault(val file: SealedVault, val wrapped: String = "", val pending: Boolean = false) {
@@ -72,7 +72,6 @@ class PasswordStore internal constructor(
     private val credentials: suspend () -> ResolvedWebDavCredentials?,
     private val client: WebDavClient,
     private val mutex: Mutex,
-    private val registerAccount: suspend (ResolvedWebDavCredentials, String) -> Unit,
 ) {
     private fun permissions(id: String, value: String?): Set<String> {
         val lines = SecretCrypto.vault.decrypt(value.orEmpty()).lines()
@@ -103,6 +102,22 @@ class PasswordStore internal constructor(
 
     private suspend fun local(id: String) = readVault(dao(id).getByKey(VAULT)?.value)
 
+    internal suspend fun exportSealed(id: String) = local(id)?.file?.encode()
+
+    internal suspend fun checkImport(id: String, encoded: String) {
+        val incoming = SealedVault.decode(encoded)
+        val existing = local(id) ?: return
+        check(existing.file.salt == incoming.salt && !existing.pending) {
+            context.getString(R.string.pw_error_different_cloud_vault)
+        }
+        existing.key()?.let { incoming.authenticate(id, it) }
+    }
+
+    internal suspend fun importSealed(id: String, encoded: String) {
+        checkImport(id, encoded)
+        dao(id).upsert(LocalVault(SealedVault.decode(encoded), pending = true).entity())
+    }
+
     private fun vaultErrorMessage(error: VaultError): String = when (error) {
         VaultError.DuplicateLogin -> context.getString(R.string.vault_error_duplicate_login)
         VaultError.StaleLogin -> context.getString(R.string.vault_error_stale_login)
@@ -128,13 +143,12 @@ class PasswordStore internal constructor(
         }
     }
 
-    private suspend fun server(id: String) =
-        credentials()?.forAccount(id) ?: error(context.getString(R.string.pw_error_save_webdav_first))
+    private suspend fun server() =
+        credentials() ?: error(context.getString(R.string.pw_error_save_webdav_first))
 
     suspend fun prepare(id: String) = run(id) {
-        val config = server(id)
-        client.ensureRemoteDirectory(config).getOrThrow()
-        sync(id, config, restoreOnly = true)
+        if (local(id) == null) sync(id, server(), restoreOnly = true)
+        else SyncResult(true, "")
     }
 
     private fun SealedVault.authenticate(id: String, key: ByteArray): PasswordVault = try {
@@ -164,14 +178,13 @@ class PasswordStore internal constructor(
         val wrapped = SecretCrypto.vault.encrypt(Base64.getEncoder().encodeToString(key))
         check(wrapped.isNotBlank()) { context.getString(R.string.pw_error_keystore_unavailable) }
         if (create) {
-            val root = credentials() ?: error(context.getString(R.string.pw_error_save_webdav_first))
-            val config = root.forAccount(id)
-            check(client.getBytes(config, FILE, SealedVault.MAX_BYTES).getOrThrow() == null) {
+            val config = server().vaultFolder()
+            client.ensureRemoteDirectory(config).getOrThrow()
+            check(client.getBytes(config, vaultFile(id), SealedVault.MAX_BYTES).getOrThrow() == null) {
                 context.getString(R.string.pw_error_cloud_vault_exists)
             }
-            if (id != AccountIds.DEFAULT) registerAccount(root, id)
             val file = SealedVault.seal(id, salt, key, vault)
-            client.putBytes(config, FILE, file.encode().encodeToByteArray(), "application/json", "If-None-Match" to "*").getOrThrow()
+            client.putBytes(config, vaultFile(id), file.encode().encodeToByteArray(), "application/json", "If-None-Match" to "*").getOrThrow()
             dao(id).upsert(LocalVault(file, wrapped).entity())
             SyncResult(true, context.getString(R.string.pw_enabled_and_synced))
         } else {
@@ -223,7 +236,7 @@ class PasswordStore internal constructor(
         val file = SealedVault.seal(id, local.file.salt, key, changed)
         dao(id).upsert(LocalVault(file, local.wrapped, pending = true).entity())
         try {
-            sync(id, server(id))
+            sync(id, server())
             SyncResult(true, context.getString(R.string.pw_synced))
         } catch (e: CancellationException) {
             throw e
@@ -234,12 +247,13 @@ class PasswordStore internal constructor(
 
     internal suspend fun sync(
         id: String,
-        config: ResolvedWebDavCredentials,
+        root: ResolvedWebDavCredentials,
         restoreOnly: Boolean = false,
     ): SyncResult = withContext(Dispatchers.IO) {
+        val config = root.vaultFolder()
         val local = local(id)
         var tag: String? = null
-        val bytes = client.getBytes(config, FILE, SealedVault.MAX_BYTES) { tag = it }.getOrThrow()
+        val bytes = client.getBytes(config, vaultFile(id), SealedVault.MAX_BYTES) { tag = it }.getOrThrow()
         val remote = bytes?.let { SealedVault.decode(it.decodeToString()) }
         val downloaded = if (remote == null) 0 else 1
         var uploaded = 0
@@ -269,7 +283,8 @@ class PasswordStore internal constructor(
                 if (needsUpload && !restoreOnly) {
                     val condition = if (remote == null) "If-None-Match" to "*"
                         else tag?.takeUnless { it.startsWith("W/") }?.let { "If-Match" to it }
-                    client.putBytes(config, FILE, file.encode().encodeToByteArray(), "application/json", condition).getOrThrow()
+                    if (remote == null) client.ensureRemoteDirectory(config).getOrThrow()
+                    client.putBytes(config, vaultFile(id), file.encode().encodeToByteArray(), "application/json", condition).getOrThrow()
                     uploaded++
                 }
                 val next = LocalVault(file, local.wrapped, needsUpload && restoreOnly)

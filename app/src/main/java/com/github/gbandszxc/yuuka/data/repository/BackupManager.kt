@@ -1,0 +1,297 @@
+package com.github.gbandszxc.yuuka.data.repository
+
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import com.github.gbandszxc.yuuka.R
+import com.github.gbandszxc.yuuka.data.db.RegistryMetaDao
+import com.github.gbandszxc.yuuka.data.db.RegistryMetaEntity
+import com.github.gbandszxc.yuuka.data.db.SessionTabEntity
+import com.github.gbandszxc.yuuka.data.db.WebDavConfigEntity
+import com.github.gbandszxc.yuuka.data.sync.*
+import com.github.gbandszxc.yuuka.data.sync.BackupPart.*
+import java.io.File
+import java.security.MessageDigest
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+class BackupManager internal constructor(
+    private val context: Context,
+    private val repo: YuukaRepository,
+    private val cloud: CloudBackups,
+    private val mutex: Mutex,
+    private val meta: RegistryMetaDao,
+) {
+    internal var readTabs: (suspend (String) -> List<SessionTabEntity>?)? = null
+    internal var restoreTabs: (suspend (String, List<SessionTabEntity>) -> Unit)? = null
+
+    private data class Pending(
+        val summary: BackupSummary,
+        val bundle: BackupBundle,
+        val endpoint: String? = null,
+        val head: String? = null,
+    )
+
+    @Volatile private var pending: Pending? = null
+    private val cache get() = File(context.cacheDir, "webdav-current.zip")
+    private val device get() = Build.MODEL.ifBlank { Build.MANUFACTURER }
+
+    private fun fail(message: Int): Nothing = throw WebDavClientException(context.getString(message))
+
+    private suspend fun <T> operation(block: suspend () -> T): T = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            try {
+                repo.awaitInitialized()
+                block()
+            } catch (e: Exception) {
+                when (e) {
+                    is CancellationException, is BackupPasswordException, is GenerationChangedException,
+                    is WebDavClientException -> throw e
+                    is BackupConflictException -> fail(R.string.webdav_error_conflict)
+                    else -> fail(R.string.snapshot_failed)
+                }
+            }
+        }
+    }
+
+    private suspend fun credentials() = repo.getResolvedWebDavCredentials() ?: fail(R.string.webdav_error_not_configured)
+
+    private fun ResolvedWebDavCredentials.endpoint(): String {
+        val key = listOf(serverUrl.trimEnd('/'), username, remotePath.trim('/')).joinToString("\u0000")
+        return "snapshot.generation." + MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).hex()
+    }
+
+    private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
+
+    private fun File.sha256(): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        inputStream().buffered().use { stream ->
+            val buffer = ByteArray(65536)
+            while (true) {
+                val length = stream.read(buffer)
+                if (length < 0) break
+                digest.update(buffer, 0, length)
+            }
+        }
+        return digest.digest().hex()
+    }
+
+    private fun BackupBundle.summary(file: File, manual: Boolean) = BackupSummary(
+        UUID.randomUUID().toString(), createdAt, device, file.length(), file.sha256(),
+        BackupArchive.isEncrypted(file), active.size, counts(), manual,
+    )
+
+    private suspend fun remote(
+        config: ResolvedWebDavCredentials,
+        item: BackupSummary,
+        password: String?,
+    ): BackupBundle {
+        if (item.encrypted && password.isNullOrEmpty()) throw BackupPasswordException()
+        val file = cache
+        if (!file.isFile || file.length() != item.size || file.sha256() != item.sha256) cloud.download(config, item, file)
+        require(BackupArchive.isEncrypted(file) == item.encrypted)
+        val bundle = BackupArchive.read(file, password)
+        require(bundle.createdAt == item.createdAt && bundle.device == item.device && bundle.active.size == item.accounts)
+        require(bundle.counts() == item.counts && Vault !in item.counts)
+        return bundle
+    }
+
+    private suspend fun publish(
+        config: ResolvedWebDavCredentials,
+        index: CloudIndex,
+        bundle: BackupBundle,
+        password: String?,
+        manual: Boolean,
+        reset: Boolean,
+    ): CloudIndex {
+        require(password == null || password.length >= 8 && password.isNotBlank())
+        val file = cache
+        BackupArchive.write(file, bundle, password)
+        val item = bundle.summary(file, manual)
+        return cloud.publish(config, index, item, file, reset)
+    }
+
+    private suspend fun result(config: WebDavConfigEntity, message: Int): SyncResult {
+        val result = SyncResult(true, context.getString(message))
+        repo.backupConfig().upsert(config.copy(lastSyncAt = result.syncedAt, lastSyncStatus = result.message))
+        return result
+    }
+
+    suspend fun list(): List<BackupSummary> = operation { cloud.list(credentials()).backups }
+
+    suspend fun sync(password: String? = null, acceptGeneration: String? = null): SyncResult =
+        synchronize(password, acceptGeneration, manual = false)
+
+    suspend fun create(
+        password: String? = null,
+        includeTabs: Boolean = false,
+        overwrite: Boolean = false,
+        currentPassword: String? = null,
+    ): SyncResult = synchronize(currentPassword, null, manual = true, includeTabs, overwrite, password)
+
+    private suspend fun synchronize(
+        password: String?,
+        accepted: String?,
+        manual: Boolean,
+        includeTabs: Boolean = false,
+        overwrite: Boolean = false,
+        newPassword: String? = null,
+    ) = operation {
+        val config = credentials()
+        val settings = requireNotNull(repo.backupConfig().get())
+        val parts = settings.syncParts() + if (includeTabs) setOf(Tabs) else emptySet()
+        val index = cloud.list(config)
+        val head = index.backups.firstOrNull()
+        val local = BackupBundle(System.currentTimeMillis(), device, repo.backupAccounts(parts))
+        val generation = meta.getValue(config.endpoint())
+        if (!overwrite && head != null && generation != null && generation != index.generation && accepted != head.id) {
+            throw GenerationChangedException(head, local.counts())
+        }
+        val remote = head?.let { remote(config, it, password) }
+        val combined = local.copy(accounts = syncAccounts(local.accounts, remote?.accounts.orEmpty(), overwrite))
+        val changed = manual || combined.accounts != remote?.accounts
+        val next = if (changed) {
+            publish(config, index, combined, newPassword ?: password.takeIf { head?.encrypted == true }, manual, overwrite)
+        } else index
+        if (!overwrite) repo.applyBackup(combined.accounts, local.accounts, parts - Tabs)
+        meta.upsert(RegistryMetaEntity(config.endpoint(), next.generation))
+        var vaultPending = false
+        if (!manual) for (account in combined.active) {
+            try {
+                repo.passwords.sync(account.record.id, config)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                vaultPending = true
+            }
+        }
+        result(settings, when {
+            vaultPending -> R.string.snapshot_vault_pending
+            overwrite -> R.string.snapshot_overwritten
+            manual -> R.string.snapshot_created
+            else -> R.string.snapshot_synced
+        })
+    }
+
+    suspend fun export(uri: Uri, includeTabs: Boolean, includeVault: Boolean, password: String? = null) = operation {
+        require(password == null || password.length >= 8 && password.isNotBlank())
+        require(!includeVault || password != null)
+        val parts = standardParts.toMutableSet()
+        if (includeTabs) parts.add(Tabs)
+        if (includeVault) parts.add(Vault)
+        val file = File.createTempFile("export-", ".zip", context.cacheDir)
+        try {
+            val bundle = BackupBundle(System.currentTimeMillis(), device, repo.backupAccounts(parts))
+            BackupArchive.write(file, bundle, password)
+            requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { output ->
+                file.inputStream().use { it.copyTo(output) }
+            }
+            SyncResult(true, context.getString(R.string.snapshot_exported))
+        } finally {
+            file.delete()
+        }
+    }
+
+    suspend fun previewLocal(uri: Uri, password: String? = null): BackupPreview = operation {
+        val file = File.createTempFile("import-", ".zip", context.cacheDir)
+        try {
+            requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                file.outputStream().use { output ->
+                    val buffer = ByteArray(65536)
+                    var size = 0
+                    while (true) {
+                        val length = input.read(buffer)
+                        if (length < 0) break
+                        size += length
+                        if (size > BackupArchive.MAX_BYTES) fail(R.string.snapshot_large)
+                        output.write(buffer, 0, length)
+                    }
+                }
+            }
+            val bundle = BackupArchive.read(file, password)
+            if (Vault in bundle.counts()) require(BackupArchive.isEncrypted(file))
+            prepare(Pending(bundle.summary(file, true), bundle))
+        } finally {
+            file.delete()
+        }
+    }
+
+    suspend fun preview(id: String, password: String? = null): BackupPreview = operation {
+        val config = credentials()
+        val index = cloud.list(config)
+        val item = index.backups.firstOrNull { it.id == id } ?: throw BackupConflictException()
+        prepare(Pending(item, remote(config, item, password), config.endpoint(), index.backups.first().id))
+    }
+
+    private suspend fun prepare(value: Pending): BackupPreview {
+        val local = repo.backupAccounts(value.summary.counts.keys).associateBy { it.record.id }
+        val accounts = value.bundle.active.map { account ->
+            val record = account.record
+            BackupAccountPreview(record.id, record.nickname, account.counts(), local[record.id]?.counts().orEmpty())
+        }
+        pending = value
+        return BackupPreview(value.summary, accounts)
+    }
+
+    fun discardPreview(id: String) {
+        if (pending?.summary?.id == id) pending = null
+    }
+
+    suspend fun restore(
+        id: String,
+        accountIds: Set<String>,
+        parts: Set<BackupPart>,
+        replace: Boolean,
+        publish: Boolean = false,
+        currentPassword: String? = null,
+    ): SyncResult = operation {
+        val preview = pending?.takeIf { it.summary.id == id } ?: fail(R.string.snapshot_expired)
+        val cloudSource = preview.endpoint != null
+        require(!publish || cloudSource)
+        require(Vault !in parts || !cloudSource && replace)
+        val selected = preview.bundle.active.filter { it.record.id in accountIds }.map { account ->
+            val data = account.select(parts)
+            if (cloudSource || Userscripts !in data.parts) data
+            else data.copy(data = data.data.copy(userscripts = data.data.userscripts.map { it.copy(enabled = false) }))
+        }.filter { it.parts.isNotEmpty() }
+        require(selected.isNotEmpty())
+        val local = repo.backupAccounts(parts)
+        val existing = local.associateBy { it.record.id }
+        val updates = selected.map { account ->
+            val old = existing[account.record.id]?.takeIf { it.record.deletedAt == null }
+            old?.select(account.parts)?.receive(account, replace) ?: account
+        }
+        if (Vault in parts) for (account in updates) {
+            account.vault?.let { repo.passwords.checkImport(account.record.id, it) }
+        }
+        val config = if (cloudSource) credentials() else null
+        if (config != null) {
+            if (config.endpoint() != preview.endpoint) throw BackupConflictException()
+            val index = cloud.list(config)
+            val head = index.backups.firstOrNull() ?: throw BackupConflictException()
+            if (preview.head != head.id) throw BackupConflictException()
+            val next = if (publish) {
+                val base = if (head.id == id && !head.encrypted) preview.bundle else remote(config, head, currentPassword)
+                val accounts = base.accounts.associateBy { it.record.id }.toMutableMap()
+                for (update in updates) {
+                    val old = accounts[update.record.id]?.takeIf { it.record.deletedAt == null }
+                    accounts[update.record.id] = old?.receive(update, replace = true) ?: update
+                }
+                val bundle = BackupBundle(System.currentTimeMillis(), device, accounts.values.toList())
+                publish(config, index, bundle, currentPassword.takeIf { head.encrypted }, manual = true, reset = true)
+            } else index
+            repo.applyBackup(updates, local, parts)
+            if (publish || head.id == id && preview.bundle.active.all { it.record.id in accountIds && (it.parts intersect standardParts).all(parts::contains) }) {
+                meta.upsert(RegistryMetaEntity(config.endpoint(), next.generation))
+            }
+            result(requireNotNull(repo.backupConfig().get()), R.string.snapshot_restored)
+        } else {
+            repo.applyBackup(updates, local, parts)
+            SyncResult(true, context.getString(R.string.snapshot_restored))
+        }.also { discardPreview(id) }
+    }
+}

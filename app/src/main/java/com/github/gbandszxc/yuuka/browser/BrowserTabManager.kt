@@ -641,6 +641,36 @@ class BrowserTabManager(
         return withContext(Dispatchers.Default) { tabs.regularSession(selected) }
     }
 
+    suspend fun sessionForBackup(account: String): List<SessionTabEntity>? {
+        if (account == activeAccountId) return regularSession()
+        val session = accountSessions[account] ?: return null
+        return withContext(Dispatchers.Default) { session.tabs.regularSession(session.lastRegularId) }
+    }
+
+    fun restoreSession(account: String, restored: List<BrowserTabState>, selectedId: String?) {
+        val cached = accountSessions[account]
+        val current = if (account == activeAccountId) _tabs.value else cached?.tabs.orEmpty()
+        val incognito = current.filter { it.isIncognito }
+        val tabs = restored.ifEmpty { listOf(BrowserTabState(UUID.randomUUID().toString())) }
+        require(tabs.none { tab -> incognito.any { it.id == tab.id } })
+        val selected = selectedId?.takeIf { id -> tabs.any { it.id == id } } ?: tabs.first().id
+        if (account != activeAccountId) {
+            accountSessions[account] = AccountTabSession(tabs + incognito, selected, selected, hashMapOf(), emptyList())
+            return
+        }
+        for (tab in current.filterNot { it.isIncognito }) {
+            val pooled = liveWebViews.remove(tab.id) ?: continue
+            if (_activeTabId.value == tab.id) callbacks.onDetachWebViewFromTab(tab.id, pooled.webView)
+            destroyPooledWebView(pooled)
+        }
+        savedWebViewBundles.clear()
+        closedTabStack.clear()
+        _canReopenClosedTab.value = false
+        _sniffedMediaByTab.update { items -> items.filterKeys { key -> incognito.any { it.id == key } } }
+        _tabs.value = tabs + incognito
+        selectTab(selected)
+    }
+
     fun startSession(saved: List<BrowserTabState>, selectedId: String?, startUrl: String?, launchUrl: String?) {
         if (_tabs.value.isEmpty()) {
             _tabs.value = saved

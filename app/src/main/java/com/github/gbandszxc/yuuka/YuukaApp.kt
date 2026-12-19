@@ -422,6 +422,15 @@ class YuukaApp : Application() {
             userscriptBridge = webViewUserscriptBridge,
             initialAccountId = initialAccountId,
         )
+        repository.backups.readTabs = { id ->
+            withContext(Dispatchers.Main.immediate) { tabManager.sessionForBackup(id) }
+        }
+        repository.backups.restoreTabs = { id, tabs ->
+            val restored = withContext(Dispatchers.Default) { tabs.map { it.restoreTab() } }
+            withContext(Dispatchers.Main.immediate) {
+                tabManager.restoreSession(id, restored, tabs.firstOrNull { it.selected }?.id)
+            }
+        }
 
         appScope.launch {
             repository.passwords.states.collect { state ->

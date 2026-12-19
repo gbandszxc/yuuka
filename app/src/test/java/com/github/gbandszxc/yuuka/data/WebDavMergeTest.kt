@@ -5,71 +5,48 @@ import com.github.gbandszxc.yuuka.data.db.HistoryEntity
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.repository.HomeQuickDialPresets
 import com.github.gbandszxc.yuuka.data.repository.WallpaperSlot
-import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
+import com.github.gbandszxc.yuuka.data.sync.BackupAccount
+import com.github.gbandszxc.yuuka.data.sync.BackupPart
+import com.github.gbandszxc.yuuka.data.sync.syncAccounts
+import com.github.gbandszxc.yuuka.data.sync.select
 import com.github.gbandszxc.yuuka.data.sync.SyncedWallpaper
-import com.github.gbandszxc.yuuka.data.sync.WebDavClient
-import com.github.gbandszxc.yuuka.data.sync.WebDavSyncScope
+
 import com.github.gbandszxc.yuuka.data.sync.WebDavSyncSnapshot
 import com.github.gbandszxc.yuuka.data.sync.AccountSyncRecord
 import com.github.gbandszxc.yuuka.data.sync.HomeWallpaperSyncPayload
 import com.github.gbandszxc.yuuka.data.sync.SyncedSetting
 import com.github.gbandszxc.yuuka.data.sync.UserProfileSyncPayload
 import com.github.gbandszxc.yuuka.data.sync.WebDavSyncEngine
-import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
+
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import org.junit.Test
 
 class WebDavMergeTest {
-    private val server = ResolvedWebDavCredentials("https://example.org/", "", "", "")
-    private val scope = WebDavSyncScope(false, false, false, false, syncHistory = false)
-    private val empty = WebDavSyncSnapshot(emptyMap(), emptyList(), UserProfileSyncPayload("", "", null, 0), null, emptyList())
+    private val empty = WebDavSyncSnapshot()
+    private val record = AccountSyncRecord("default", "Yuuka", "", null, 0, 1, 0)
+    private fun home(data: WebDavSyncSnapshot) = BackupAccount(record, setOf(BackupPart.Home), data)
     private val defaults = listOf(
         QuickDialEntity("qd_bookmarks", "书签", HomeQuickDialPresets.URL_BOOKMARKS, 0),
         QuickDialEntity("qd_history", "History", HomeQuickDialPresets.URL_HISTORY, 1),
     )
 
-    private fun syncEngine(cloud: MutableMap<String, ByteArray>): WebDavSyncEngine {
-        val client = OkHttpClient.Builder().addInterceptor { chain ->
-            val request = chain.request()
-            val name = request.url.pathSegments.last()
-            if (request.method == "PUT") cloud[name] = Buffer().also { request.body!!.writeTo(it) }.readByteArray()
-            val bytes = cloud[name]
-            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
-                .code(if (bytes == null) 404 else 200).message("OK")
-                .body((bytes ?: byteArrayOf()).toResponseBody()).build()
-        }.build()
-        return WebDavSyncEngine(WebDavClient(client))
-    }
-
     @Test
-    fun freshHomeAdoptsExistingCloudLayoutWithoutWritingDefaultsBack() = runBlocking {
-        val cloud = mutableMapOf<String, ByteArray>()
-        val engine = syncEngine(cloud)
-        val fresh = empty.copy(quickDials = defaults)
-        val file = WebDavSyncEngine.FILE_QUICK_DIALS
+    fun freshHomeAdoptsExistingCloudLayoutWithoutWritingDefaultsBack() {
+        val fresh = home(empty.copy(quickDials = defaults))
         val custom = listOf(
             QuickDialEntity("video", "Videos", "https://video.test/", 0, 30),
             defaults[1].copy(id = "history", position = 1, updatedAt = 20),
             defaults[0].copy(id = "books", title = "Favorites", position = 2, updatedAt = 10, favicon = "custom"),
         )
-        assertEquals(defaults, engine.syncBidirectional(server, scope, fresh).getOrThrow().snapshot.quickDials)
+        assertEquals(listOf(fresh), syncAccounts(listOf(fresh), emptyList(), false))
         for (layout in listOf(custom, custom.take(1), emptyList())) {
-            cloud[file] = WebDavSyncEngine.serializeQuickDialsJson(layout).toByteArray()
-            val first = engine.syncBidirectional(server, scope, fresh).getOrThrow()
-            assertEquals(layout, first.snapshot.quickDials)
-            assertEquals(0, first.uploadedCount)
-            assertEquals(0, engine.syncBidirectional(server, scope, first.snapshot).getOrThrow().uploadedCount)
+            val original = home(empty.copy(quickDials = layout))
+            val first = syncAccounts(listOf(fresh), listOf(original), false)
+            assertEquals(listOf(original), first)
+            assertEquals(first, syncAccounts(first, first, false))
         }
-        cloud[file] = "{}".toByteArray()
-        assertEquals(true, engine.syncBidirectional(server, scope, fresh).isFailure)
-        assertEquals("{}", cloud.getValue(file).decodeToString())
     }
 
     @Test
@@ -91,31 +68,23 @@ class WebDavMergeTest {
     }
 
     @Test
-    fun legacyWallpaperAndEachOrientationSyncIndependently() = runBlocking {
-        val cloud = mutableMapOf(
-            "home_wallpaper.json" to """{"fileName":"home_wallpaper.jpg","updatedAt":2}""".toByteArray(),
-            "home_wallpaper.jpg" to byteArrayOf(42),
-        )
-        val engine = syncEngine(cloud)
+    fun eachWallpaperSyncsIndependentlyAndExcludedCategoriesSurviveReplacement() {
         val phone = WallpaperSlot.forScreen(390, false)
         val tablet = WallpaperSlot.forScreen(600, true)
         val others = listOf(WallpaperSlot.forScreen(390, true), WallpaperSlot.forScreen(600, false), tablet)
         val local = empty.copy(wallpapers = others.associateWith { slot ->
             SyncedWallpaper(HomeWallpaperSyncPayload(slot.fileName, 3, slot, 80), slot.id.toByteArray())
         })
-        val result = engine.syncBidirectional(server, scope, local).getOrThrow().snapshot
-        assertEquals(4, result.wallpapers.size)
-        assertEquals(SyncedWallpaper(HomeWallpaperSyncPayload(phone.fileName, 2), byteArrayOf(42)), result.wallpapers[phone])
-        assertEquals(true, cloud.getValue("home_wallpaper.json").decodeToString().contains("phone_portrait"))
-        assertEquals(local.wallpapers, result.wallpapers - phone)
+        val wall = SyncedWallpaper(HomeWallpaperSyncPayload(phone.fileName, 2), byteArrayOf(42))
+        val saved = home(empty.copy(wallpapers = mapOf(phone to wall)))
+        val merged = syncAccounts(listOf(home(local)), listOf(saved), false).single()
+        assertEquals(local.wallpapers + (phone to wall), merged.data.wallpapers)
         val removal = SyncedWallpaper(HomeWallpaperSyncPayload(null, 5, tablet), null)
-        val removed = result.copy(wallpapers = result.wallpapers + (tablet to removal))
-        engine.uploadBackup(server, scope, removed).getOrThrow()
-        assertEquals(removed.wallpapers, engine.restoreBackup(server, scope, empty).getOrThrow().snapshot.wallpapers)
-        assertEquals(removed.wallpapers, engine.syncBidirectional(server, scope, result).getOrThrow().snapshot.wallpapers)
-        cloud.remove(phone.fileName)
-        assertEquals(true, engine.restoreBackup(server, scope, empty).isFailure)
-        assertEquals(empty, engine.syncBidirectional(server, scope.copy(syncHome = false), empty).getOrThrow().snapshot)
+        val removed = home(merged.data.copy(wallpapers = merged.data.wallpapers + (tablet to removal)))
+        assertEquals(removed, syncAccounts(listOf(merged), listOf(removed), false).single())
+        val ignored = merged.select(emptySet())
+        assertEquals(removed, syncAccounts(listOf(ignored), listOf(removed), true).single())
+        assertEquals(home(empty), syncAccounts(listOf(home(empty)), listOf(removed), true).single())
     }
 
     @Test

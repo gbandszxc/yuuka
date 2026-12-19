@@ -1,0 +1,11 @@
+<resources>
+    <string name="snapshot_failed">Backup failed. Check the file format, integrity and free space.</string>
+    <string name="snapshot_vault_pending">Browser data synced. Check your password vault and network connection, then retry password sync.</string>
+    <string name="snapshot_overwritten">Cloud data replaced</string>
+    <string name="snapshot_created">Cloud backup created</string>
+    <string name="snapshot_synced">Sync complete</string>
+    <string name="snapshot_exported">Backup exported</string>
+    <string name="snapshot_large">Backup exceeds 128 MB</string>
+    <string name="snapshot_expired">Preview expired. Select the backup again.</string>
+    <string name="snapshot_restored">Selected data restored</string>
+</resources>

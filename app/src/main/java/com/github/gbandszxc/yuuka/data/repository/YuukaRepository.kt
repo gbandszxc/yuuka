@@ -23,7 +23,11 @@ import com.github.gbandszxc.yuuka.data.db.UserscriptValueEntity
 import com.github.gbandszxc.yuuka.data.db.WebDavConfigEntity
 import com.github.gbandszxc.yuuka.data.db.YuukaDatabase
 import com.github.gbandszxc.yuuka.data.sync.AccountSyncRecord
-import com.github.gbandszxc.yuuka.data.sync.AccountsManifestSyncResult
+import com.github.gbandszxc.yuuka.data.sync.BackupAccount
+import com.github.gbandszxc.yuuka.data.sync.BackupPart
+import com.github.gbandszxc.yuuka.data.sync.BackupPart.*
+import com.github.gbandszxc.yuuka.data.sync.CloudBackups
+import com.github.gbandszxc.yuuka.data.sync.select
 import com.github.gbandszxc.yuuka.data.sync.HomeWallpaperSyncPayload
 import com.github.gbandszxc.yuuka.data.sync.SyncedWallpaper
 import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
@@ -31,9 +35,7 @@ import com.github.gbandszxc.yuuka.data.sync.SyncedSetting
 import com.github.gbandszxc.yuuka.data.sync.UserProfileSyncPayload
 import com.github.gbandszxc.yuuka.data.sync.WebDavClient
 import com.github.gbandszxc.yuuka.data.sync.WebDavClientException
-import com.github.gbandszxc.yuuka.data.sync.WebDavSyncEngine
-import com.github.gbandszxc.yuuka.data.sync.WebDavSyncOutcome
-import com.github.gbandszxc.yuuka.data.sync.WebDavSyncScope
+
 import com.github.gbandszxc.yuuka.data.sync.WebDavSyncSnapshot
 import com.github.gbandszxc.yuuka.i18n.AppLocale
 import java.io.File
@@ -66,7 +68,7 @@ class YuukaRepository(context: Context) {
     private val legacyWallpaperDir = File(appContext.filesDir, WALLPAPERS_DIR).apply { mkdirs() }
     private val accountsRootDir = File(appContext.filesDir, ACCOUNTS_DIR).apply { mkdirs() }
     private val webDavClient = WebDavClient(context = appContext)
-    private val webDavSyncEngine = WebDavSyncEngine(webDavClient, context = appContext)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val initMutex = Mutex()
@@ -83,13 +85,8 @@ class YuukaRepository(context: Context) {
     val activeAccountId: StateFlow<String> = _activeAccountId.asStateFlow()
     val passwords = PasswordStore(
         appContext, activeAccountId, { dbFor(it).settingDao() }, ::getResolvedWebDavCredentials, webDavClient, syncMutex,
-    ) { config, id ->
-        val account = registryDb.accountDao().getById(id) ?: error(appContext.getString(R.string.repo_account_not_found))
-        val manifest = webDavSyncEngine.syncAccountsManifest(config, listOf(account.syncRecord())).getOrThrow()
-        check(manifest.accounts.any { it.id == id && it.deletedAt == null }) {
-            appContext.getString(R.string.repo_cloud_account_deleted)
-        }
-    }
+    )
+    val backups = BackupManager(appContext, this, CloudBackups(webDavClient), syncMutex, registryDb.metaDao())
 
     val settings: StateFlow<BrowserSettings> = observeSettings()
         .stateIn(scope, SharingStarted.Eagerly, BrowserSettings())
@@ -885,7 +882,7 @@ class YuukaRepository(context: Context) {
         this?.takeIf { it.serverUrl == serverUrl.trim() && it.username == username.trim() }
             ?.encryptedPassword.orEmpty()
 
-    private suspend fun getResolvedWebDavCredentials(): ResolvedWebDavCredentials? {
+    internal suspend fun getResolvedWebDavCredentials(): ResolvedWebDavCredentials? {
         val entity = globalDb().webDavConfigDao().get() ?: return null
         if (entity.serverUrl.isBlank()) return null
         return ResolvedWebDavCredentials(
@@ -908,7 +905,7 @@ class YuukaRepository(context: Context) {
         syncUserscripts: Boolean,
         syncHome: Boolean = true,
         syncHistory: Boolean = true,
-    ) {
+    ) = syncMutex.withLock {
         val dao = globalDb().webDavConfigDao()
         val existing = dao.get()
         val encryptedPassword = when {
@@ -958,151 +955,65 @@ class YuukaRepository(context: Context) {
         )
     }
 
-    suspend fun syncNow(): SyncResult {
-        return executeSync(
-            manifestOp = { creds, local -> webDavSyncEngine.syncAccountsManifest(creds, local) },
-            accountOp = { creds, syncScope, snapshot ->
-                webDavSyncEngine.syncBidirectional(creds, syncScope, snapshot)
-            },
-        )
-    }
+    internal fun backupConfig() = globalDb().webDavConfigDao()
 
-    suspend fun uploadToWebDav(): SyncResult {
-        return executeSync(
-            manifestOp = { creds, local -> webDavSyncEngine.uploadAccountsManifest(creds, local) },
-            accountOp = { creds, syncScope, snapshot ->
-                webDavSyncEngine.uploadBackup(creds, syncScope, snapshot)
-            },
-        )
-    }
-
-    suspend fun restoreFromWebDav(): SyncResult {
-        return executeSync(
-            restoreOnly = true,
-            manifestOp = { creds, local -> webDavSyncEngine.restoreAccountsManifest(creds, local) },
-            accountOp = { creds, syncScope, snapshot ->
-                webDavSyncEngine.restoreBackup(creds, syncScope, snapshot)
-            },
-        )
-    }
-
-    private fun AccountEntity.syncRecord() = AccountSyncRecord(
-        id, nickname, bio, avatarFileName, position, createdAt, updatedAt, deletedAt,
-    )
-
-    private suspend fun executeSync(
-        restoreOnly: Boolean = false,
-        manifestOp: suspend (
-            ResolvedWebDavCredentials,
-            List<AccountSyncRecord>,
-        ) -> Result<AccountsManifestSyncResult>,
-        accountOp: suspend (
-            ResolvedWebDavCredentials,
-            WebDavSyncScope,
-            WebDavSyncSnapshot,
-        ) -> Result<WebDavSyncOutcome>,
-    ): SyncResult {
-        ensureInitialized()
-        return syncMutex.withLock {
-            val configDao = globalDb().webDavConfigDao()
-            val config = configDao.get()
-                ?: return@withLock SyncResult(
-                    success = false,
-                    message = appContext.getString(R.string.webdav_error_not_configured),
-                )
-            if (config.serverUrl.isBlank()) {
-                return@withLock SyncResult(
-                    success = false,
-                    message = appContext.getString(R.string.webdav_error_empty_url),
-                )
-            }
-
-            val rootCredentials = ResolvedWebDavCredentials(
-                serverUrl = config.serverUrl,
-                remotePath = config.remotePath,
-                username = config.username,
-                password = SecretCrypto.webDav.decrypt(config.encryptedPassword),
+    internal suspend fun backupAccounts(parts: Set<BackupPart>): List<BackupAccount> {
+        awaitInitialized()
+        return registryDb.accountDao().getAll().map { account ->
+            val record = AccountSyncRecord(
+                account.id, account.nickname, if (Profile in parts) account.bio else "",
+                account.avatarFileName.takeIf { Profile in parts },
+                account.position, account.createdAt, account.updatedAt, account.deletedAt,
             )
-            val syncScope = WebDavSyncScope(
-                syncSettings = config.syncSettings,
-                syncBookmarks = config.syncBookmarks,
-                syncProfile = config.syncProfile,
-                syncUserscripts = config.syncUserscripts,
-                syncHome = config.syncHome,
-                syncHistory = config.syncHistory,
-            )
-
-            val localAccounts = registryDb.accountDao().getAll().map { it.syncRecord() }
-            val manifestResult = manifestOp(rootCredentials, localAccounts).getOrElse { error ->
-                val message = webDavErrorMessage(error, R.string.webdav_error_sync_failed)
-                configDao.upsert(config.copy(lastSyncStatus = message))
-                return@withLock SyncResult(success = false, message = message)
-            }
-
-            reconcileSyncedAccounts(manifestResult.accounts)
-
-            val activeAccounts = registryDb.accountDao().getActive()
-            var totalUploaded = manifestResult.uploadedCount
-            var totalDownloaded = manifestResult.downloadedCount
-            var latestSyncedAt = System.currentTimeMillis()
-
-            for (account in activeAccounts) {
-                if (!AccountIds.isValid(account.id)) continue
-                val accountCreds = rootCredentials.forAccount(account.id)
-                val outcome = try {
-                    val local = buildLocalSnapshot(account.id, syncScope.syncHome)
-                    val result = accountOp(accountCreds, syncScope, local).getOrThrow()
-                    applySyncedSnapshot(account.id, result.snapshot, syncScope, local)
-                    result
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (error: Exception) {
-                    val message = webDavErrorMessage(error, R.string.webdav_error_sync_failed)
-                    configDao.upsert(config.copy(lastSyncStatus = message))
-                    return@withLock SyncResult(success = false, message = message)
-                }
-                val vault = try {
-                    passwords.sync(account.id, accountCreds, restoreOnly)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    val message = if (e is IllegalStateException) e.message.orEmpty()
-                        else appContext.getString(R.string.webdav_error_vault_sync_failed)
-                    configDao.upsert(config.copy(lastSyncStatus = message))
-                    return@withLock SyncResult(false, message)
-                }
-                totalUploaded += outcome.uploadedCount + vault.uploadedCount
-                totalDownloaded += outcome.downloadedCount + vault.downloadedCount
-                latestSyncedAt = outcome.syncedAt
-            }
-
-            val summary = if (activeAccounts.size > 1) {
-                appContext.getString(
-                    R.string.webdav_sync_summary_multi,
-                    activeAccounts.size,
-                    totalUploaded,
-                    totalDownloaded,
-                )
+            if (account.deletedAt != null) {
+                BackupAccount(record, emptySet(), WebDavSyncSnapshot())
             } else {
-                appContext.getString(
-                    R.string.webdav_sync_summary_single,
-                    totalUploaded,
-                    totalDownloaded,
-                )
+                val vault = if (Vault in parts) passwords.exportSealed(account.id) else null
+                val tabs = if (Tabs in parts) {
+                    backups.readTabs?.invoke(account.id) ?: dbFor(account.id).sessionTabDao().load()
+                } else emptyList()
+                val selected = if (vault == null) parts - Vault else parts
+                BackupAccount(record, selected, buildLocalSnapshot(account.id, selected), tabs, vault)
             }
-            configDao.upsert(
-                config.copy(
-                    lastSyncAt = latestSyncedAt,
-                    lastSyncStatus = summary,
-                ),
-            )
-            SyncResult(
-                success = true,
-                message = summary,
-                syncedAt = latestSyncedAt,
-                uploadedCount = totalUploaded,
-                downloadedCount = totalDownloaded,
-            )
+        }
+    }
+
+    internal suspend fun applyBackup(
+        incoming: List<BackupAccount>,
+        before: List<BackupAccount>,
+        parts: Set<BackupPart>,
+    ) {
+        val previous = before.associateBy { it.record.id }
+        val changes = incoming.map { it.select(parts) }.filter { it != previous[it.record.id]?.select(parts) }
+        for (account in changes) {
+            val id = account.record.id
+            account.vault?.let { passwords.checkImport(id, it) }
+            val data = account.data
+            for (bytes in data.wallpapers.values.mapNotNull { it.bytes } + listOfNotNull(data.avatarBytes)) {
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    throw WebDavClientException(appContext.getString(R.string.webdav_wallpaper_error))
+                }
+            }
+        }
+        for (account in changes) {
+            val id = account.record.id
+            val old = previous[id]
+            val record = if (old != null && Profile !in account.parts && account.record.deletedAt == null) {
+                old.record.copy(deletedAt = null)
+            } else account.record
+            reconcileSyncedAccounts(listOf(record))
+            if (record.deletedAt != null) continue
+            val baseline = old?.takeIf { it.record.deletedAt == null }?.data ?: buildLocalSnapshot(id, account.parts)
+            applySyncedSnapshot(id, account.data, account.parts, baseline)
+            account.vault?.let { passwords.importSealed(id, it) }
+            if (Tabs in account.parts) {
+                settingsMutex.withLock {
+                    if (getCurrentSettings(id).startupMode == StartupMode.Restore) dbFor(id).sessionTabDao().replace(account.tabs)
+                    backups.restoreTabs?.invoke(id, account.tabs)
+                }
+            }
         }
     }
 
@@ -1142,26 +1053,21 @@ class YuukaRepository(context: Context) {
         }
     }
 
-    private suspend fun buildLocalSnapshot(accountId: String, syncHome: Boolean): WebDavSyncSnapshot {
+    private suspend fun buildLocalSnapshot(accountId: String, parts: Set<BackupPart>): WebDavSyncSnapshot {
         val db = dbFor(accountId)
-        val settingEntities = db.settingDao().getAll()
-        val settingsMap = mapEntitiesToSyncedSettings(settingEntities)
-        val bookmarks = db.bookmarkDao().getAll()
-        val profileEntity = db.userProfileDao().get()
-        val avatarBytes = withContext(Dispatchers.IO) {
-            profileEntity?.avatarFileName?.let { fileName ->
-                getAvatarFile(fileName, accountId)?.takeIf { it.exists() }?.readBytes()
-            }
-        }
+        val settingsMap = if (Settings in parts) mapEntitiesToSyncedSettings(db.settingDao().getAll()) else emptyMap()
+        val bookmarks = if (Bookmarks in parts) db.bookmarkDao().getAll() else emptyList()
+        val profileEntity = if (Profile in parts) db.userProfileDao().get() else null
+        val avatarBytes = profileEntity?.avatarFileName?.let { getAvatarFile(it, accountId)?.readBytes() }
         val profilePayload = UserProfileSyncPayload(
-            nickname = profileEntity?.nickname ?: "Yuuka",
+            nickname = profileEntity?.nickname.orEmpty(),
             bio = profileEntity?.bio ?: "",
-            avatarFileName = profileEntity?.avatarFileName,
+            avatarFileName = profileEntity?.avatarFileName?.takeIf { avatarBytes != null },
             updatedAt = profileEntity?.updatedAt ?: 0L,
         )
-        val userscripts = db.userscriptDao().getAll()
-        val quickDials = db.quickDialDao().getAll()
-        val wallpapers = if (!syncHome) emptyMap() else withContext(Dispatchers.IO) {
+        val userscripts = if (Userscripts in parts) db.userscriptDao().getAll() else emptyList()
+        val quickDials = if (Home in parts) db.quickDialDao().getAll() else emptyList()
+        val wallpapers = if (Home !in parts) emptyMap() else withContext(Dispatchers.IO) {
             settingsMutex.withLock {
                 getCurrentSettings(accountId).wallpapers.mapValues { (slot, wall) ->
                     val bytes = getWallpaperFile(wall.fileName, accountId)?.readBytes()
@@ -1170,7 +1076,7 @@ class YuukaRepository(context: Context) {
                 }
             }
         }
-        val history = db.historyDao().getAll()
+        val history = if (History in parts) db.historyDao().getAll().map { it.copy(id = 0L) } else emptyList()
         return WebDavSyncSnapshot(
             settings = settingsMap,
             bookmarks = bookmarks,
@@ -1186,11 +1092,11 @@ class YuukaRepository(context: Context) {
     private suspend fun applySyncedSnapshot(
         accountId: String,
         snapshot: WebDavSyncSnapshot,
-        syncScope: WebDavSyncScope,
+        parts: Set<BackupPart>,
         previous: WebDavSyncSnapshot,
     ) {
         val db = dbFor(accountId)
-        if (syncScope.syncSettings) {
+        if (Settings in parts) {
             settingsMutex.withLock {
                 val current = mapEntitiesToSyncedSettings(db.settingDao().getAll())
                 val upserts = mutableListOf<SettingEntity>()
@@ -1204,10 +1110,10 @@ class YuukaRepository(context: Context) {
                 }
             }
         }
-        if (syncScope.syncBookmarks) {
+        if (Bookmarks in parts && snapshot.bookmarks != previous.bookmarks) {
             db.bookmarkDao().replaceAll(snapshot.bookmarks)
         }
-        if (syncScope.syncProfile) {
+        if (Profile in parts && (snapshot.profile != previous.profile || !snapshot.avatarBytes.contentEquals(previous.avatarBytes))) {
             val safeAvatarName = if (snapshot.profile.avatarFileName != null && snapshot.avatarBytes != null) {
                 val name = sanitizeFileName(snapshot.profile.avatarFileName, DEFAULT_AVATAR_NAME)
                 withContext(Dispatchers.IO) {
@@ -1249,10 +1155,10 @@ class YuukaRepository(context: Context) {
                 ),
             )
         }
-        if (syncScope.syncUserscripts) {
+        if (Userscripts in parts && snapshot.userscripts != previous.userscripts) {
             db.userscriptDao().replaceAll(snapshot.userscripts)
         }
-        if (syncScope.syncHome) {
+        if (Home in parts) {
             db.quickDialDao().applySync(previous.quickDials, snapshot.quickDials)
             db.settingDao().upsert(SettingEntity(KEY_QUICK_DIAL_SEEDED, "true"))
 
@@ -1260,19 +1166,13 @@ class YuukaRepository(context: Context) {
                 settingsMutex.withLock {
                     val current = getCurrentSettings(accountId)
                     val updated = current.wallpapers.toMutableMap()
-                    val changed = snapshot.wallpapers.filter { (slot, image) ->
+                    val changed = (snapshot.wallpapers.keys + previous.wallpapers.keys).mapNotNull { slot ->
                         val before = previous.wallpapers[slot]
-                        image != before && current.wallpapers[slot]?.updatedAt == before?.meta?.updatedAt
+                        val image = snapshot.wallpapers[slot]
+                        if (image == before || current.wallpapers[slot]?.updatedAt != before?.meta?.updatedAt) null
+                        else slot to (image ?: SyncedWallpaper(HomeWallpaperSyncPayload(null, 0, slot), null))
                     }
                     if (changed.isEmpty()) return@withLock
-                    for (image in changed.values) {
-                        val bytes = image.bytes ?: continue
-                        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-                            throw WebDavClientException(appContext.getString(R.string.webdav_wallpaper_error))
-                        }
-                    }
                     for ((slot, image) in changed) {
                         val meta = image.meta
                         image.bytes?.let { writeWallpaper(resolveSafeWallpaperFile(slot.fileName, accountId), it) }
@@ -1286,7 +1186,7 @@ class YuukaRepository(context: Context) {
                 }
             }
         }
-        if (syncScope.syncHistory) {
+        if (History in parts && snapshot.history != previous.history) {
             db.historyDao().replaceAll(snapshot.history)
         }
     }

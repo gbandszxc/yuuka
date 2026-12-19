@@ -26,7 +26,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class BackupArchiveTest {
-    private val root = File(System.getProperty("user.dir")).let { if (it.name == "app") it.parentFile else it }
+    private val root = File("").absoluteFile.let { if (it.name == "app") it.parentFile else it }
     private val file = File.createTempFile("archive-", ".zip", File(root, "tmp").apply { mkdirs() })
     private val account = AccountSyncRecord("acc_work", "工作", "", "avatar.webp", 1, 12, 13)
     private val data = WebDavSyncSnapshot(

@@ -79,7 +79,7 @@ class CloudBackupsTest {
     }.build()))
 
     private fun tempFile(): File {
-        val root = File(System.getProperty("user.dir")).let { if (it.name == "app") it.parentFile else it }
+        val root = File("").absoluteFile.let { if (it.name == "app") it.parentFile else it }
         return File.createTempFile("cloud-", ".zip", File(root, "tmp").apply { mkdirs() })
     }
 
