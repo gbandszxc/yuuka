@@ -51,7 +51,6 @@ data class WebViewDiagnostics(
     val signingSha256: String?,
     val providerType: WebViewProviderType,
     val features: Map<String, Boolean>,
-    val upgradabilitySummary: String,
     val isMultiProcessEnabled: Boolean = false,
 )
 
@@ -76,7 +75,6 @@ enum class WebViewCandidateVerdict {
 
 data class WebViewCandidateVerdictInfo(
     val verdict: WebViewCandidateVerdict,
-    val summary: String,
     val majorVersion: Int,
     val requiresProviderSwitch: Boolean,
 )
@@ -130,7 +128,6 @@ fun evaluateWebViewCandidate(
     if (candidate.packageName.isBlank() || candidate.versionCode <= 0L) {
         return WebViewCandidateVerdictInfo(
             verdict = WebViewCandidateVerdict.InvalidArchive,
-            summary = "Invalid WebView package archive",
             majorVersion = major,
             requiresProviderSwitch = false,
         )
@@ -144,7 +141,6 @@ fun evaluateWebViewCandidate(
     ) {
         return WebViewCandidateVerdictInfo(
             verdict = WebViewCandidateVerdict.AbiIncompatible,
-            summary = "Archive ABI (${candidate.supportedAbis.joinToString()}) incompatible with device (${deviceAbis.joinToString()})",
             majorVersion = major,
             requiresProviderSwitch = false,
         )
@@ -153,7 +149,6 @@ fun evaluateWebViewCandidate(
     if (current.packageName.isNullOrBlank() || current.health == WebViewHealth.Missing) {
         return WebViewCandidateVerdictInfo(
             verdict = WebViewCandidateVerdict.CanSwitchProvider,
-            summary = "System WebView missing; install ${candidate.packageName} ($major)",
             majorVersion = major,
             requiresProviderSwitch = true,
         )
@@ -168,7 +163,6 @@ fun evaluateWebViewCandidate(
         ) {
             return WebViewCandidateVerdictInfo(
                 verdict = WebViewCandidateVerdict.SignatureMismatch,
-                summary = "Signing certificate mismatch with installed ${current.packageName}",
                 majorVersion = major,
                 requiresProviderSwitch = false,
             )
@@ -176,14 +170,12 @@ fun evaluateWebViewCandidate(
         if (candidate.versionCode <= current.versionCode) {
             return WebViewCandidateVerdictInfo(
                 verdict = WebViewCandidateVerdict.DowngradeOrSame,
-                summary = "Candidate versionCode ${candidate.versionCode} is not newer than ${current.versionCode}",
                 majorVersion = major,
                 requiresProviderSwitch = false,
             )
         }
         return WebViewCandidateVerdictInfo(
             verdict = WebViewCandidateVerdict.CanOverwrite,
-            summary = "Ready to upgrade ${current.packageName} (${current.majorVersion} -> $major)",
             majorVersion = major,
             requiresProviderSwitch = false,
         )
@@ -191,7 +183,6 @@ fun evaluateWebViewCandidate(
 
     return WebViewCandidateVerdictInfo(
         verdict = WebViewCandidateVerdict.CanSwitchProvider,
-        summary = "Install side-by-side provider ${candidate.packageName} ($major) and switch in WebView settings",
         majorVersion = major,
         requiresProviderSwitch = true,
     )
@@ -247,7 +238,6 @@ object WebViewInspector {
                 signingSha256 = null,
                 providerType = WebViewProviderType.Unknown,
                 features = features,
-                upgradabilitySummary = "System WebView unavailable",
                 isMultiProcessEnabled = isMultiProcess,
             )
         }
@@ -270,7 +260,6 @@ object WebViewInspector {
         }
         val providerType = classifyProvider(fullInfo.packageName)
         val signingSha256 = extractSigningSha256(fullInfo)
-        val summary = buildUpgradabilitySummary(fullInfo.packageName, major, health, providerType)
 
         return WebViewDiagnostics(
             packageName = fullInfo.packageName,
@@ -282,7 +271,6 @@ object WebViewInspector {
             signingSha256 = signingSha256,
             providerType = providerType,
             features = features,
-            upgradabilitySummary = summary,
             isMultiProcessEnabled = isMultiProcess,
         )
     }
@@ -711,22 +699,6 @@ object WebViewInspector {
             packageName.startsWith("com.huawei.") ||
             packageName.startsWith("com.oplus.") -> WebViewProviderType.Oem
         else -> WebViewProviderType.Unknown
-    }
-
-    private fun buildUpgradabilitySummary(
-        packageName: String,
-        major: Int,
-        health: WebViewHealth,
-        providerType: WebViewProviderType,
-    ): String {
-        val label = when (providerType) {
-            WebViewProviderType.Google -> "Google WebView"
-            WebViewProviderType.Aosp -> "AOSP WebView"
-            WebViewProviderType.Oem -> "OEM WebView"
-            WebViewProviderType.Custom -> "Custom WebView"
-            WebViewProviderType.Unknown -> packageName
-        }
-        return "$label v$major (${health.name})"
     }
 
     private fun queryDisplayName(context: Context, uri: Uri): String? = runCatching {

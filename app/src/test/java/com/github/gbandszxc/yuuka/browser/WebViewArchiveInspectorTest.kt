@@ -24,7 +24,6 @@ class WebViewArchiveInspectorTest {
         signingSha256 = signingSha256,
         providerType = WebViewProviderType.Google,
         features = emptyMap(),
-        upgradabilitySummary = "Google WebView",
     )
 
     @Test

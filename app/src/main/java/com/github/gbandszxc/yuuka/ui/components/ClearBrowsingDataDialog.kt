@@ -21,9 +21,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.webkit.WebViewFeature
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.browser.fullSiteDomain
 import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
@@ -56,46 +58,55 @@ fun ClearBrowsingDataDialog(
     }
 
     val options = listOfNotNull(
-        if (incognito) null else ClearDataOption("浏览历史", selection.clearHistory) {
+        if (incognito) null else ClearDataOption(stringResource(R.string.clear_data_history), selection.clearHistory) {
             it.copy(clearHistory = !it.clearHistory)
         },
-        ClearDataOption(if (site != null && fullDomain == null) "网页离线缓存" else "网页缓存", selection.clearCache) {
+        ClearDataOption(
+            stringResource(if (site != null && fullDomain == null) R.string.clear_data_offline_cache else R.string.clear_data_cache),
+            selection.clearCache,
+        ) {
             it.copy(clearCache = !it.clearCache)
         },
-        ClearDataOption("Cookie 与登录状态", selection.clearCookies) {
+        ClearDataOption(stringResource(R.string.clear_data_cookies), selection.clearCookies) {
             it.copy(clearCookies = !it.clearCookies)
         },
-        ClearDataOption("站点存储数据", selection.clearSiteStorage) {
+        ClearDataOption(stringResource(R.string.clear_data_site_storage), selection.clearSiteStorage) {
             it.copy(clearSiteStorage = !it.clearSiteStorage)
         },
-        ClearDataOption(if (site == null) "表单自动填充" else "表单自动填充提示", selection.clearFormData) {
+        ClearDataOption(
+            stringResource(if (site == null) R.string.clear_data_form_autofill else R.string.clear_data_form_hints),
+            selection.clearFormData,
+        ) {
             it.copy(clearFormData = !it.clearFormData)
         },
-        if (incognito) null else ClearDataOption("下载记录", selection.clearDownloadRecords) {
+        if (incognito) null else ClearDataOption(stringResource(R.string.clear_data_downloads), selection.clearDownloadRecords) {
             it.copy(clearDownloadRecords = !it.clearDownloadRecords)
         },
     )
 
     var confirming by remember(site, incognito) { mutableStateOf(false) }
     if (confirming) {
+        val listSep = stringResource(R.string.common_list_sep)
+        val fullDomainNote = fullDomain?.let { stringResource(R.string.clear_site_full_domain_note, it) }
+        val subdomainNote = if (site != null && selection.clearCookies && fullDomain == null) {
+            stringResource(R.string.clear_site_subdomain_note)
+        } else null
+        val sharedProfileNote = if (site != null && (selection.clearCookies || selection.clearCache || selection.clearSiteStorage) &&
+            !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+        ) {
+            stringResource(R.string.clear_site_shared_profile_note)
+        } else null
         DeleteConfirmDialog(
-            title = if (site == null) "清除所选浏览数据？" else "清除所选网站数据？",
+            title = stringResource(if (site == null) R.string.clear_data_confirm_title else R.string.clear_site_data_confirm_title),
             name = buildString {
                 if (site != null) appendLine(site.host)
-                append(options.filter { it.checked }.joinToString("、") { it.label })
-                if (fullDomain != null) {
-                    append("\n将清除 $fullDomain 及其子域的 Cookie、缓存和存储，并退出登录。")
-                } else if (site != null && selection.clearCookies) {
-                    append("\n共享 Cookie 的子域也可能退出登录。")
-                }
-                if (site != null && (selection.clearCookies || selection.clearCache || selection.clearSiteStorage) &&
-                    !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
-                ) {
-                    append("\n当前内核可能与其他账号及无痕标签共享本站数据。")
-                }
+                append(options.filter { it.checked }.joinToString(listSep) { it.label })
+                if (fullDomainNote != null) append(fullDomainNote)
+                if (subdomainNote != null) append(subdomainNote)
+                if (sharedProfileNote != null) append(sharedProfileNote)
             },
             expandName = site != null,
-            confirmLabel = "清除",
+            confirmLabel = stringResource(R.string.common_clear),
             onDismiss = { confirming = false },
             onConfirm = {
                 onConfirm(selection)
@@ -109,7 +120,11 @@ fun ClearBrowsingDataDialog(
         visible = true,
         onDismissRequest = onDismiss,
     ) {
-        Text(if (site == null) "清除浏览数据" else "清除网站数据", color = colors.textPrimary, style = YuukaType.headline)
+        Text(
+            stringResource(if (site == null) R.string.clear_data_title else R.string.clear_site_data_title),
+            color = colors.textPrimary,
+            style = YuukaType.headline,
+        )
         if (site != null) {
             Spacer(Modifier.height(YuukaSpacing.xs))
             Text(site.host, color = colors.textSecondary, style = YuukaType.label, maxLines = 2)
@@ -160,10 +175,10 @@ fun ClearBrowsingDataDialog(
                 )
             },
         ) {
-            Text("取消", style = YuukaType.label, color = colors.textSecondary, modifier = Modifier
+            Text(stringResource(R.string.common_cancel), style = YuukaType.label, color = colors.textSecondary, modifier = Modifier
                 .clip(YuukaShapes.pill).clickable(onClick = onDismiss).padding(horizontal = 10.dp, vertical = 14.dp))
             GlassButton(
-                text = "清除",
+                text = stringResource(R.string.common_clear),
                 tone = GlassButtonTone.Danger,
                 enabled = selection.hasAnySelected,
                 onClick = { confirming = true },

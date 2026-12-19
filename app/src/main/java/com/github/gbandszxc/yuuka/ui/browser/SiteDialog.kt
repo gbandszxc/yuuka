@@ -17,10 +17,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.repository.SiteSettings
+import com.github.gbandszxc.yuuka.i18n.currentAppLocale
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.ClearBrowsingDataDialog
@@ -45,10 +50,12 @@ internal fun SiteDialog(state: BrowserWorkspaceState, actions: BrowserWorkspaceA
     val tab = state.activeTab ?: return
     val page = tab.url.toHttpUrlOrNull()
     val colors = LocalYuukaColors.current
+    val context = LocalContext.current
+    val locale = currentAppLocale()
     val view = state.activeWebView
     if (page == null || view == null) {
         GlassDialog(true, dismiss) {
-            Text("当前页面没有网站信息", style = YuukaType.bodyMedium, color = colors.textPrimary)
+            Text(stringResource(R.string.site_info_unavailable), style = YuukaType.bodyMedium, color = colors.textPrimary)
         }
         return
     }
@@ -79,73 +86,87 @@ internal fun SiteDialog(state: BrowserWorkspaceState, actions: BrowserWorkspaceA
         ) {
             Text(host, style = YuukaType.title, color = colors.textPrimary)
             if (details && certificate != null) {
-                val format = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                val format = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
                 val fingerprint = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
                     .joinToString(":") { "%02X".format(it) }
                 SelectionContainer {
                     Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
                         listOf(
-                            "颁发给" to certificate.subjectX500Principal.name,
-                            "颁发者" to certificate.issuerX500Principal.name,
-                            "有效期" to "${format.format(certificate.notBefore)} 至 ${format.format(certificate.notAfter)}",
-                            "签名算法" to certificate.sigAlgName,
-                            "SHA-256 指纹" to fingerprint,
+                            stringResource(R.string.site_cert_issued_to) to certificate.subjectX500Principal.name,
+                            stringResource(R.string.site_cert_issued_by) to certificate.issuerX500Principal.name,
+                            stringResource(R.string.site_cert_validity) to stringResource(
+                                R.string.site_cert_validity_range,
+                                format.format(certificate.notBefore),
+                                format.format(certificate.notAfter),
+                            ),
+                            stringResource(R.string.site_cert_sig_alg) to certificate.sigAlgName,
+                            stringResource(R.string.site_cert_sha256) to fingerprint,
                         ).forEach { (name, value) ->
                             Text(name, style = YuukaType.label, color = colors.textSecondary)
                             Text(value, style = YuukaType.body, color = colors.textPrimary)
                         }
                     }
                 }
-                GlassButton("返回", { details = false }, Modifier.fillMaxWidth(), tone = GlassButtonTone.Tonal)
+                GlassButton(stringResource(R.string.common_back), { details = false }, Modifier.fillMaxWidth(), tone = GlassButtonTone.Tonal)
                 return@Column
             }
             if (certificate != null) {
-                SettingActionRow(YuukaIcons.Lock, "查看证书", { details = true }, valueBadge = "HTTPS")
+                SettingActionRow(YuukaIcons.Lock, stringResource(R.string.site_view_cert), { details = true }, valueBadge = "HTTPS")
             } else {
                 Text(
-                    when {
-                        !page.isHttps -> "HTTP · 连接未加密"
-                        tab.isLoading -> "正在加载网页"
-                        else -> "无法获取此页证书"
-                    },
+                    stringResource(
+                        when {
+                            !page.isHttps -> R.string.site_http_insecure
+                            tab.isLoading -> R.string.site_loading
+                            else -> R.string.site_cert_unavailable
+                        },
+                    ),
                     color = colors.textSecondary, style = YuukaType.body,
                 )
             }
             HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-            SettingSwitchRow(YuukaIcons.Image, "加载网络图片", !rule.blockImages, { enabled ->
+            SettingSwitchRow(YuukaIcons.Image, stringResource(R.string.site_load_images), !rule.blockImages, { enabled ->
                 actions.onUpdateSite(host) { it.copy(blockImages = !enabled) }
-                actions.onShowToast("刷新页面后生效")
+                actions.onShowToast(context.getString(R.string.site_reload_to_apply))
             })
             if (state.settings.acceptCookies) {
-                SettingSwitchRow(YuukaIcons.Shield, "拦截第三方 Cookie",
+                SettingSwitchRow(YuukaIcons.Shield, stringResource(R.string.site_block_3p_cookies),
                     rule.blockThirdParty ?: state.settings.blockThirdPartyCookies, { blocked ->
                         actions.onUpdateSite(host) { it.copy(blockThirdParty = blocked) }
                     })
             }
             val percent = rule.textZoom ?: state.settings.textZoomPercent
             var zoom by remember(percent) { mutableIntStateOf(percent) }
+            val zoomDesc = stringResource(R.string.site_text_zoom_desc)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("文字缩放", Modifier.weight(1f), style = YuukaType.bodyMedium, color = colors.textPrimary)
+                Text(stringResource(R.string.site_text_zoom), Modifier.weight(1f), style = YuukaType.bodyMedium, color = colors.textPrimary)
                 ValueChip("$zoom%")
             }
             GlassSlider(
-                zoom.toFloat(), modifier = Modifier.semantics { contentDescription = "本站文字缩放" },
+                zoom.toFloat(), modifier = Modifier.semantics { contentDescription = zoomDesc },
                 onValueChange = { zoom = (it / 5).roundToInt() * 5 },
                 valueRange = 50f..200f,
                 onValueChangeFinished = { actions.onUpdateSite(host) { it.copy(textZoom = zoom) } },
             )
             if (rule != SiteSettings()) {
                 if (rule.blockedImages.isNotEmpty()) {
-                    SettingActionRow(YuukaIcons.Shield, "取消图片屏蔽", {
-                        actions.onUpdateSite(host) { it.copy(blockedImages = emptySet()) }
-                        actions.onShowToast("已取消屏蔽，刷新网页即可恢复")
-                    }, valueBadge = "${rule.blockedImages.size} 张", showChevron = false)
+                    val count = rule.blockedImages.size
+                    SettingActionRow(
+                        YuukaIcons.Shield,
+                        stringResource(R.string.site_unblock_images),
+                        {
+                            actions.onUpdateSite(host) { it.copy(blockedImages = emptySet()) }
+                            actions.onShowToast(context.getString(R.string.site_images_unblocked))
+                        },
+                        valueBadge = pluralStringResource(R.plurals.site_blocked_images_count, count, count),
+                        showChevron = false,
+                    )
                 }
-                GlassButton("恢复默认设置", { actions.onUpdateSite(host) { SiteSettings() } },
+                GlassButton(stringResource(R.string.site_reset_defaults), { actions.onUpdateSite(host) { SiteSettings() } },
                     Modifier.fillMaxWidth(), tone = GlassButtonTone.Tonal)
             }
             HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-            SettingActionRow(YuukaIcons.Trash, "清除网站数据", { clearing = true }, iconTint = colors.danger)
+            SettingActionRow(YuukaIcons.Trash, stringResource(R.string.site_clear_data), { clearing = true }, iconTint = colors.danger)
         }
     }
 }

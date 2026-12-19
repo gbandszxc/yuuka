@@ -14,8 +14,8 @@ enum class ThemeMode {
     Dark,
 }
 
-enum class HomeTextColor(val label: String) {
-    Auto("自动"), Light("浅色"), Dark("深色"),
+enum class HomeTextColor {
+    Auto, Light, Dark,
 }
 
 enum class MotionSpeedPreset(val durationScale: Float) {
@@ -155,8 +155,8 @@ object HomeQuickDialPresets {
     fun byUrl(url: String): HomeQuickDialPreset? = byUrlMap[url.trim()]
 }
 
-enum class ScriptCheckInterval(val label: String, val hours: Long) {
-    Manual("手动", 0), SixHours("6 小时", 6), Daily("每天", 24), Weekly("每周", 168),
+enum class ScriptCheckInterval(val hours: Long) {
+    Manual(0), SixHours(6), Daily(24), Weekly(168),
 }
 
 enum class SearchPreview(val bookmarks: Boolean, val history: Boolean) {

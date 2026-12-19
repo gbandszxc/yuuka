@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -77,6 +78,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.browser.BrowserTabState
 import com.github.gbandszxc.yuuka.browser.WebJsDialogRequest
 import com.github.gbandszxc.yuuka.browser.WebJsDialogType
@@ -410,12 +412,13 @@ fun BrowserWorkspace(
             actions = actions,
         )
 
+        val context = LocalContext.current
         ClearBrowsingDataDialog(
             visible = clearDataVisible,
             onDismiss = { clearDataVisible = false },
             onConfirm = { selection ->
                 actions.onClearBrowsingData(selection)
-                actions.onShowToast("已清除所选浏览数据")
+                actions.onShowToast(context.getString(R.string.toast_browsing_data_cleared))
             },
         )
 
@@ -454,7 +457,7 @@ private val AddressBarShadow = 4.dp
 private fun AddressRefresh(loading: Boolean, actions: BrowserWorkspaceActions) {
     DockIconButton(
         icon = if (loading) YuukaIcons.Close else YuukaIcons.Refresh,
-        contentDescription = if (loading) "停止" else "刷新",
+        contentDescription = stringResource(if (loading) R.string.common_stop else R.string.common_refresh),
         enabled = true,
         onClick = if (loading) actions.onStopLoading else actions.onReload,
         iconSize = 18.dp,
@@ -476,7 +479,7 @@ private fun PhoneTopAddressBar(
     val isHttps = tab.url.startsWith("https://", ignoreCase = true)
     val displayTitle = when {
         tab.title.isNotBlank() -> tab.title
-        else -> extractDisplayHost(tab.url).ifBlank { "正在加载" }
+        else -> extractDisplayHost(tab.url).ifBlank { stringResource(R.string.browser_loading) }
     }
     val capsuleTint = if (isIncognito) colors.incognitoTint else colors.glassTint
 
@@ -554,7 +557,7 @@ private fun PhoneTopAddressBar(
         }
         GlassCircleButton(
             icon = YuukaIcons.MenuDots,
-            contentDescription = "网站信息与设置",
+            contentDescription = stringResource(R.string.browser_site_info_desc),
             onClick = onOpenSite,
             size = AddressBarHeight,
             tint = capsuleTint,
@@ -609,11 +612,11 @@ internal fun PhoneBottomDock(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val button = Modifier.weight(1f).fillMaxSize()
-            DockIconButton(YuukaIcons.Back, "后退", state.hasBackTarget(), actions.onGoBack, 22.dp, button, iconTint)
-            DockIconButton(YuukaIcons.Forward, "前进", tab?.canGoForward == true, actions.onGoForward, 22.dp, button, iconTint)
+            DockIconButton(YuukaIcons.Back, stringResource(R.string.browser_back), state.hasBackTarget(), actions.onGoBack, 22.dp, button, iconTint)
+            DockIconButton(YuukaIcons.Forward, stringResource(R.string.browser_forward), tab?.canGoForward == true, actions.onGoForward, 22.dp, button, iconTint)
             DockIconButton(
                 icon = YuukaIcons.Home,
-                contentDescription = "主页",
+                contentDescription = stringResource(R.string.common_home),
                 enabled = true,
                 onClick = { if (!isHome) actions.onGoHome() },
                 iconSize = 22.dp,
@@ -622,7 +625,7 @@ internal fun PhoneBottomDock(
             )
             TabCountButton(state.tabs.size, isIncognito, onOpenTabSwitcher, button, iconTint)
             Box(button) {
-                DockIconButton(YuukaIcons.MenuLines, "菜单", true, onOpenMenu, 22.dp, Modifier.fillMaxSize(), iconTint)
+                DockIconButton(YuukaIcons.MenuLines, stringResource(R.string.browser_menu), true, onOpenMenu, 22.dp, Modifier.fillMaxSize(), iconTint)
                 if (state.scriptUpdates > 0) {
                     Box(
                         Modifier.align(Alignment.Center).offset(x = 11.dp, y = (-10).dp)
@@ -665,7 +668,7 @@ private fun TabletTopChrome(
         ) {
             if (isIncognito) {
                 ValueChip(
-                    text = "无痕",
+                    text = stringResource(R.string.common_incognito),
                     tint = colors.incognitoTint,
                     textColor = colors.textPrimary,
                 )
@@ -685,16 +688,17 @@ private fun TabletTopChrome(
             }
             GlassCircleButton(
                 icon = YuukaIcons.Plus,
-                contentDescription = "新建标签页",
+                contentDescription = stringResource(R.string.common_new_tab),
                 onClick = { actions.onCreateTab(null, isIncognito) },
                 size = 36.dp,
                 tint = barTint,
                 shadowElevation = 8.dp,
             )
+            val accountSyncLabel = stringResource(R.string.common_account_sync)
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .clickable(role = Role.Button, onClickLabel = "账号与同步") { actions.onOpenRoute(AppRoute.ProfileSync) },
+                    .clickable(role = Role.Button, onClickLabel = accountSyncLabel) { actions.onOpenRoute(AppRoute.ProfileSync) },
             ) {
                 AccountAvatarBadge(
                     account = state.activeAccount,
@@ -721,26 +725,26 @@ private fun TabletTopChrome(
                 ) {
                     DockIconButton(
                         icon = YuukaIcons.Back,
-                        contentDescription = "后退",
+                        contentDescription = stringResource(R.string.browser_back),
                         enabled = state.hasBackTarget(),
                         onClick = actions.onGoBack,
                     )
                     DockIconButton(
                         icon = YuukaIcons.Forward,
-                        contentDescription = "前进",
+                        contentDescription = stringResource(R.string.browser_forward),
                         enabled = activeTab?.canGoForward == true,
                         onClick = actions.onGoForward,
                     )
                     DockIconButton(
                         icon = YuukaIcons.Home,
-                        contentDescription = "主页",
+                        contentDescription = stringResource(R.string.common_home),
                         enabled = !isHome,
                         onClick = actions.onGoHome,
                     )
 
                     val isHttps = !isHome && activeTab.url.startsWith("https://", ignoreCase = true)
                     val omniboxLabel = when {
-                        isHome -> "搜索或输入网址"
+                        isHome -> stringResource(R.string.browser_search_placeholder)
                         activeTab.url.isNotBlank() -> activeTab.url
                         else -> activeTab.title
                     }
@@ -788,7 +792,7 @@ private fun TabletTopChrome(
                                     } else {
                                         YuukaIcons.Bookmark
                                     },
-                                    contentDescription = "收藏",
+                                    contentDescription = stringResource(R.string.menu_bookmark_page),
                                     tint = if (state.isCurrentPageBookmarked) colors.accent else colors.textSecondary,
                                     modifier = Modifier.size(16.dp),
                                 )
@@ -803,7 +807,7 @@ private fun TabletTopChrome(
                         ) {
                             Icon(
                                 imageVector = YuukaIcons.Desktop,
-                                contentDescription = "桌面版 UA",
+                                contentDescription = stringResource(R.string.browser_desktop_ua_desc),
                                 tint = if (activeTab?.isDesktopUa == true) colors.accent else colors.textSecondary,
                                 modifier = Modifier.size(16.dp),
                             )
@@ -811,7 +815,7 @@ private fun TabletTopChrome(
                         if (!isHome) AddressRefresh(isLoading, actions)
                     }
 
-                    if (!isHome) DockIconButton(YuukaIcons.MenuDots, "网站信息与设置", true, onOpenSite)
+                    if (!isHome) DockIconButton(YuukaIcons.MenuDots, stringResource(R.string.browser_site_info_desc), true, onOpenSite)
                     TabCountButton(
                         count = state.tabs.size,
                         isIncognito = isIncognito,
@@ -819,7 +823,7 @@ private fun TabletTopChrome(
                     )
                     DockIconButton(
                         icon = YuukaIcons.MenuLines,
-                        contentDescription = "菜单",
+                        contentDescription = stringResource(R.string.browser_menu),
                         enabled = true,
                         onClick = onOpenMenu,
                     )
@@ -855,9 +859,9 @@ private fun TabletTabPill(
     val host = remember(tab.url) { extractDisplayHost(tab.url) }
     val title = tab.title.ifBlank {
         when {
-            tab.isHome -> "主页"
+            tab.isHome -> stringResource(R.string.common_home)
             host.isNotBlank() -> host
-            else -> "新标签页"
+            else -> stringResource(R.string.common_new_tab)
         }
     }
     val borderColor = when {
@@ -926,7 +930,7 @@ private fun TabletTabPill(
             ) {
                 Icon(
                     imageVector = YuukaIcons.Close,
-                    contentDescription = "关闭标签页",
+                    contentDescription = stringResource(R.string.browser_close_tab),
                     tint = colors.textMuted,
                     modifier = Modifier.size(12.dp),
                 )
@@ -1047,7 +1051,7 @@ private fun FindInPageBar(
             ) {
                 if (query.isEmpty()) {
                     Text(
-                        text = "页内查找",
+                        text = stringResource(R.string.common_find_in_page),
                         color = colors.textMuted,
                         style = YuukaType.label,
                         maxLines = 1,
@@ -1081,7 +1085,7 @@ private fun FindInPageBar(
             ) {
                 Icon(
                     imageVector = YuukaIcons.ChevronRight,
-                    contentDescription = "上一个",
+                    contentDescription = stringResource(R.string.browser_find_prev),
                     tint = if (matchCount > 0) colors.textPrimary else colors.textMuted,
                     modifier = Modifier
                         .size(17.dp)
@@ -1097,7 +1101,7 @@ private fun FindInPageBar(
             ) {
                 Icon(
                     imageVector = YuukaIcons.ChevronRight,
-                    contentDescription = "下一个",
+                    contentDescription = stringResource(R.string.browser_find_next),
                     tint = if (matchCount > 0) colors.textPrimary else colors.textMuted,
                     modifier = Modifier
                         .size(17.dp)
@@ -1113,7 +1117,7 @@ private fun FindInPageBar(
             ) {
                 Icon(
                     imageVector = YuukaIcons.Close,
-                    contentDescription = "关闭页内查找",
+                    contentDescription = stringResource(R.string.browser_find_close),
                     tint = colors.textSecondary,
                     modifier = Modifier.size(16.dp),
                 )
@@ -1172,14 +1176,14 @@ private fun JsPromptDialog(
         ) {
             if (req.type != WebJsDialogType.Alert) {
                 GlassButton(
-                    text = "取消",
+                    text = stringResource(R.string.common_cancel),
                     onClick = cancel,
                     tone = GlassButtonTone.Tonal,
                     modifier = Modifier.weight(1f),
                 )
             }
             GlassButton(
-                text = "确定",
+                text = stringResource(R.string.common_ok),
                 onClick = confirm,
                 tone = GlassButtonTone.Primary,
                 modifier = Modifier.weight(1f),

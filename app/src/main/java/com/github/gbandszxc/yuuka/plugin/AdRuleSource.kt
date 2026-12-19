@@ -13,10 +13,10 @@ internal class AdRuleException(
     val httpCode: Int = 0,
 ) : IOException("${source.name}:${error.name}" + if (httpCode > 0) ":$httpCode" else "")
 
-internal enum class AdRuleSource(val label: String, val url: String) {
-    China("EasyList China", "https://easylist-downloads.adblockplus.org/easylistchina.txt"),
-    AdAway("AdAway", "https://adaway.org/hosts.txt"),
-    Autumn("秋风广告规则", "https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/AWAvenue-Ads-Rule.txt");
+internal enum class AdRuleSource(val url: String) {
+    China("https://easylist-downloads.adblockplus.org/easylistchina.txt"),
+    AdAway("https://adaway.org/hosts.txt"),
+    Autumn("https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/AWAvenue-Ads-Rule.txt");
 
     fun download(): Set<String> {
         val request = Request.Builder().url(url).build()

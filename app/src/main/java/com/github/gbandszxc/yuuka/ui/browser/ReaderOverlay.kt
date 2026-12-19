@@ -35,10 +35,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.plugin.ReaderArticle
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
@@ -138,12 +140,12 @@ fun ReaderOverlay(
                                 modifier = Modifier.size(40.dp),
                             )
                             Text(
-                                text = "当前页面暂不支持正文提取",
+                                text = stringResource(R.string.reader_unavailable),
                                 color = paperTheme.textPrimary,
                                 style = YuukaType.title,
                             )
                             GlassButton(
-                                text = "关闭",
+                                text = stringResource(R.string.common_close),
                                 onClick = onDismiss,
                                 tone = GlassButtonTone.Tonal,
                             )
@@ -223,7 +225,7 @@ fun ReaderOverlay(
             ) {
                 GlassCircleButton(
                     icon = YuukaIcons.Close,
-                    contentDescription = "关闭阅读模式",
+                    contentDescription = stringResource(R.string.reader_close_desc),
                     onClick = onDismiss,
                     size = 42.dp,
                 )

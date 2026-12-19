@@ -67,7 +67,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -76,11 +78,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.repository.HomeQuickDialPresets
 import com.github.gbandszxc.yuuka.data.repository.QuickDialSite
 import com.github.gbandszxc.yuuka.data.repository.HomeStyle
 import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
+import com.github.gbandszxc.yuuka.i18n.AppLocale
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
@@ -219,7 +223,7 @@ fun HomePage(
                                 )
                             } else if (isIncognito) {
                                 ValueChip(
-                                    text = "无痕模式",
+                                    text = stringResource(R.string.common_incognito_mode),
                                     tint = colors.incognitoTint,
                                     textColor = colors.textPrimary,
                                 )
@@ -235,7 +239,7 @@ fun HomePage(
                             )
                         } else {
                             ValueChip(
-                                text = "无痕模式",
+                                text = stringResource(R.string.common_incognito_mode),
                                 tint = colors.incognitoTint,
                                 textColor = colors.textPrimary,
                             )
@@ -274,11 +278,12 @@ fun HomePage(
             }
 
             if (state.isCompactWidth) {
+                val accountSyncLabel = stringResource(R.string.common_account_sync)
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .clip(CircleShape)
-                        .clickable(role = Role.Button, onClickLabel = "账号与同步") { actions.onOpenRoute(AppRoute.ProfileSync) },
+                        .clickable(role = Role.Button, onClickLabel = accountSyncLabel) { actions.onOpenRoute(AppRoute.ProfileSync) },
                 ) {
                     AccountAvatarBadge(
                         account = state.activeAccount,
@@ -294,7 +299,7 @@ fun HomePage(
         visible = showAddDialog,
         initialTitle = "",
         initialUrl = "",
-        confirmLabel = "添加",
+        confirmLabel = stringResource(R.string.common_add),
         onDismiss = { showAddDialog = false },
         onConfirm = { title, url, icon ->
             actions.onAddQuickDial(title, url, icon)
@@ -309,7 +314,7 @@ fun HomePage(
         initialTitle = currentEdit?.title.orEmpty(),
         initialIcon = currentEdit?.favicon,
         initialUrl = currentEdit?.url.orEmpty(),
-        confirmLabel = "保存",
+        confirmLabel = stringResource(R.string.common_save),
         onDismiss = { editingDial = null },
         onConfirm = { title, url, icon ->
             if (currentEdit != null) {
@@ -361,7 +366,7 @@ private fun HomeBrandBlock(
             )
             if (isIncognito) {
                 ValueChip(
-                    text = "无痕",
+                    text = stringResource(R.string.common_incognito),
                     tint = colors.incognitoTint,
                     textColor = colors.textPrimary,
                 )
@@ -377,6 +382,7 @@ private fun HomeSearchBar(
     onOpen: (String) -> Unit,
     onShowToast: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         result.contents?.trim()?.takeIf { it.isNotEmpty() }?.let(onOpen)
     }
@@ -384,10 +390,12 @@ private fun HomeSearchBar(
         if (granted) {
             scanner.launch(
                 ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                    .setPrompt("将二维码放入框内").setBeepEnabled(false).setOrientationLocked(false),
+                    .setPrompt(context.getString(R.string.scan_qr_prompt))
+                    .setBeepEnabled(false)
+                    .setOrientationLocked(false),
             )
         } else {
-            onShowToast("扫码需要相机权限")
+            onShowToast(context.getString(R.string.scan_camera_permission_required))
         }
     }
     val style = settings.homeStyle
@@ -416,7 +424,7 @@ private fun HomeSearchBar(
                 SearchEngineLogo(settings.searchEngine)
                 Spacer(Modifier.width(YuukaSpacing.sm))
                 Text(
-                    text = "搜索或输入网址",
+                    text = stringResource(R.string.browser_search_placeholder),
                     color = contentColor,
                     style = YuukaType.body,
                     fontSize = style.searchFontSize.sp,
@@ -428,7 +436,7 @@ private fun HomeSearchBar(
             }
             Icon(
                 imageVector = YuukaIcons.Scan,
-                contentDescription = "扫码",
+                contentDescription = stringResource(R.string.scan_qr_desc),
                 tint = contentColor,
                 modifier = Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
                     permission.launch(android.Manifest.permission.CAMERA)
@@ -654,13 +662,20 @@ private fun QuickDialTile(
         baseLabelStyle
     }
 
+    val editLabel = stringResource(R.string.common_edit)
+    val displayTitle = when {
+        preset != null && AppLocale.isDefaultQuickDialTitle(preset.id, dial.title) ->
+            stringResource(AppLocale.quickDialPresetTitleRes(preset.id))
+        dial.title.isNotBlank() -> dial.title
+        else -> host
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .semantics {
-                onLongClick("编辑") {
+                onLongClick(editLabel) {
                     onLongClick()
                     true
                 }
@@ -706,7 +721,7 @@ private fun QuickDialTile(
         }
         Spacer(Modifier.height(5.dp))
         Text(
-            text = dial.title.ifBlank { preset?.title ?: host },
+            text = displayTitle,
             color = contentColor,
             style = labelStyle,
             maxLines = 1,
@@ -768,14 +783,14 @@ private fun AddQuickDialTile(
         ) {
             Icon(
                 imageVector = YuukaIcons.Plus,
-                contentDescription = "添加快捷方式",
+                contentDescription = stringResource(R.string.home_add_shortcut_desc),
                 tint = contentColor,
                 modifier = Modifier.size(style.iconSize.dp * (20f / 48)),
             )
         }
         Spacer(Modifier.height(5.dp))
         Text(
-            text = "添加",
+            text = stringResource(R.string.common_add),
             color = contentColor,
             style = labelStyle,
             maxLines = 1,
@@ -801,16 +816,20 @@ private fun QuickDialEditorDialog(
     val colors = LocalYuukaColors.current
     if (!visible) return
     var customIcon by remember { mutableStateOf(initialIcon?.takeIf(QuickDialSite::isCustom)) }
-    val pickIcon = rememberAvatarPicker("裁切快捷方式图标", allowUrl = true) {
+    val pickIcon = rememberAvatarPicker(stringResource(R.string.home_crop_shortcut_icon), allowUrl = true) {
         customIcon = QuickDialSite.customIcon(it)
     }
-    var title by remember(visible, initialTitle) { mutableStateOf(initialTitle) }
+    val initialPreset = remember(initialUrl) { HomeQuickDialPresets.byUrl(initialUrl) }
+    val resolvedInitialTitle = if (initialPreset != null && AppLocale.isDefaultQuickDialTitle(initialPreset.id, initialTitle)) {
+        stringResource(AppLocale.quickDialPresetTitleRes(initialPreset.id))
+    } else initialTitle
+    var title by remember(visible, resolvedInitialTitle) { mutableStateOf(resolvedInitialTitle) }
     var url by remember(visible, initialUrl) { mutableStateOf(initialUrl) }
     var confirmingDelete by remember(visible, initialUrl) { mutableStateOf(false) }
     if (confirmingDelete && onDelete != null) {
         DeleteConfirmDialog(
-            title = "删除快捷方式？",
-            name = initialTitle.ifBlank { initialUrl },
+            title = stringResource(R.string.home_delete_shortcut_title),
+            name = resolvedInitialTitle.ifBlank { initialUrl },
             onDismiss = { confirmingDelete = false },
             onConfirm = onDelete,
         )
@@ -829,7 +848,7 @@ private fun QuickDialEditorDialog(
         modifier = Modifier.verticalScroll(rememberScrollState()),
     ) {
         Text(
-            text = if (onDelete == null) "添加快捷方式" else "编辑快捷方式",
+            text = stringResource(if (onDelete == null) R.string.home_add_shortcut_title else R.string.home_edit_shortcut_title),
             color = colors.textPrimary,
             style = YuukaType.title,
         )
@@ -841,6 +860,7 @@ private fun QuickDialEditorDialog(
         ) {
             HomeQuickDialPresets.all.forEach { preset ->
                 val selected = url.trim() == preset.url
+                val presetTitle = stringResource(AppLocale.quickDialPresetTitleRes(preset.id))
                 Row(
                     modifier = Modifier
                         .clip(YuukaShapes.pill)
@@ -851,7 +871,7 @@ private fun QuickDialEditorDialog(
                             YuukaShapes.pill,
                         )
                         .clickable {
-                            title = preset.title
+                            title = presetTitle
                             url = preset.url
                         }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -865,7 +885,7 @@ private fun QuickDialEditorDialog(
                         modifier = Modifier.size(14.dp),
                     )
                     Text(
-                        text = preset.title,
+                        text = presetTitle,
                         color = if (selected) colors.accent else colors.textPrimary,
                         style = YuukaType.caption,
                     )
@@ -897,17 +917,21 @@ private fun QuickDialEditorDialog(
                             tint = if (preset != null) Color.White else colors.accent, modifier = Modifier.size(21.dp))
                     }
                 }
-                Text(if (customIcon == null) "自定义图标" else "更换图片", color = colors.accent, style = YuukaType.label)
+                Text(
+                    stringResource(if (customIcon == null) R.string.home_custom_icon else R.string.home_change_image),
+                    color = colors.accent,
+                    style = YuukaType.label,
+                )
             }
             if (customIcon != null) {
-                GlassButton("恢复默认", { customIcon = null }, tone = GlassButtonTone.Tonal)
+                GlassButton(stringResource(R.string.common_reset_default), { customIcon = null }, tone = GlassButtonTone.Tonal)
             }
         }
         Spacer(Modifier.height(YuukaSpacing.md))
         GlassTextField(
             value = title,
             onValueChange = { title = it },
-            placeholder = "名称（留空自动获取）",
+            placeholder = stringResource(R.string.home_shortcut_name_placeholder),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -930,14 +954,14 @@ private fun QuickDialEditorDialog(
         ) {
             if (onDelete != null) {
                 GlassButton(
-                    text = "删除",
+                    text = stringResource(R.string.common_delete),
                     onClick = { confirmingDelete = true },
                     tone = GlassButtonTone.Danger,
                 )
             }
             Spacer(Modifier.weight(1f))
             GlassButton(
-                text = "取消",
+                text = stringResource(R.string.common_cancel),
                 onClick = onDismiss,
                 tone = GlassButtonTone.Tonal,
             )

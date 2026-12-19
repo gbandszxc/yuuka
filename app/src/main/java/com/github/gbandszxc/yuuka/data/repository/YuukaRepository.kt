@@ -1,6 +1,7 @@
 package com.github.gbandszxc.yuuka.data.repository
 
 import android.content.Context
+import androidx.annotation.StringRes
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.bookmark.BookmarkHtmlCodec
 import com.github.gbandszxc.yuuka.data.crypto.SecretCrypto
@@ -27,6 +28,7 @@ import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.data.sync.SyncedSetting
 import com.github.gbandszxc.yuuka.data.sync.UserProfileSyncPayload
 import com.github.gbandszxc.yuuka.data.sync.WebDavClient
+import com.github.gbandszxc.yuuka.data.sync.WebDavClientException
 import com.github.gbandszxc.yuuka.data.sync.WebDavSyncEngine
 import com.github.gbandszxc.yuuka.data.sync.WebDavSyncOutcome
 import com.github.gbandszxc.yuuka.data.sync.WebDavSyncScope
@@ -939,7 +941,7 @@ class YuukaRepository(context: Context) {
             onFailure = { err ->
                 SyncResult(
                     success = false,
-                    message = err.message ?: appContext.getString(R.string.webdav_error_connection_failed),
+                    message = webDavErrorMessage(err, R.string.webdav_error_connection_failed),
                 )
             },
         )
@@ -1021,7 +1023,7 @@ class YuukaRepository(context: Context) {
 
             val localAccounts = registryDb.accountDao().getAll().map { it.syncRecord() }
             val manifestResult = manifestOp(rootCredentials, localAccounts).getOrElse { error ->
-                val message = error.message ?: appContext.getString(R.string.webdav_error_sync_failed)
+                val message = webDavErrorMessage(error, R.string.webdav_error_sync_failed)
                 configDao.upsert(config.copy(lastSyncStatus = message))
                 return@withLock SyncResult(success = false, message = message)
             }
@@ -1038,7 +1040,7 @@ class YuukaRepository(context: Context) {
                 val accountCreds = rootCredentials.forAccount(account.id)
                 val localSnapshot = buildLocalSnapshot(account.id)
                 val outcome = accountOp(accountCreds, syncScope, localSnapshot).getOrElse { error ->
-                    val message = error.message ?: appContext.getString(R.string.webdav_error_sync_failed)
+                    val message = webDavErrorMessage(error, R.string.webdav_error_sync_failed)
                     configDao.upsert(config.copy(lastSyncStatus = message))
                     return@withLock SyncResult(success = false, message = message)
                 }
@@ -1085,6 +1087,15 @@ class YuukaRepository(context: Context) {
                 uploadedCount = totalUploaded,
                 downloadedCount = totalDownloaded,
             )
+        }
+    }
+
+    private fun webDavErrorMessage(error: Throwable, @StringRes fallbackRes: Int): String {
+        val message = error.message
+        return if (error is WebDavClientException && !message.isNullOrBlank()) {
+            message
+        } else {
+            appContext.getString(fallbackRes)
         }
     }
 

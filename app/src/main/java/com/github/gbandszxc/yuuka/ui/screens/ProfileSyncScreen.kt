@@ -1,5 +1,6 @@
 package com.github.gbandszxc.yuuka.ui.screens
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,11 +46,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.data.repository.SyncResult
 import com.github.gbandszxc.yuuka.data.repository.UserAccount
@@ -58,6 +62,7 @@ import com.github.gbandszxc.yuuka.data.repository.WebDavConfigEditable
 import com.github.gbandszxc.yuuka.data.repository.WebDavConfigSummary
 import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.data.sync.WebDavPresets
+import com.github.gbandszxc.yuuka.i18n.AppLocale
 import com.github.gbandszxc.yuuka.ui.browser.AccountAvatarBadge
 import com.github.gbandszxc.yuuka.ui.browser.AccountSwitcherDialog
 import com.github.gbandszxc.yuuka.ui.browser.CreateAccountDialog
@@ -81,6 +86,7 @@ import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 @Composable
@@ -124,7 +130,7 @@ fun ProfileSyncScreen(
             .yuukaCanvasBackdrop(),
     ) {
         GlassTopBar(
-            title = "账号与同步",
+            title = stringResource(R.string.common_account_sync),
             onBack = onBack,
         )
         ProfileSyncContent(
@@ -186,6 +192,7 @@ fun ProfileSyncContent(
     onShowToast: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
 
@@ -276,22 +283,22 @@ fun ProfileSyncContent(
 
     val avatarPicker = rememberAvatarPicker { bytes ->
         onSaveAvatarBytes(bytes, "avatar.webp")
-        onShowToast("头像已更新")
+        onShowToast(context.getString(R.string.profile_avatar_updated))
     }
     var removingAvatar by remember(activeAccount.id) { mutableStateOf(false) }
     if (removingAvatar) {
         DeleteConfirmDialog(
-            title = "移除头像？",
+            title = stringResource(R.string.profile_remove_avatar_title),
             name = profile.nickname,
             onDismiss = { removingAvatar = false },
             onConfirm = {
                 removingAvatar = false
                 scope.launch {
                     onClearAvatar()
-                    onShowToast("已清除头像")
+                    onShowToast(context.getString(R.string.profile_avatar_cleared))
                 }
             },
-            confirmLabel = "移除",
+            confirmLabel = stringResource(R.string.common_remove),
         )
     }
 
@@ -316,11 +323,20 @@ fun ProfileSyncContent(
                         updatedAt = profile.updatedAt,
                     ),
                     size = 52.dp,
-                    modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "更换头像", onClick = avatarPicker),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.profile_change_avatar),
+                            onClick = avatarPicker,
+                        ),
                 )
                 Row(
                     Modifier.weight(1f).height(48.dp).clip(YuukaShapes.control)
-                        .clickable(role = Role.Button, onClickLabel = "编辑资料") { editing = true },
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.profile_edit),
+                        ) { editing = true },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
                 ) {
@@ -332,9 +348,18 @@ fun ProfileSyncContent(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    Icon(YuukaIcons.Edit, "编辑资料", Modifier.size(16.dp), tint = colors.textSecondary)
+                    Icon(
+                        YuukaIcons.Edit,
+                        stringResource(R.string.profile_edit),
+                        Modifier.size(16.dp),
+                        tint = colors.textSecondary,
+                    )
                 }
-                GlassButton("切换账号", { switchingAccount = true }, tone = GlassButtonTone.Tonal)
+                GlassButton(
+                    stringResource(R.string.account_switch_title),
+                    { switchingAccount = true },
+                    tone = GlassButtonTone.Tonal,
+                )
             }
             HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
             androidx.compose.runtime.key(activeAccount.id) {
@@ -349,12 +374,12 @@ fun ProfileSyncContent(
         if (editing) {
             var nickname by remember { mutableStateOf(profile.nickname) }
             GlassDialog(visible = true, onDismissRequest = { editing = false }) {
-                Text("编辑资料", color = colors.textPrimary, style = YuukaType.title)
+                Text(stringResource(R.string.profile_edit), color = colors.textPrimary, style = YuukaType.title)
                 Spacer(Modifier.height(YuukaSpacing.lg))
                 GlassTextField(
                     value = nickname,
                     onValueChange = { nickname = it },
-                    placeholder = "昵称",
+                    placeholder = stringResource(R.string.profile_nickname_placeholder),
                     leadingIcon = YuukaIcons.Profile,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -364,14 +389,14 @@ fun ProfileSyncContent(
                     verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
                 ) {
                     ValueChip(
-                        text = "更换头像",
+                        text = stringResource(R.string.profile_change_avatar),
                         tint = colors.accentSoft,
                         textColor = colors.accent,
                         modifier = Modifier.clip(YuukaShapes.pill).clickable(onClick = avatarPicker),
                     )
                     if (profile.avatarPath != null) {
                         ValueChip(
-                            text = "移除头像",
+                            text = stringResource(R.string.profile_remove_avatar),
                             tint = colors.dangerSoft,
                             textColor = colors.danger,
                             modifier = Modifier.clip(YuukaShapes.pill).clickable { editing = false; removingAvatar = true },
@@ -379,7 +404,7 @@ fun ProfileSyncContent(
                     }
                     if (activeAccount.id != AccountIds.DEFAULT) {
                         ValueChip(
-                            text = "删除账号",
+                            text = stringResource(R.string.profile_delete_account),
                             tint = colors.dangerSoft,
                             textColor = colors.danger,
                             modifier = Modifier.clip(YuukaShapes.pill).clickable { editing = false; showDeleteAccountDialog = true },
@@ -388,12 +413,17 @@ fun ProfileSyncContent(
                 }
                 Spacer(Modifier.height(YuukaSpacing.lg))
                 Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-                    GlassButton("取消", { editing = false }, Modifier.weight(1f), tone = GlassButtonTone.Tonal)
-                    GlassButton("保存", {
+                    GlassButton(
+                        stringResource(R.string.common_cancel),
+                        { editing = false },
+                        Modifier.weight(1f),
+                        tone = GlassButtonTone.Tonal,
+                    )
+                    GlassButton(stringResource(R.string.common_save), {
                         scope.launch {
                             onSaveProfile(nickname)
                             editing = false
-                            onShowToast("个人资料已保存")
+                            onShowToast(context.getString(R.string.profile_saved))
                         }
                     }, Modifier.weight(1f), enabled = nickname.isNotBlank())
                 }
@@ -407,13 +437,16 @@ fun ProfileSyncContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
             ) {
-                CardHeading("WebDAV 云同步", Modifier.align(Alignment.CenterVertically).padding(end = YuukaSpacing.sm))
+                CardHeading(
+                    stringResource(R.string.sync_webdav_heading),
+                    Modifier.align(Alignment.CenterVertically).padding(end = YuukaSpacing.sm),
+                )
                 ValueChip(
                     text = when {
-                        hasUnsavedWebDav -> "未保存"
-                        error -> "同步异常"
-                        webDavSummary == null -> "未配置"
-                        else -> selectedPreset.displayName
+                        hasUnsavedWebDav -> stringResource(R.string.sync_unsaved)
+                        error -> stringResource(R.string.sync_error)
+                        webDavSummary == null -> stringResource(R.string.sync_not_configured)
+                        else -> stringResource(AppLocale.webDavPresetNameRes(selectedPreset.id))
                     },
                     tint = if (error) colors.dangerSoft else colors.accentSoft,
                     textColor = if (error) colors.danger else colors.accent,
@@ -428,27 +461,39 @@ fun ProfileSyncContent(
                 webDavSummary.lastSyncAt?.let { time ->
                     Spacer(Modifier.height(YuukaSpacing.sm))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("上次同步", color = colors.textSecondary, style = YuukaType.label)
-                        Text(formatSyncTime(time), color = colors.textSecondary, style = YuukaType.label)
+                        Text(
+                            stringResource(R.string.sync_last_sync),
+                            color = colors.textSecondary,
+                            style = YuukaType.label,
+                        )
+                        Text(
+                            formatSyncTime(time, AppLocale.activeLocale(context)),
+                            color = colors.textSecondary,
+                            style = YuukaType.label,
+                        )
                     }
                 }
                 val message = liveResult?.message ?: webDavSummary.lastSyncStatus
                 if (!message.isNullOrBlank()) {
                     Spacer(Modifier.height(YuukaSpacing.xs))
                     Text(
-                        text = message.removeSurrounding("同步完成 (", ")"),
+                        text = message,
                         color = if (liveResult?.success == false) colors.danger else colors.textPrimary,
                         style = YuukaType.body,
                     )
                 }
                 Spacer(Modifier.height(YuukaSpacing.md))
                 GlassButton(
-                    text = if (isBusy) "正在同步..." else "立即同步",
+                    text = if (isBusy) {
+                        stringResource(R.string.sync_in_progress)
+                    } else {
+                        stringResource(R.string.sync_now)
+                    },
                     tone = GlassButtonTone.Primary,
                     enabled = !isBusy,
                     onClick = {
                         if (hasUnsavedWebDav) {
-                            onShowToast("请先保存 WebDAV 配置")
+                            onShowToast(context.getString(R.string.sync_error_save_config_first))
                             return@GlassButton
                         }
                         scope.launch {
@@ -467,12 +512,12 @@ fun ProfileSyncContent(
                     horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
                 ) {
                     GlassButton(
-                        text = "上传备份",
+                        text = stringResource(R.string.sync_upload_backup),
                         tone = GlassButtonTone.Tonal,
                         enabled = !isBusy,
                         onClick = {
                             if (hasUnsavedWebDav) {
-                                onShowToast("请先保存 WebDAV 配置")
+                                onShowToast(context.getString(R.string.sync_error_save_config_first))
                                 return@GlassButton
                             }
                             scope.launch {
@@ -486,12 +531,12 @@ fun ProfileSyncContent(
                         modifier = Modifier.weight(1f),
                     )
                     GlassButton(
-                        text = "从云端恢复",
+                        text = stringResource(R.string.sync_restore_backup),
                         tone = GlassButtonTone.Tonal,
                         enabled = !isBusy,
                         onClick = {
                             if (hasUnsavedWebDav) {
-                                onShowToast("请先保存 WebDAV 配置")
+                                onShowToast(context.getString(R.string.sync_error_save_config_first))
                                 return@GlassButton
                             }
                             scope.launch {
@@ -509,7 +554,7 @@ fun ProfileSyncContent(
         }
 
         GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
-            if (webDavSummary == null) syncTitle() else CardHeading("服务器配置")
+            if (webDavSummary == null) syncTitle() else CardHeading(stringResource(R.string.sync_server_config))
             Spacer(Modifier.height(YuukaSpacing.md))
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val columns = if (maxWidth >= 440.dp) 4 else 2
@@ -533,7 +578,7 @@ fun ProfileSyncContent(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                preset.displayName,
+                                stringResource(AppLocale.webDavPresetNameRes(preset.id)),
                                 color = if (selected) colors.accent else colors.textSecondary,
                                 style = YuukaType.label,
                             )
@@ -558,7 +603,7 @@ fun ProfileSyncContent(
             GlassTextField(
                 value = remotePath,
                 onValueChange = { remotePath = it },
-                placeholder = "远程目录 (例如 Yuuka)",
+                placeholder = stringResource(R.string.sync_remote_path_placeholder),
                 leadingIcon = YuukaIcons.Folder,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -568,7 +613,7 @@ fun ProfileSyncContent(
             GlassTextField(
                 value = username,
                 onValueChange = { username = it },
-                placeholder = "用户名",
+                placeholder = stringResource(R.string.sync_username_placeholder),
                 leadingIcon = YuukaIcons.Profile,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -578,7 +623,7 @@ fun ProfileSyncContent(
             PasswordGlassField(
                 value = password,
                 onValueChange = { password = it },
-                placeholder = "应用密码 / 登录密码",
+                placeholder = stringResource(R.string.sync_password_placeholder),
                 showPassword = showPassword,
                 onToggleVisible = { showPassword = !showPassword },
                 modifier = Modifier.fillMaxWidth(),
@@ -600,7 +645,7 @@ fun ProfileSyncContent(
                     )
                     Spacer(Modifier.width(YuukaSpacing.sm))
                     Text(
-                        text = "正在通信...",
+                        text = stringResource(R.string.sync_communicating),
                         color = colors.textSecondary,
                         style = YuukaType.label,
                     )
@@ -614,12 +659,12 @@ fun ProfileSyncContent(
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
             ) {
                 GlassButton(
-                    text = "测试连接",
+                    text = stringResource(R.string.sync_test_connection),
                     tone = GlassButtonTone.Tonal,
                     enabled = !isBusy,
                     onClick = {
                         if (serverUrl.trim().isEmpty()) {
-                            onShowToast("请填写 WebDAV 服务器地址")
+                            onShowToast(context.getString(R.string.sync_error_server_url_required))
                             return@GlassButton
                         }
                         scope.launch {
@@ -640,7 +685,7 @@ fun ProfileSyncContent(
                     modifier = Modifier.weight(1f),
                 )
                 GlassButton(
-                    text = "保存配置",
+                    text = stringResource(R.string.sync_save_config),
                     tone = if (hasUnsavedWebDav || webDavSummary == null) {
                         GlassButtonTone.Primary
                     } else {
@@ -649,7 +694,7 @@ fun ProfileSyncContent(
                     enabled = !isBusy,
                     onClick = {
                         if (serverUrl.trim().isEmpty()) {
-                            onShowToast("请填写 WebDAV 服务器地址")
+                            onShowToast(context.getString(R.string.sync_error_server_url_required))
                             return@GlassButton
                         }
                         scope.launch {
@@ -668,7 +713,7 @@ fun ProfileSyncContent(
                             )
                             savedSnapshot = onLoadEditableConfig()
                             draftUrlsByPreset.clear()
-                            onShowToast("WebDAV 配置已加密保存")
+                            onShowToast(context.getString(R.string.sync_config_saved))
                         }
                     },
                     modifier = Modifier.weight(1f),
@@ -677,45 +722,48 @@ fun ProfileSyncContent(
         }
 
         GlassCard {
-            CardHeading("同步内容", Modifier.padding(start = YuukaSpacing.lg, top = YuukaSpacing.lg, bottom = YuukaSpacing.xs))
+            CardHeading(
+                stringResource(R.string.sync_content_heading),
+                Modifier.padding(start = YuukaSpacing.lg, top = YuukaSpacing.lg, bottom = YuukaSpacing.xs),
+            )
             SettingSwitchRow(
                 icon = YuukaIcons.Home,
-                title = "主页图标与壁纸",
+                title = stringResource(R.string.sync_home),
                 checked = syncHome,
                 onCheckedChange = { syncHome = it },
             )
             HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
             SettingSwitchRow(
                 icon = YuukaIcons.Bookmark,
-                title = "书签",
+                title = stringResource(R.string.common_bookmarks),
                 checked = syncBookmarks,
                 onCheckedChange = { syncBookmarks = it },
             )
             HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
             SettingSwitchRow(
                 icon = YuukaIcons.History,
-                title = "浏览历史",
+                title = stringResource(R.string.settings_browsing_history),
                 checked = syncHistory,
                 onCheckedChange = { syncHistory = it },
             )
             HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
             SettingSwitchRow(
                 icon = YuukaIcons.Settings,
-                title = "浏览器设置",
+                title = stringResource(R.string.sync_browser_settings),
                 checked = syncSettings,
                 onCheckedChange = { syncSettings = it },
             )
             HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
             SettingSwitchRow(
                 icon = YuukaIcons.Profile,
-                title = "个人资料",
+                title = stringResource(R.string.sync_profile),
                 checked = syncProfile,
                 onCheckedChange = { syncProfile = it },
             )
             HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
             SettingSwitchRow(
                 icon = YuukaIcons.Script,
-                title = "油猴脚本",
+                title = stringResource(R.string.quick_dial_userscripts),
                 checked = syncUserscripts,
                 onCheckedChange = { syncUserscripts = it },
             )
@@ -724,7 +772,7 @@ fun ProfileSyncContent(
         if (webDavSummary != null) {
             var confirmingClear by remember(activeAccount.id) { mutableStateOf(false) }
             GlassButton(
-                text = "清除服务器配置",
+                text = stringResource(R.string.sync_clear_config),
                 tone = GlassButtonTone.Danger,
                 enabled = !isBusy,
                 onClick = { confirmingClear = true },
@@ -732,9 +780,9 @@ fun ProfileSyncContent(
             )
             if (confirmingClear) {
                 DeleteConfirmDialog(
-                    title = "清除服务器配置？",
+                    title = stringResource(R.string.sync_clear_config_title),
                     name = webDavSummary.serverUrl,
-                    confirmLabel = "清除",
+                    confirmLabel = stringResource(R.string.common_clear),
                     onDismiss = { confirmingClear = false },
                     onConfirm = {
                         confirmingClear = false
@@ -754,7 +802,7 @@ fun ProfileSyncContent(
                             syncHome = true
                             syncHistory = true
                             liveResult = null
-                            onShowToast("已清除 WebDAV 配置")
+                            onShowToast(context.getString(R.string.sync_config_cleared))
                         }
                     },
                 )
@@ -789,10 +837,14 @@ fun ProfileSyncContent(
         visible = showDeleteAccountDialog,
         onDismissRequest = { showDeleteAccountDialog = false },
     ) {
-        Text("删除当前账号", color = colors.textPrimary, style = YuukaType.headline)
+        Text(
+            stringResource(R.string.profile_delete_account_title),
+            color = colors.textPrimary,
+            style = YuukaType.headline,
+        )
         Spacer(Modifier.height(YuukaSpacing.md))
         Text(
-            text = "将清除账号「${activeAccount.nickname}」的本地书签、历史、脚本与登录状态",
+            text = stringResource(R.string.profile_delete_account_body, activeAccount.nickname),
             color = colors.textSecondary,
             style = YuukaType.body,
         )
@@ -802,13 +854,13 @@ fun ProfileSyncContent(
             horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
         ) {
             GlassButton(
-                text = "取消",
+                text = stringResource(R.string.common_cancel),
                 tone = GlassButtonTone.Tonal,
                 onClick = { showDeleteAccountDialog = false },
                 modifier = Modifier.weight(1f),
             )
             GlassButton(
-                text = "删除",
+                text = stringResource(R.string.common_delete),
                 tone = GlassButtonTone.Danger,
                 onClick = {
                     val targetId = activeAccount.id
@@ -872,7 +924,11 @@ internal fun PasswordGlassField(
         }
         Spacer(Modifier.width(YuukaSpacing.xs))
         ValueChip(
-            text = if (showPassword) "隐藏" else "显示",
+            text = if (showPassword) {
+                stringResource(R.string.common_hide)
+            } else {
+                stringResource(R.string.common_show)
+            },
             modifier = Modifier
                 .clip(YuukaShapes.pill)
                 .clickable(onClick = onToggleVisible),
@@ -880,7 +936,8 @@ internal fun PasswordGlassField(
     }
 }
 
-private fun formatSyncTime(millis: Long): String {
-    val formatter = DateTimeFormatter.ofPattern("M月d日 HH:mm")
+private fun formatSyncTime(millis: Long, locale: Locale): String {
+    val pattern = DateFormat.getBestDateTimePattern(locale, "MMMdHHmm")
+    val formatter = DateTimeFormatter.ofPattern(pattern, locale)
     return Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(formatter)
 }

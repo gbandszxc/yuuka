@@ -36,13 +36,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.browser.SniffedMediaItem
 import com.github.gbandszxc.yuuka.plugin.ConsoleLogEntry
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
@@ -66,16 +70,16 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class DevToolsTab(val label: String) {
-    Console("Console"),
-    Eval("执行 JS"),
-    Media("嗅探媒体"),
+private enum class DevToolsTab(@StringRes val labelRes: Int) {
+    Console(R.string.devtools_tab_console),
+    Eval(R.string.devtools_tab_eval),
+    Media(R.string.devtools_tab_media),
 }
 
-private enum class ConsoleLevelFilter(val label: String) {
-    All("全部"),
-    Error("错误"),
-    Warn("警告"),
+private enum class ConsoleLevelFilter(@StringRes val labelRes: Int) {
+    All(R.string.common_all),
+    Error(R.string.devtools_filter_errors),
+    Warn(R.string.devtools_filter_warnings),
 }
 
 @Composable
@@ -87,6 +91,12 @@ fun DevToolsSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
+    val tabLabels = DevToolsTab.entries.associateWith { tab ->
+        when (tab) {
+            DevToolsTab.Media -> stringResource(R.string.devtools_tab_media_count, state.sniffedMedia.size)
+            else -> stringResource(tab.labelRes)
+        }
+    }
     var selectedTab by remember(visible, initialTab) {
         mutableStateOf(
             DevToolsTab.entries.getOrElse(initialTab) { DevToolsTab.Console },
@@ -135,18 +145,13 @@ fun DevToolsSheet(
                 GlassSegmentedPill(
                     options = DevToolsTab.entries,
                     selected = selectedTab,
-                    labelOf = { tab ->
-                        when (tab) {
-                            DevToolsTab.Media -> "嗅探 (${state.sniffedMedia.size})"
-                            else -> tab.label
-                        }
-                    },
+                    labelOf = tabLabels::getValue,
                     onSelect = { selectedTab = it },
                     modifier = Modifier.weight(1f),
                 )
                 GlassCircleButton(
                     icon = YuukaIcons.Close,
-                    contentDescription = "关闭调试面板",
+                    contentDescription = stringResource(R.string.devtools_close),
                     onClick = onDismiss,
                     size = 40.dp,
                 )
@@ -192,11 +197,11 @@ private fun ConsoleTabContent(
     var confirmingClear by remember { mutableStateOf(false) }
     if (confirmingClear) {
         DeleteConfirmDialog(
-            title = "清空控制台日志？",
-            name = "全部标签页，共 ${logs.size} 条",
+            title = stringResource(R.string.devtools_clear_logs_title),
+            name = pluralStringResource(R.plurals.devtools_clear_logs_body, logs.size, logs.size),
             onDismiss = { confirmingClear = false },
             onConfirm = { confirmingClear = false; onClear() },
-            confirmLabel = "清空",
+            confirmLabel = stringResource(R.string.common_clear),
         )
     }
     val filtered = remember(logs, activeTabId, filter) {
@@ -237,7 +242,7 @@ private fun ConsoleTabContent(
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Text(
-                        text = levelFilter.label,
+                        text = stringResource(levelFilter.labelRes),
                         color = if (selected) colors.accent else colors.textSecondary,
                         style = YuukaType.caption,
                     )
@@ -253,7 +258,7 @@ private fun ConsoleTabContent(
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Text(
-                        text = "清空",
+                        text = stringResource(R.string.common_clear),
                         color = colors.danger,
                         style = YuukaType.caption,
                     )
@@ -269,7 +274,7 @@ private fun ConsoleTabContent(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "暂无控制台日志",
+                    text = stringResource(R.string.devtools_no_logs),
                     color = colors.textMuted,
                     style = YuukaType.bodyMedium,
                 )
@@ -287,7 +292,7 @@ private fun ConsoleTabContent(
                         entry = entry,
                         onClick = {
                             copyToClipboard(context, entry.message)
-                            onShowToast("已复制日志")
+                            onShowToast(context.getString(R.string.devtools_log_copied))
                         },
                     )
                 }
@@ -368,7 +373,7 @@ private fun EvalJsTabContent(
     var confirmingClear by remember { mutableStateOf(false) }
     if (confirmingClear) {
         DeleteConfirmDialog(
-            title = "清空脚本和运行结果？",
+            title = stringResource(R.string.devtools_clear_eval_title),
             name = script.ifBlank { output },
             onDismiss = { confirmingClear = false },
             onConfirm = {
@@ -376,7 +381,7 @@ private fun EvalJsTabContent(
                 script = ""
                 output = ""
             },
-            confirmLabel = "清空",
+            confirmLabel = stringResource(R.string.common_clear),
         )
     }
     val snippets = remember {
@@ -422,7 +427,7 @@ private fun EvalJsTabContent(
         GlassTextField(
             value = script,
             onValueChange = { script = it },
-            placeholder = "输入 JavaScript 表达式",
+            placeholder = stringResource(R.string.devtools_eval_placeholder),
             singleLine = false,
             maxLines = 4,
             textStyle = TextStyle(
@@ -438,14 +443,14 @@ private fun EvalJsTabContent(
             horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
         ) {
             GlassButton(
-                text = "清空",
+                text = stringResource(R.string.common_clear),
                 enabled = script.isNotEmpty() || output.isNotEmpty(),
                 onClick = { confirmingClear = true },
                 tone = GlassButtonTone.Tonal,
                 modifier = Modifier.weight(1f),
             )
             GlassButton(
-                text = "运行",
+                text = stringResource(R.string.devtools_run),
                 onClick = {
                     val code = script.trim()
                     if (code.isNotEmpty()) {
@@ -515,7 +520,7 @@ private fun SniffedMediaTabContent(
                     modifier = Modifier.size(34.dp),
                 )
                 Text(
-                    text = "暂未检测到媒体资源",
+                    text = stringResource(R.string.devtools_no_media),
                     color = colors.textSecondary,
                     style = YuukaType.bodyMedium,
                 )
@@ -536,7 +541,7 @@ private fun SniffedMediaTabContent(
                 item = media,
                 onCopy = {
                     copyToClipboard(context, media.url)
-                    onShowToast("已复制链接")
+                    onShowToast(context.getString(R.string.common_link_copied))
                 },
                 onDownload = {
                     onDownload(media.url, media.title)
@@ -604,7 +609,7 @@ private fun SniffedMediaRow(
             ) {
                 Icon(
                     imageVector = YuukaIcons.Copy,
-                    contentDescription = "复制媒体链接",
+                    contentDescription = stringResource(R.string.devtools_copy_media_url),
                     tint = colors.textPrimary,
                     modifier = Modifier.size(16.dp),
                 )
@@ -620,7 +625,7 @@ private fun SniffedMediaRow(
             ) {
                 Icon(
                     imageVector = YuukaIcons.Download,
-                    contentDescription = "下载媒体",
+                    contentDescription = stringResource(R.string.devtools_download_media),
                     tint = colors.onAccent,
                     modifier = Modifier.size(16.dp),
                 )

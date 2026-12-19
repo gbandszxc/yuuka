@@ -49,9 +49,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.browser.BrowserTabState
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
@@ -107,14 +110,14 @@ fun TabSwitcherOverlay(
     var confirmClose by remember(visible) { mutableStateOf(false) }
     if (confirmClose) {
         DeleteConfirmDialog(
-            title = "关闭全部无痕标签页？",
-            name = "共 ${incognitoTabs.size} 个，关闭后无法恢复",
+            title = stringResource(R.string.tabs_close_all_incognito_title),
+            name = pluralStringResource(R.plurals.tabs_close_all_incognito_body, incognitoTabs.size, incognitoTabs.size),
             onDismiss = { confirmClose = false },
             onConfirm = {
                 confirmClose = false
                 actions.onCloseAllIncognito()
             },
-            confirmLabel = "全部关闭",
+            confirmLabel = stringResource(R.string.tabs_close_all),
         )
     }
 
@@ -184,7 +187,7 @@ fun TabSwitcherOverlay(
                             ) {
                                 Icon(
                                     imageVector = if (normal) YuukaIcons.Globe else YuukaIcons.Incognito,
-                                    contentDescription = if (normal) "普通标签页" else "无痕标签页",
+                                    contentDescription = stringResource(if (normal) R.string.tabs_normal_desc else R.string.tabs_incognito_desc),
                                     tint = tint,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -204,7 +207,7 @@ fun TabSwitcherOverlay(
                         ) { list, selected ->
                             Icon(
                                 imageVector = if (list) YuukaIcons.TabList else YuukaIcons.TabGrid,
-                                contentDescription = if (list) "列表视图" else "卡片视图",
+                                contentDescription = stringResource(if (list) R.string.tabs_list_view else R.string.tabs_grid_view),
                                 tint = if (selected) colors.accent else colors.textSecondary,
                                 modifier = Modifier.size(19.dp),
                             )
@@ -213,7 +216,7 @@ fun TabSwitcherOverlay(
                             GlassCircleButton(
                                 icon = YuukaIcons.ReopenTab,
                                 enabled = state.canReopenClosedTab,
-                                contentDescription = "恢复刚关闭的标签页",
+                                contentDescription = stringResource(R.string.tabs_reopen_closed),
                                 onClick = {
                                     actions.onReopenClosedTab()
                                     onDismiss()
@@ -225,7 +228,7 @@ fun TabSwitcherOverlay(
                             GlassCircleButton(
                                 icon = YuukaIcons.Trash,
                                 enabled = incognitoTabs.isNotEmpty(),
-                                contentDescription = "关闭全部无痕标签页",
+                                contentDescription = stringResource(R.string.tabs_close_all_incognito_desc),
                                 onClick = { confirmClose = true },
                                 size = 40.dp,
                                 tint = colors.dangerSoft,
@@ -234,14 +237,16 @@ fun TabSwitcherOverlay(
                         }
                         GlassCircleButton(
                             icon = YuukaIcons.Close,
-                            contentDescription = "关闭标签页切换器",
+                            contentDescription = stringResource(R.string.tabs_close_switcher),
                             onClick = onDismiss,
                             size = 40.dp,
                         )
                     }
                     if (displayedTabs.isEmpty()) {
                         Text(
-                            text = if (filterMode == TabFilterMode.Incognito) "暂无无痕标签页" else "暂无标签页",
+                            text = stringResource(
+                                if (filterMode == TabFilterMode.Incognito) R.string.tabs_empty_incognito else R.string.tabs_empty_normal,
+                            ),
                             color = colors.textSecondary,
                             style = YuukaType.bodyMedium,
                             modifier = Modifier.align(Alignment.CenterHorizontally).padding(YuukaSpacing.lg),
@@ -295,7 +300,7 @@ fun TabSwitcherOverlay(
                     GlassCircleButton(
                         modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = YuukaSpacing.sm),
                         icon = YuukaIcons.Plus,
-                        contentDescription = "新建标签页",
+                        contentDescription = stringResource(R.string.common_new_tab),
                         onClick = {
                             actions.onCreateTab(null, filterMode == TabFilterMode.Incognito)
                             onDismiss()
@@ -327,9 +332,9 @@ private fun TabThumbnailCard(
     val host = remember(tab.url) { extractDisplayHost(tab.url) }
     val displayTitle = tab.title.ifBlank {
         when {
-            tab.isHome -> "主页"
+            tab.isHome -> stringResource(R.string.common_home)
             host.isNotBlank() -> host
-            else -> "新标签页"
+            else -> stringResource(R.string.common_new_tab)
         }
     }
     val activeAccent = if (tab.isIncognito) Color(0xFF8B5CF6) else colors.accent
@@ -494,7 +499,7 @@ private fun TabThumbnailCard(
             ) {
                 Icon(
                     imageVector = YuukaIcons.Close,
-                    contentDescription = "关闭标签页",
+                    contentDescription = stringResource(R.string.browser_close_tab),
                     tint = colors.textSecondary,
                     modifier = if (listMode) Modifier.size(14.dp) else Modifier
                         .size(22.dp).background(colors.textPrimary.copy(alpha = 0.08f), CircleShape).padding(4.dp),

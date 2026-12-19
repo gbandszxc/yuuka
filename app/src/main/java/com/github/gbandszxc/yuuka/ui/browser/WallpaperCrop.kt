@@ -2,6 +2,7 @@ package com.github.gbandszxc.yuuka.ui.browser
 
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
@@ -34,25 +35,30 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
 import com.github.gbandszxc.yuuka.data.repository.HomeTextColor
 import com.github.gbandszxc.yuuka.data.repository.WallpaperEdit
 import com.github.gbandszxc.yuuka.data.repository.WallpaperFrame
+import com.github.gbandszxc.yuuka.i18n.AppLocale
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
@@ -202,7 +208,7 @@ private fun SliderRow(
 ) {
     val colors = LocalYuukaColors.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        val label = if (opacity) "不透明度" else "缩放"
+        val label = stringResource(if (opacity) R.string.crop_opacity else R.string.crop_zoom)
         val percent = if (opacity) value.roundToInt() else (value * 100).roundToInt()
         GlassSlider(
             value, onChange, if (opacity) 0f..100f else 1f..8f,
@@ -218,10 +224,11 @@ private fun SliderRow(
 
 @Composable
 internal fun rememberAvatarPicker(
-    title: String = "裁切头像",
+    title: String? = null,
     allowUrl: Boolean = false,
     onSave: suspend (ByteArray) -> Unit,
 ): () -> Unit {
+    val resolvedTitle = title ?: stringResource(R.string.crop_avatar_title)
     var crop by remember { mutableStateOf<CropSelection?>(null) }
     val pick = rememberImagePicker(allowUrl) { crop = CropSelection(it, 1f) }
     crop?.let { selected ->
@@ -238,7 +245,7 @@ internal fun rememberAvatarPicker(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(if (failed) "保存失败，请重试" else title, color = colors.textPrimary, style = YuukaType.headline)
+                Text(if (failed) stringResource(R.string.crop_save_failed) else resolvedTitle, color = colors.textPrimary, style = YuukaType.headline)
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Box(Modifier.aspectRatio(1f).pointerInput(selected, saving) {
                         if (!saving) detectTransformGestures { focus, pan, factor, _ ->
@@ -250,8 +257,8 @@ internal fun rememberAvatarPicker(
                 }
                 SliderRow(selected.zoom, enabled = !saving) { selected.setZoom(it) }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    GlassButton("取消", { crop = null }, Modifier.weight(1f), GlassButtonTone.Tonal, enabled = !saving)
-                    GlassButton("应用", modifier = Modifier.weight(1f), enabled = !saving, onClick = {
+                    GlassButton(stringResource(R.string.common_cancel), { crop = null }, Modifier.weight(1f), GlassButtonTone.Tonal, enabled = !saving)
+                    GlassButton(stringResource(R.string.common_apply), modifier = Modifier.weight(1f), enabled = !saving, onClick = {
                         saving = true
                         scope.launch {
                             try {
@@ -283,6 +290,7 @@ internal fun HomeEditor(
 ) {
     val window = LocalWindowInfo.current.containerSize
     if (window.width == 0 || window.height == 0) return
+    val context = LocalContext.current
     val aspect = window.width.toFloat() / window.height
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
@@ -336,7 +344,7 @@ internal fun HomeEditor(
         if (expanded) {
             Box(Modifier.fillMaxSize()) {
                 HomePreview(state, actions, draft, crop, aspect, window.width, enabled, insets, expanded = true)
-                GlassCircleButton(YuukaIcons.Shrink, "返回调整", { expanded = false },
+                GlassCircleButton(YuukaIcons.Shrink, stringResource(R.string.home_editor_exit_preview), { expanded = false },
                     modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(12.dp))
             }
             return@Dialog
@@ -344,15 +352,18 @@ internal fun HomeEditor(
         Column(Modifier.fillMaxSize().yuukaCanvasBackdrop().safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("取消", color = colors.textSecondary, style = YuukaType.bodyMedium,
+                Text(stringResource(R.string.common_cancel), color = colors.textSecondary, style = YuukaType.bodyMedium,
                     modifier = Modifier.clip(YuukaShapes.pill).clickable(enabled = !saving, onClick = close)
                         .padding(horizontal = 16.dp, vertical = 14.dp))
-                Text(if (failed) "保存失败，请重试" else "主页编辑", color = colors.textPrimary, style = YuukaType.title,
-                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                GlassCircleButton(YuukaIcons.Expand, "全屏预览", { expanded = true },
+                Text(
+                    stringResource(if (failed) R.string.crop_save_failed else R.string.home_editor_title),
+                    color = colors.textPrimary, style = YuukaType.title,
+                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
+                )
+                GlassCircleButton(YuukaIcons.Expand, stringResource(R.string.home_editor_fullscreen_preview), { expanded = true },
                     enabled = enabled, size = 36.dp, shadowElevation = 3.dp)
                 Spacer(Modifier.width(4.dp))
-                GlassButton("应用", enabled = enabled, onClick = {
+                GlassButton(stringResource(R.string.common_apply), enabled = enabled, onClick = {
                     saving = true
                     scope.launch {
                         try {
@@ -360,7 +371,7 @@ internal fun HomeEditor(
                                 ?.encodeWallpaper(includeSource = image !== original || restoredFrame == null, background = colors.canvas)
                             onSave(draft, edit, removed)
                             onDismiss()
-                            actions.onShowToast("主页已更新")
+                            actions.onShowToast(context.getString(R.string.home_editor_updated))
                         } catch (error: kotlinx.coroutines.CancellationException) {
                             throw error
                         } catch (_: Exception) {
@@ -389,13 +400,18 @@ internal fun HomeEditor(
                             else tool = if (it == tool) null else it
                         }
                         if (crop == null) {
-                            GlassButton(if (path != null && !removed && !loading) "壁纸无法读取，重新选择" else "选择壁纸",
-                                pick, Modifier.fillMaxWidth(), enabled = enabled, leadingIcon = YuukaIcons.Image)
+                            GlassButton(
+                                stringResource(
+                                    if (path != null && !removed && !loading) R.string.home_editor_wallpaper_missing
+                                    else R.string.home_editor_pick_wallpaper,
+                                ),
+                                pick, Modifier.fillMaxWidth(), enabled = enabled, leadingIcon = YuukaIcons.Image,
+                            )
                         }
                         if (crop != null || (path != null && !removed && !loading)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                if (crop != null) GlassButton("更换图片", pick, Modifier.weight(1f), GlassButtonTone.Tonal, enabled)
-                                GlassButton("移除图片", { removing = true }, Modifier.weight(1f), GlassButtonTone.Danger, enabled)
+                                if (crop != null) GlassButton(stringResource(R.string.home_change_image), pick, Modifier.weight(1f), GlassButtonTone.Tonal, enabled)
+                                GlassButton(stringResource(R.string.home_editor_remove_image), { removing = true }, Modifier.weight(1f), GlassButtonTone.Danger, enabled)
                             }
                         }
                     }
@@ -416,8 +432,8 @@ internal fun HomeEditor(
         }
         if (removing) {
             DeleteConfirmDialog(
-                title = "移除主页壁纸？",
-                name = "应用后恢复默认背景",
+                title = stringResource(R.string.home_editor_remove_wallpaper_title),
+                name = stringResource(R.string.home_editor_remove_wallpaper_body),
                 onDismiss = { removing = false },
                 onConfirm = {
                     removing = false
@@ -426,40 +442,40 @@ internal fun HomeEditor(
                     draft = draft.copy(homeTextColor = HomeTextColor.Auto, homeWallpaperOpacity = 100)
                     image = null
                 },
-                confirmLabel = "移除",
+                confirmLabel = stringResource(R.string.common_remove),
             )
         }
     }
 }
 
-private enum class HomeTool(val label: String, val icon: ImageVector) {
-    Wallpaper("壁纸", YuukaIcons.Image),
-    Search("搜索框", YuukaIcons.Search),
-    Icons("图标", YuukaIcons.Bookmark),
-    Text("文字", YuukaIcons.TextSize),
-    Logo("Logo", YuukaIcons.MotionWave),
+private enum class HomeTool(@StringRes val labelRes: Int, val icon: ImageVector) {
+    Wallpaper(R.string.home_tool_wallpaper, YuukaIcons.Image),
+    Search(R.string.home_tool_search, YuukaIcons.Search),
+    Icons(R.string.home_tool_icons, YuukaIcons.Bookmark),
+    Text(R.string.home_tool_text, YuukaIcons.TextSize),
+    Logo(R.string.home_tool_logo, YuukaIcons.MotionWave),
 }
 
-private enum class HomeItem(val label: String, val tool: HomeTool) {
-    Zoom("缩放", HomeTool.Wallpaper),
-    Opacity("不透明度", HomeTool.Wallpaper),
-    Horizontal("水平", HomeTool.Wallpaper),
-    Vertical("垂直", HomeTool.Wallpaper),
-    Radius("圆角", HomeTool.Search),
-    Fill("不透明度", HomeTool.Search),
-    Height("高度", HomeTool.Search),
-    Width("宽度", HomeTool.Search),
-    Rim("描边", HomeTool.Search),
-    Columns("每行图标", HomeTool.Icons),
-    Rows("每页行数", HomeTool.Icons),
-    Size("大小", HomeTool.Icons),
-    Corners("圆角", HomeTool.Icons),
-    Color("颜色", HomeTool.Text),
-    SearchFont("搜索字号", HomeTool.Text),
-    LabelFont("图标字号", HomeTool.Text),
-    ShowLogo("显示", HomeTool.Logo),
-    LogoSize("大小", HomeTool.Logo),
-    LogoOpacity("不透明度", HomeTool.Logo),
+private enum class HomeItem(@StringRes val labelRes: Int, val tool: HomeTool) {
+    Zoom(R.string.home_item_zoom, HomeTool.Wallpaper),
+    Opacity(R.string.home_item_opacity, HomeTool.Wallpaper),
+    Horizontal(R.string.home_item_horizontal, HomeTool.Wallpaper),
+    Vertical(R.string.home_item_vertical, HomeTool.Wallpaper),
+    Radius(R.string.home_item_radius, HomeTool.Search),
+    Fill(R.string.home_item_fill, HomeTool.Search),
+    Height(R.string.home_item_height, HomeTool.Search),
+    Width(R.string.home_item_width, HomeTool.Search),
+    Rim(R.string.home_item_rim, HomeTool.Search),
+    Columns(R.string.home_item_columns, HomeTool.Icons),
+    Rows(R.string.home_item_rows, HomeTool.Icons),
+    Size(R.string.home_item_size, HomeTool.Icons),
+    Corners(R.string.home_item_corners, HomeTool.Icons),
+    Color(R.string.home_item_color, HomeTool.Text),
+    SearchFont(R.string.home_item_search_font, HomeTool.Text),
+    LabelFont(R.string.home_item_label_font, HomeTool.Text),
+    ShowLogo(R.string.home_item_show_logo, HomeTool.Logo),
+    LogoSize(R.string.home_item_logo_size, HomeTool.Logo),
+    LogoOpacity(R.string.home_item_logo_opacity, HomeTool.Logo),
 }
 
 @Composable
@@ -478,7 +494,13 @@ private fun HomeTools(selected: HomeTool?, enabled: Boolean, onSelect: (HomeTool
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Icon(tool.icon, null, Modifier.size(20.dp), tint)
-                Text(tool.label, style = YuukaType.label, color = tint)
+                Text(
+                    stringResource(tool.labelRes),
+                    style = YuukaType.label,
+                    color = tint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -510,7 +532,7 @@ private fun HomeParameters(
                             .padding(horizontal = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(option.label, style = YuukaType.label, color = if (active) colors.accent else colors.textSecondary)
+                        Text(stringResource(option.labelRes), style = YuukaType.label, color = if (active) colors.accent else colors.textSecondary)
                     }
                 }
             }
@@ -522,7 +544,7 @@ private fun HomeParameters(
                         Box(Modifier.weight(1f)) {
                             SliderRow(crop.zoom, enabled = enabled) { crop.setZoom(it) }
                         }
-                        GlassCircleButton(YuukaIcons.Refresh, "重置选区", { crop.reset() }, enabled = enabled, shadowElevation = 2.dp)
+                        GlassCircleButton(YuukaIcons.Refresh, stringResource(R.string.home_editor_reset_crop), { crop.reset() }, enabled = enabled, shadowElevation = 2.dp)
                     }
                 }
                 HomeItem.Opacity -> SliderRow(draft.homeWallpaperOpacity.toFloat(), opacity = true, enabled = enabled) {
@@ -533,7 +555,7 @@ private fun HomeParameters(
                     val travel = if (horizontal) crop.bitmap.width - crop.width else crop.bitmap.height - crop.height
                     val position = if (horizontal) crop.left else crop.top
                     if (travel == 0) {
-                        Text("放大后可移动", color = colors.textSecondary, style = YuukaType.bodyMedium)
+                        Text(stringResource(R.string.home_editor_zoom_to_pan), color = colors.textSecondary, style = YuukaType.bodyMedium)
                     } else {
                         HomeSlider(item, position, 0..travel, "${(position * 100f / travel).roundToInt()}%", enabled) {
                             crop.moveTo(horizontal, it)
@@ -555,18 +577,27 @@ private fun HomeParameters(
                 HomeItem.Rim -> HomeSlider(item, style.searchRim, 0..30, "${style.searchRim / 10f} dp", enabled) {
                     update(style.copy(searchRim = it))
                 }
-                HomeItem.Columns -> GlassSegmentedPill(listOf(4, 5, 6), draft.homeGridColumns, { "$it 列" },
-                    { onChange(draft.copy(homeGridColumns = it)) }, Modifier.fillMaxWidth())
-                HomeItem.Rows -> GlassSegmentedPill(listOf(3, 4), draft.homeGridRows, { "$it 行" },
-                    { onChange(draft.copy(homeGridRows = it)) }, Modifier.fillMaxWidth())
+                HomeItem.Columns -> {
+                    val format = stringResource(R.string.home_editor_columns_format)
+                    GlassSegmentedPill(listOf(4, 5, 6), draft.homeGridColumns, { String.format(format, it) },
+                        { onChange(draft.copy(homeGridColumns = it)) }, Modifier.fillMaxWidth())
+                }
+                HomeItem.Rows -> {
+                    val format = stringResource(R.string.home_editor_rows_format)
+                    GlassSegmentedPill(listOf(3, 4), draft.homeGridRows, { String.format(format, it) },
+                        { onChange(draft.copy(homeGridRows = it)) }, Modifier.fillMaxWidth())
+                }
                 HomeItem.Size -> HomeSlider(item, style.iconSize, 32..56, "${style.iconSize} dp", enabled) {
                     update(style.copy(iconSize = it))
                 }
                 HomeItem.Corners -> HomeSlider(item, style.iconRadius, 0..100, "${style.iconRadius}%", enabled) {
                     update(style.copy(iconRadius = it))
                 }
-                HomeItem.Color -> GlassSegmentedPill(HomeTextColor.entries, draft.homeTextColor, { it.label },
-                    { onChange(draft.copy(homeTextColor = it)) }, Modifier.fillMaxWidth())
+                HomeItem.Color -> {
+                    val labels = HomeTextColor.entries.associateWith { stringResource(AppLocale.homeTextColorLabelRes(it)) }
+                    GlassSegmentedPill(HomeTextColor.entries, draft.homeTextColor, { labels.getValue(it) },
+                        { onChange(draft.copy(homeTextColor = it)) }, Modifier.fillMaxWidth())
+                }
                 HomeItem.SearchFont -> HomeSlider(item, style.searchFontSize, 12..22, "${style.searchFontSize} sp", enabled) {
                     update(style.copy(searchFontSize = it))
                 }
@@ -574,7 +605,7 @@ private fun HomeParameters(
                     update(style.copy(labelSize = it))
                 }
                 HomeItem.ShowLogo -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("显示主页 Logo", style = YuukaType.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.home_editor_show_logo_switch), style = YuukaType.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
                     GlassSwitch(draft.homeShowLogo, { onChange(draft.copy(homeShowLogo = it)) }, enabled = enabled)
                 }
                 HomeItem.LogoSize -> HomeSlider(item, style.logoSize, 32..96, "${style.logoSize} dp", enabled) {
@@ -598,13 +629,14 @@ private fun HomeSlider(
     onChange: (Int) -> Unit,
 ) {
     val opacity = item == HomeItem.Fill || item == HomeItem.LogoOpacity
+    val label = stringResource(item.labelRes)
     Row(verticalAlignment = Alignment.CenterVertically) {
         GlassSlider(
             value.toFloat(), { onChange(it.roundToInt()) }, range.first.toFloat()..range.last.toFloat(),
             lowIcon = if (opacity) YuukaIcons.SunDim else YuukaIcons.Shrink,
             highIcon = if (opacity) YuukaIcons.Sun else YuukaIcons.Expand,
             enabled = enabled,
-            modifier = Modifier.weight(1f).semantics { contentDescription = item.label },
+            modifier = Modifier.weight(1f).semantics { contentDescription = label },
         )
         Text(display, color = LocalYuukaColors.current.textSecondary, style = YuukaType.label,
             textAlign = TextAlign.End, modifier = Modifier.widthIn(min = 64.dp))
@@ -630,10 +662,11 @@ private fun HomePreview(
     } ?: draft.homeTextColor.onCanvas(colors.textPrimary)
     val preview = state.copy(settings = draft, activeTab = state.activeTab?.copy(isHome = true),
         homeWallpaperPath = state.homeWallpaperPath.takeIf { crop != null })
+    val previewDesc = stringResource(R.string.home_editor_preview_desc)
     BoxWithConstraints(
         Modifier.aspectRatio(aspect)
             .then(if (expanded) Modifier else Modifier.clip(YuukaShapes.card).border(1.dp, colors.outline, YuukaShapes.card))
-            .clearAndSetSemantics { contentDescription = "主页预览" },
+            .clearAndSetSemantics { contentDescription = previewDesc },
     ) {
         val density = LocalDensity.current
         val scale = constraints.maxWidth.toFloat() / screenWidth

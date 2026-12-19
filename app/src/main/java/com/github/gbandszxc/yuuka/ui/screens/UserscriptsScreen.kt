@@ -1,5 +1,7 @@
 package com.github.gbandszxc.yuuka.ui.screens
 
+import android.content.Context
+import androidx.annotation.StringRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -45,11 +47,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.github.gbandszxc.yuuka.R
+import com.github.gbandszxc.yuuka.i18n.AppLocale
+import com.github.gbandszxc.yuuka.i18n.currentUserscriptLocaleTag
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
@@ -71,6 +78,8 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
 import com.github.gbandszxc.yuuka.userscript.InstalledUserscript
+import com.github.gbandszxc.yuuka.userscript.UserscriptError
+import com.github.gbandszxc.yuuka.userscript.UserscriptException
 import com.github.gbandszxc.yuuka.userscript.UserscriptInstaller
 import com.github.gbandszxc.yuuka.userscript.UserscriptMetadataParser
 import com.github.gbandszxc.yuuka.userscript.UserscriptPreview
@@ -98,7 +107,11 @@ fun UserscriptsScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalYuukaColors.current
+    val localeTag = currentUserscriptLocaleTag()
     val scope = rememberCoroutineScope()
+    val intervalLabels = ScriptCheckInterval.entries.associateWith { item ->
+        stringResource(AppLocale.scriptCheckIntervalLabelRes(item))
+    }
 
     var showAddDialog by remember { mutableStateOf(false) }
     var installDialogUrl by remember { mutableStateOf<String?>(null) }
@@ -113,7 +126,17 @@ fun UserscriptsScreen(
             isCheckingAll = true
             val failures = onCheck(id)
             isCheckingAll = false
-            onShowToast(if (failures > 0) "有 $failures 个脚本检查失败" else "检查完成")
+            onShowToast(
+                if (failures > 0) {
+                    context.resources.getQuantityString(
+                        R.plurals.toast_userscripts_check_failed,
+                        failures,
+                        failures,
+                    )
+                } else {
+                    context.getString(R.string.toast_userscript_check_complete)
+                },
+            )
         }
     }
 
@@ -128,12 +151,12 @@ fun UserscriptsScreen(
                     }.getOrNull()
                 }
                 if (source.isNullOrBlank()) {
-                    onShowToast("无法读取脚本文件")
+                    onShowToast(context.getString(R.string.userscript_file_unreadable))
                     return@launch
                 }
                 val meta = UserscriptMetadataParser.parse(source)
                 if (meta == null) {
-                    onShowToast("缺少 ==UserScript== 元数据头")
+                    onShowToast(context.getString(R.string.userscript_metadata_missing))
                     return@launch
                 }
                 showAddDialog = false
@@ -152,7 +175,7 @@ fun UserscriptsScreen(
             .yuukaCanvasBackdrop(),
     ) {
         GlassTopBar(
-            title = "油猴脚本",
+            title = stringResource(R.string.quick_dial_userscripts),
             onBack = onBack,
             actions = {
                 Box(
@@ -164,14 +187,18 @@ fun UserscriptsScreen(
                         .padding(horizontal = YuukaSpacing.md, vertical = 8.dp),
                 ) {
                     Text(
-                        text = if (isCheckingAll) "检查中..." else "检查更新",
+                        text = if (isCheckingAll) {
+                            stringResource(R.string.userscripts_checking)
+                        } else {
+                            stringResource(R.string.settings_check_updates)
+                        },
                         color = if (scripts.isNotEmpty() && !isCheckingAll) colors.accent else colors.textMuted,
                         style = YuukaType.label,
                     )
                 }
                 GlassCircleButton(
                     icon = YuukaIcons.Plus,
-                    contentDescription = "安装脚本",
+                    contentDescription = stringResource(R.string.userscript_install),
                     onClick = { showAddDialog = true },
                 )
             },
@@ -183,26 +210,38 @@ fun UserscriptsScreen(
         ) {
             item {
                 GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
-                    CardHeading("自动检查更新")
+                    CardHeading(stringResource(R.string.userscript_auto_check_updates))
                     Spacer(Modifier.height(YuukaSpacing.md))
                     GlassSegmentedPill(
                         options = ScriptCheckInterval.entries,
                         selected = interval,
-                        labelOf = { it.label },
+                        labelOf = intervalLabels::getValue,
                         onSelect = onInterval,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (available.isNotEmpty()) {
                         Spacer(Modifier.height(YuukaSpacing.md))
-                        GlassButton("更新 ${available.size} 个脚本", { confirming = available }, Modifier.fillMaxWidth())
+                        GlassButton(
+                            pluralStringResource(
+                                R.plurals.userscripts_update_available,
+                                available.size,
+                                available.size,
+                            ),
+                            { confirming = available },
+                            Modifier.fillMaxWidth(),
+                        )
                     }
                 }
                 Spacer(Modifier.height(YuukaSpacing.lg))
             }
             if (scripts.isEmpty()) {
                 item {
-                    EmptyListCard(YuukaIcons.Script, "暂无已安装脚本") {
-                        GlassButton("安装脚本", { showAddDialog = true }, leadingIcon = YuukaIcons.Plus)
+                    EmptyListCard(YuukaIcons.Script, stringResource(R.string.userscript_empty)) {
+                        GlassButton(
+                            stringResource(R.string.userscript_install),
+                            { showAddDialog = true },
+                            leadingIcon = YuukaIcons.Plus,
+                        )
                     }
                 }
             }
@@ -238,7 +277,7 @@ fun UserscriptsScreen(
                             verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
                         ) {
                             Text(
-                                text = meta.displayName(),
+                                text = meta.displayName(localeTag),
                                 color = colors.textPrimary,
                                 style = YuukaType.bodyMedium,
                                 maxLines = 2,
@@ -273,20 +312,24 @@ fun UserscriptsScreen(
                     ) {
                         ScriptActionChip(
                             icon = YuukaIcons.Edit,
-                            label = "编辑",
+                            label = stringResource(R.string.common_edit),
                             onClick = { editingScript = script },
                         )
-                        remember(meta) { meta.introductionUrl() }?.let { source ->
+                        remember(meta, localeTag) { meta.introductionUrl(localeTag) }?.let { source ->
                             ScriptActionChip(
                                 icon = YuukaIcons.Globe,
-                                label = "来源",
+                                label = stringResource(R.string.userscript_source),
                                 onClick = { onOpenSource(source) },
                             )
                         }
                         if (meta.checkUrl != null) {
                             ScriptActionChip(
                                 icon = YuukaIcons.Refresh,
-                                label = if (version != null) "更新至 $version" else "检查",
+                                label = if (version != null) {
+                                    stringResource(R.string.userscript_update_to, version)
+                                } else {
+                                    stringResource(R.string.userscript_check)
+                                },
                                 enabled = !isCheckingAll,
                                 onClick = {
                                     if (version == null) checkUpdates(script.id)
@@ -296,7 +339,7 @@ fun UserscriptsScreen(
                         }
                         ScriptActionChip(
                             icon = YuukaIcons.Trash,
-                            label = "删除",
+                            label = stringResource(R.string.common_delete),
                             isDanger = true,
                             onClick = { pendingDelete = script },
                         )
@@ -313,18 +356,32 @@ fun UserscriptsScreen(
     if (targets.isNotEmpty() || applying) {
         val cancel = { if (!applying) confirming = emptyMap() }
         GlassDialog(visible = true, onDismissRequest = cancel) {
-            Text("确认更新脚本？", color = colors.textPrimary, style = YuukaType.headline)
+            Text(
+                stringResource(R.string.userscript_confirm_updates),
+                color = colors.textPrimary,
+                style = YuukaType.headline,
+            )
             Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
                 targets.forEach { script ->
-                    Text(script.metadata.displayName(), color = colors.textPrimary, style = YuukaType.bodyMedium,
+                    Text(script.metadata.displayName(localeTag), color = colors.textPrimary, style = YuukaType.bodyMedium,
                         modifier = Modifier.padding(top = YuukaSpacing.md))
                     Text("v${script.metadata.version} → v${confirming[script.id]}", color = colors.accent, style = YuukaType.label)
                 }
             }
             Spacer(Modifier.height(YuukaSpacing.lg))
             Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-                GlassButton("取消", cancel, Modifier.weight(1f), GlassButtonTone.Tonal, enabled = !applying)
-                GlassButton(if (applying) "更新中…" else "更新", modifier = Modifier.weight(1f), enabled = !applying, onClick = {
+                GlassButton(
+                    stringResource(R.string.common_cancel),
+                    cancel,
+                    Modifier.weight(1f),
+                    GlassButtonTone.Tonal,
+                    enabled = !applying,
+                )
+                GlassButton(if (applying) {
+                    stringResource(R.string.userscript_updating)
+                } else {
+                    stringResource(R.string.userscript_update)
+                }, modifier = Modifier.weight(1f), enabled = !applying, onClick = {
                     applying = true
                     scope.launch {
                         val successes = targets.count { script ->
@@ -332,8 +389,21 @@ fun UserscriptsScreen(
                         }
                         applying = false
                         confirming = emptyMap()
-                        onShowToast(if (successes == targets.size) "已更新 $successes 个脚本"
-                            else "更新成功 $successes 个，失败 ${targets.size - successes} 个")
+                        onShowToast(
+                            if (successes == targets.size) {
+                                context.resources.getQuantityString(
+                                    R.plurals.toast_userscripts_updated,
+                                    successes,
+                                    successes,
+                                )
+                            } else {
+                                context.getString(
+                                    R.string.toast_userscripts_update_partial,
+                                    successes,
+                                    targets.size - successes,
+                                )
+                            },
+                        )
                     }
                 })
             }
@@ -342,14 +412,14 @@ fun UserscriptsScreen(
 
     pendingDelete?.let { script ->
         DeleteConfirmDialog(
-            title = "删除脚本？",
-            name = script.metadata.displayName(),
+            title = stringResource(R.string.userscript_delete_title),
+            name = script.metadata.displayName(localeTag),
             onDismiss = { pendingDelete = null },
             onConfirm = {
                 pendingDelete = null
                 scope.launch {
                     onDeleteScript(script.id)
-                    onShowToast("已删除脚本")
+                    onShowToast(context.getString(R.string.toast_userscript_deleted))
                 }
             },
         )
@@ -361,18 +431,18 @@ fun UserscriptsScreen(
             visible = true,
             onDismissRequest = { showAddDialog = false },
         ) {
-            Text("安装油猴脚本", color = colors.textPrimary, style = YuukaType.headline)
+            Text(stringResource(R.string.userscript_install_title), color = colors.textPrimary, style = YuukaType.headline)
             Spacer(Modifier.height(YuukaSpacing.md))
             GlassTextField(
                 value = urlInput,
                 onValueChange = { urlInput = it },
-                placeholder = "脚本 URL 或 GreasyFork 链接",
+                placeholder = stringResource(R.string.userscript_url_placeholder),
                 leadingIcon = YuukaIcons.Globe,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(YuukaSpacing.md))
             GlassButton(
-                text = "从本地导入 (.user.js)",
+                text = stringResource(R.string.userscript_import_local),
                 tone = GlassButtonTone.Tonal,
                 leadingIcon = YuukaIcons.Folder,
                 onClick = {
@@ -388,13 +458,13 @@ fun UserscriptsScreen(
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
             ) {
                 GlassButton(
-                    text = "取消",
+                    text = stringResource(R.string.common_cancel),
                     tone = GlassButtonTone.Tonal,
                     onClick = { showAddDialog = false },
                     modifier = Modifier.weight(1f),
                 )
                 GlassButton(
-                    text = "解析安装",
+                    text = stringResource(R.string.userscript_review_install),
                     enabled = urlInput.trim().isNotEmpty(),
                     onClick = {
                         val target = urlInput.trim()
@@ -418,7 +488,12 @@ fun UserscriptsScreen(
         onInstalled = { installed ->
             installDialogUrl = null
             localInstallPreview = null
-            onShowToast("已安装 ${installed.metadata.displayName()}")
+            onShowToast(
+                context.getString(
+                    R.string.toast_userscript_installed,
+                    installed.metadata.displayName(localeTag),
+                ),
+            )
         },
         onShowToast = onShowToast,
     )
@@ -431,7 +506,7 @@ fun UserscriptsScreen(
             onDismiss = { editingScript = null },
             onSaved = {
                 editingScript = null
-                onShowToast("脚本已保存")
+                onShowToast(context.getString(R.string.toast_userscript_saved))
             },
         )
     }
@@ -450,7 +525,9 @@ fun UserscriptInstallDialog(
     val active = url != null || initialPreview != null
     if (!active) return
 
+    val context = LocalContext.current
     val colors = LocalYuukaColors.current
+    val localeTag = currentUserscriptLocaleTag()
     val scope = rememberCoroutineScope()
     var preview by remember(url, initialPreview) { mutableStateOf(initialPreview) }
     var isLoading by remember(url, initialPreview) { mutableStateOf(initialPreview == null && url != null) }
@@ -472,7 +549,13 @@ fun UserscriptInstallDialog(
         isLoading = false
         result.fold(
             onSuccess = { preview = it },
-            onFailure = { err -> errorMsg = err.message ?: "脚本解析失败" },
+            onFailure = { err ->
+                errorMsg = userscriptErrorText(
+                    context,
+                    err,
+                    R.string.userscript_parse_failed,
+                )
+            },
         )
     }
 
@@ -481,7 +564,7 @@ fun UserscriptInstallDialog(
         onDismissRequest = { if (!isInstalling) onDismiss() },
     ) {
         Text(
-            text = "确认安装油猴脚本",
+            text = stringResource(R.string.userscript_confirm_install),
             color = colors.textPrimary,
             style = YuukaType.headline,
         )
@@ -502,7 +585,11 @@ fun UserscriptInstallDialog(
                         modifier = Modifier.size(20.dp),
                     )
                     Spacer(Modifier.width(YuukaSpacing.md))
-                    Text("正在拉取脚本元数据...", color = colors.textSecondary, style = YuukaType.body)
+                    Text(
+                        stringResource(R.string.userscript_fetching_metadata),
+                        color = colors.textSecondary,
+                        style = YuukaType.body,
+                    )
                 }
                 if (!url.isNullOrBlank()) {
                     Text(
@@ -515,7 +602,7 @@ fun UserscriptInstallDialog(
                 }
                 Spacer(Modifier.height(YuukaSpacing.lg))
                 GlassButton(
-                    text = "取消",
+                    text = stringResource(R.string.common_cancel),
                     tone = GlassButtonTone.Tonal,
                     onClick = onDismiss,
                     modifier = Modifier.fillMaxWidth(),
@@ -534,14 +621,14 @@ fun UserscriptInstallDialog(
                     horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
                 ) {
                     GlassButton(
-                        text = "取消",
+                        text = stringResource(R.string.common_cancel),
                         tone = GlassButtonTone.Tonal,
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f),
                     )
                     if (url != null) {
                         GlassButton(
-                            text = "重试",
+                            text = stringResource(R.string.common_retry),
                             onClick = { retryCounter++ },
                             modifier = Modifier.weight(1f),
                         )
@@ -553,7 +640,7 @@ fun UserscriptInstallDialog(
                 val p = preview!!
                 val meta = p.metadata
                 Text(
-                    text = meta.displayName(),
+                    text = meta.displayName(localeTag),
                     color = colors.textPrimary,
                     style = YuukaType.title,
                 )
@@ -572,7 +659,11 @@ fun UserscriptInstallDialog(
                 val matchRules = (meta.matches + meta.includes).distinct()
                 if (matchRules.isNotEmpty()) {
                     Spacer(Modifier.height(YuukaSpacing.md))
-                    Text("生效网址 (@match)", color = colors.textSecondary, style = YuukaType.label)
+                    Text(
+                        stringResource(R.string.userscript_match_patterns),
+                        color = colors.textSecondary,
+                        style = YuukaType.label,
+                    )
                     Spacer(Modifier.height(YuukaSpacing.xs))
                     Column(
                         modifier = Modifier
@@ -596,7 +687,11 @@ fun UserscriptInstallDialog(
 
                 if (meta.grants.isNotEmpty()) {
                     Spacer(Modifier.height(YuukaSpacing.md))
-                    Text("申请权限 (@grant)", color = colors.textSecondary, style = YuukaType.label)
+                    Text(
+                        stringResource(R.string.userscript_permissions),
+                        color = colors.textSecondary,
+                        style = YuukaType.label,
+                    )
                     Spacer(Modifier.height(YuukaSpacing.xs))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
@@ -614,14 +709,18 @@ fun UserscriptInstallDialog(
                     horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
                 ) {
                     GlassButton(
-                        text = "取消",
+                        text = stringResource(R.string.common_cancel),
                         tone = GlassButtonTone.Tonal,
                         enabled = !isInstalling,
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f),
                     )
                     GlassButton(
-                        text = if (isInstalling) "安装中..." else "安装",
+                        text = if (isInstalling) {
+                            stringResource(R.string.common_installing_ellipsis)
+                        } else {
+                            stringResource(R.string.common_install)
+                        },
                         enabled = !isInstalling,
                         onClick = {
                             scope.launch {
@@ -633,7 +732,15 @@ fun UserscriptInstallDialog(
                                 isInstalling = false
                                 res.fold(
                                     onSuccess = { onInstalled(it) },
-                                    onFailure = { err -> onShowToast(err.message ?: "安装失败") },
+                                    onFailure = { err ->
+                                        onShowToast(
+                                            userscriptErrorText(
+                                                context,
+                                                err,
+                                                R.string.userscript_install_failed,
+                                            ),
+                                        )
+                                    },
                                 )
                             }
                         },
@@ -652,7 +759,9 @@ private fun UserscriptEditorDialog(
     onDismiss: () -> Unit,
     onSaved: () -> Unit,
 ) {
+    val context = LocalContext.current
     val colors = LocalYuukaColors.current
+    val localeTag = currentUserscriptLocaleTag()
     val scope = rememberCoroutineScope()
     var code by remember(script.id) { mutableStateOf(script.sourceCode) }
     var isSaving by remember { mutableStateOf(false) }
@@ -689,7 +798,7 @@ private fun UserscriptEditorDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = script.metadata.displayName(),
+                        text = script.metadata.displayName(localeTag),
                         color = colors.textPrimary,
                         style = YuukaType.title,
                         maxLines = 1,
@@ -741,14 +850,18 @@ private fun UserscriptEditorDialog(
                     horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
                 ) {
                     GlassButton(
-                        text = "取消",
+                        text = stringResource(R.string.common_cancel),
                         tone = GlassButtonTone.Tonal,
                         enabled = !isSaving,
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f),
                     )
                     GlassButton(
-                        text = if (isSaving) "保存中..." else "保存",
+                        text = if (isSaving) {
+                            stringResource(R.string.common_saving_ellipsis)
+                        } else {
+                            stringResource(R.string.common_save)
+                        },
                         enabled = !isSaving,
                         onClick = {
                             scope.launch {
@@ -761,7 +874,13 @@ private fun UserscriptEditorDialog(
                                 isSaving = false
                                 res.fold(
                                     onSuccess = { onSaved() },
-                                    onFailure = { err -> errorMsg = err.message ?: "保存失败" },
+                                    onFailure = { err ->
+                                        errorMsg = userscriptErrorText(
+                                            context,
+                                            err,
+                                            R.string.userscript_save_failed,
+                                        )
+                                    },
                                 )
                             }
                         },
@@ -771,6 +890,24 @@ private fun UserscriptEditorDialog(
             }
         }
     }
+}
+
+private fun userscriptErrorText(
+    context: Context,
+    throwable: Throwable,
+    @StringRes fallbackRes: Int,
+): String {
+    val res = when ((throwable as? UserscriptException)?.error) {
+        UserscriptError.EmptyUrl -> R.string.userscript_error_empty_url
+        UserscriptError.MissingHeader -> R.string.userscript_metadata_missing
+        UserscriptError.StateChanged -> R.string.userscript_error_state_changed
+        UserscriptError.IdMismatch -> R.string.userscript_error_id_mismatch
+        UserscriptError.MissingUpdateUrl -> R.string.userscript_error_missing_update_url
+        UserscriptError.VersionChanged -> R.string.userscript_error_version_changed
+        UserscriptError.ContentMismatch -> R.string.userscript_error_content_mismatch
+        null -> fallbackRes
+    }
+    return context.getString(res)
 }
 
 @Composable

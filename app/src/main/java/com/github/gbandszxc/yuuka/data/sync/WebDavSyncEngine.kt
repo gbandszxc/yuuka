@@ -1,6 +1,7 @@
 package com.github.gbandszxc.yuuka.data.sync
 
 import android.content.Context
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.db.BookmarkEntity
@@ -107,6 +108,14 @@ class WebDavSyncEngine(
 ) {
     private fun msg(@StringRes id: Int, fallback: String, vararg args: Any): String =
         context?.getString(id, *args) ?: fallback
+
+    private fun msgPlural(
+        @PluralsRes id: Int,
+        quantity: Int,
+        fallback: String,
+        vararg args: Any,
+    ): String = context?.resources?.getQuantityString(id, quantity, *args) ?: fallback
+
     suspend fun syncBidirectional(
         credentials: ResolvedWebDavCredentials,
         scope: WebDavSyncScope,
@@ -466,9 +475,14 @@ class WebDavSyncEngine(
                 uploadedCount = uploaded,
                 downloadedCount = 0,
                 syncedAt = nowMillis,
-                summary = msg(
-                    R.string.webdav_upload_summary,
-                    "Backup uploaded ($uploaded items)",
+                summary = msgPlural(
+                    R.plurals.webdav_upload_summary,
+                    uploaded,
+                    if (uploaded == 1) {
+                        "Backup uploaded (1 item)"
+                    } else {
+                        "Backup uploaded ($uploaded items)"
+                    },
                     uploaded,
                 ),
             )
@@ -574,9 +588,14 @@ class WebDavSyncEngine(
                 uploadedCount = 0,
                 downloadedCount = downloaded,
                 syncedAt = nowMillis,
-                summary = msg(
-                    R.string.webdav_restore_summary,
-                    "Restored from cloud ($downloaded items)",
+                summary = msgPlural(
+                    R.plurals.webdav_restore_summary,
+                    downloaded,
+                    if (downloaded == 1) {
+                        "Restored from cloud (1 item)"
+                    } else {
+                        "Restored from cloud ($downloaded items)"
+                    },
                     downloaded,
                 ),
             )

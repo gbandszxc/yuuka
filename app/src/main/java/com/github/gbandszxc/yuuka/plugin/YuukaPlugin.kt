@@ -16,7 +16,6 @@ enum class ExternalSchemeDecision {
 
 data class PluginRuntimeState(
     val id: String,
-    val name: String,
     val iconKey: String,
     val hasSettings: Boolean,
     val enabled: Boolean,
@@ -59,7 +58,6 @@ data class PluginInterceptResult(
 
 interface YuukaPlugin {
     val id: String
-    val name: String
     val iconKey: String
     val hasSettings: Boolean
     val defaultEnabled: Boolean get() = false
@@ -105,7 +103,6 @@ class PluginHost(
         plugins.associate { plugin ->
             plugin.id to PluginRuntimeState(
                 id = plugin.id,
-                name = plugin.name,
                 iconKey = plugin.iconKey,
                 hasSettings = plugin.hasSettings,
                 enabled = plugin.defaultEnabled,

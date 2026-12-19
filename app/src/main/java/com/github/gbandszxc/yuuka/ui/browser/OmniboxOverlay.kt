@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
@@ -128,8 +130,9 @@ fun OmniboxOverlay(
     val query = fieldValue.text.trim()
     val preview = if (state.activeTab?.isIncognito == true) SearchPreview.None else state.settings.searchPreview
     val suggestionQuery = if (query == initialText && scannedText.isEmpty()) "" else query
-    val suggestions = remember(suggestionQuery, state.bookmarks, state.history, preview) {
-        buildOmniboxSuggestions(suggestionQuery, state, preview)
+    val customEngineLabel = stringResource(R.string.common_custom)
+    val suggestions = remember(suggestionQuery, state.bookmarks, state.history, preview, customEngineLabel) {
+        buildOmniboxSuggestions(suggestionQuery, state, preview, customEngineLabel)
     }
 
     val submit: (String) -> Unit = { raw ->
@@ -149,8 +152,8 @@ fun OmniboxOverlay(
         val clipText = item?.text?.toString()?.trim()
             ?: item?.uri?.takeIf { it.scheme == "https" || it.scheme == "http" }?.toString()
         when {
-            clipText.isNullOrEmpty() -> actions.onShowToast("剪贴板中没有文字或网址")
-            clipText.startsWith("javascript:", ignoreCase = true) -> actions.onShowToast("无法直接运行剪贴板中的脚本")
+            clipText.isNullOrEmpty() -> actions.onShowToast(context.getString(R.string.omnibox_clipboard_empty))
+            clipText.startsWith("javascript:", ignoreCase = true) -> actions.onShowToast(context.getString(R.string.omnibox_clipboard_js_blocked))
             else -> submit(clipText)
         }
     }
@@ -313,7 +316,7 @@ private fun OmniboxInputBar(
             ) {
                 if (value.text.isEmpty()) {
                     Text(
-                        text = "搜索或输入网址",
+                        text = stringResource(R.string.browser_search_placeholder),
                         color = colors.textMuted,
                         style = YuukaType.body,
                         maxLines = 1,
@@ -346,7 +349,7 @@ private fun OmniboxInputBar(
                 ) {
                     Icon(
                         imageVector = YuukaIcons.Close,
-                        contentDescription = "清空",
+                        contentDescription = stringResource(R.string.common_clear),
                         tint = colors.textSecondary,
                         modifier = Modifier.size(16.dp),
                     )
@@ -363,7 +366,7 @@ private fun OmniboxInputBar(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "前往",
+                        text = stringResource(R.string.omnibox_go),
                         color = colors.onAccent,
                         style = YuukaType.label,
                     )
@@ -386,7 +389,7 @@ private fun SearchEngineAndPasteStrip(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GlassButton(
-            text = "粘贴并进入",
+            text = stringResource(R.string.omnibox_paste_and_go),
             onClick = onPasteAndGo,
             modifier = Modifier.heightIn(min = 48.dp),
         )
@@ -517,7 +520,7 @@ private fun OmniboxSuggestionRow(
             ) {
                 Icon(
                     imageVector = YuukaIcons.Edit,
-                    contentDescription = "填充地址",
+                    contentDescription = stringResource(R.string.omnibox_fill_url),
                     tint = colors.textMuted,
                     modifier = Modifier.size(15.dp),
                 )
@@ -532,16 +535,22 @@ private fun buildOmniboxSuggestions(
     query: String,
     state: BrowserWorkspaceState,
     preview: SearchPreview,
+    customEngineLabel: String,
 ): List<OmniboxSuggestion> {
     val result = ArrayList<OmniboxSuggestion>(16)
     val seenUrls = HashSet<String>()
 
     if (query.isNotEmpty()) {
+        val engineName = if (state.settings.searchEngine == SearchEngine.Custom) {
+            customEngineLabel
+        } else {
+            state.settings.searchEngine.displayName
+        }
         result += OmniboxSuggestion(
             id = "search_direct",
             title = query,
             url = query,
-            host = state.settings.searchEngine.displayName,
+            host = engineName,
             kind = OmniboxSuggestionKind.Search,
         )
     }

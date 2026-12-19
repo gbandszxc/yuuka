@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaMotion
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
@@ -261,7 +263,7 @@ fun SelectionBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SelectAllCheckbox(selected, total, onSelect)
-            Text("已选 $selected", style = YuukaType.bodyMedium, color = colors.textPrimary,
+            Text(stringResource(R.string.common_selected_count, selected), style = YuukaType.bodyMedium, color = colors.textPrimary,
                 maxLines = 1, modifier = Modifier.weight(1f))
             actions()
         }
@@ -271,6 +273,7 @@ fun SelectionBar(
 @Composable
 private fun SelectAllCheckbox(selected: Int, total: Int, onSelect: (Boolean) -> Unit) {
     val all = total > 0 && selected == total
+    val desc = stringResource(if (all) R.string.common_deselect_all else R.string.common_select_all)
     TriStateCheckbox(
         state = when {
             all -> ToggleableState.On
@@ -278,7 +281,7 @@ private fun SelectAllCheckbox(selected: Int, total: Int, onSelect: (Boolean) -> 
             else -> ToggleableState.Indeterminate
         },
         enabled = total > 0,
-        modifier = Modifier.semantics { contentDescription = if (all) "取消全选" else "全选" },
+        modifier = Modifier.semantics { contentDescription = desc },
         onClick = { onSelect(!all) },
     )
 }
@@ -314,7 +317,7 @@ fun DeleteConfirmDialog(
     name: String,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
-    confirmLabel: String = "删除",
+    confirmLabel: String? = null,
     expandName: Boolean = false,
 ) {
     val colors = LocalYuukaColors.current
@@ -328,8 +331,8 @@ fun DeleteConfirmDialog(
         )
         Spacer(Modifier.height(YuukaSpacing.xl))
         Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md)) {
-            GlassButton("取消", onDismiss, Modifier.weight(1f), tone = GlassButtonTone.Tonal)
-            GlassButton(confirmLabel, onConfirm, Modifier.weight(1f), tone = GlassButtonTone.Danger)
+            GlassButton(stringResource(R.string.common_cancel), onDismiss, Modifier.weight(1f), tone = GlassButtonTone.Tonal)
+            GlassButton(confirmLabel ?: stringResource(R.string.common_delete), onConfirm, Modifier.weight(1f), tone = GlassButtonTone.Danger)
         }
     }
 }
@@ -685,7 +688,7 @@ fun GlassTopBar(
         if (onBack != null) {
             GlassCircleButton(
                 icon = YuukaIcons.Back,
-                contentDescription = "返回",
+                contentDescription = stringResource(R.string.common_back),
                 onClick = onBack,
             )
             Spacer(Modifier.width(YuukaSpacing.sm))

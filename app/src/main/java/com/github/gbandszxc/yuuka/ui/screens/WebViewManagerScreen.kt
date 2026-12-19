@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.StringRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -41,14 +42,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.browser.WebViewCandidateInspection
+import com.github.gbandszxc.yuuka.browser.WebViewCandidateMetadata
 import com.github.gbandszxc.yuuka.browser.WebViewCandidateVerdict
+import com.github.gbandszxc.yuuka.browser.WebViewCandidateVerdictInfo
 import com.github.gbandszxc.yuuka.browser.WebViewDiagnostics
 import com.github.gbandszxc.yuuka.browser.WebViewHealth
 import com.github.gbandszxc.yuuka.browser.WebViewInspector
+import com.github.gbandszxc.yuuka.browser.WebViewProviderType
 import com.github.gbandszxc.yuuka.browser.webViewDownloadSources
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
@@ -105,10 +112,10 @@ fun WebViewManagerContent(
                     inspection = null
                     selectedUri = null
                     onRefreshDiagnostics()
-                    onShowToast("WebView 安装完成")
+                    onShowToast(context.getString(R.string.webview_install_complete))
                 },
                 onFailure = { err ->
-                    onShowToast(err.message ?: "安装失败")
+                    onShowToast(context.getString(R.string.webview_install_failed))
                 },
             )
         }
@@ -122,7 +129,7 @@ fun WebViewManagerContent(
         if (pending != null && WebViewInspector.canRequestPackageInstalls(context)) {
             startInstall(pending)
         } else if (pending != null) {
-            onShowToast("未授予安装未知应用权限")
+            onShowToast(context.getString(R.string.webview_install_permission_denied))
         }
     }
 
@@ -140,7 +147,7 @@ fun WebViewManagerContent(
                 if (result != null) {
                     inspection = result
                 } else {
-                    onShowToast("安装包解析失败")
+                    onShowToast(context.getString(R.string.webview_archive_unreadable))
                 }
             }
         }
@@ -166,7 +173,7 @@ fun WebViewManagerContent(
                 )
                 Spacer(Modifier.width(YuukaSpacing.sm))
                 Text(
-                    text = diagnostics.packageName ?: "未检测到 WebView",
+                    text = diagnostics.packageName ?: stringResource(R.string.webview_not_detected),
                     color = colors.textPrimary,
                     style = YuukaType.title,
                     maxLines = 1,
@@ -174,10 +181,26 @@ fun WebViewManagerContent(
                     modifier = Modifier.weight(1f),
                 )
                 val (healthText, healthTint, healthTextColor) = when (diagnostics.health) {
-                    WebViewHealth.Modern -> Triple("现代内核", colors.success.copy(alpha = 0.16f), colors.success)
-                    WebViewHealth.Aging -> Triple("版本偏旧", colors.warning.copy(alpha = 0.16f), colors.warning)
-                    WebViewHealth.Outdated -> Triple("亟需升级", colors.dangerSoft, colors.danger)
-                    WebViewHealth.Missing -> Triple("缺失", colors.dangerSoft, colors.danger)
+                    WebViewHealth.Modern -> Triple(
+                        stringResource(R.string.webview_health_modern),
+                        colors.success.copy(alpha = 0.16f),
+                        colors.success,
+                    )
+                    WebViewHealth.Aging -> Triple(
+                        stringResource(R.string.webview_health_aging),
+                        colors.warning.copy(alpha = 0.16f),
+                        colors.warning,
+                    )
+                    WebViewHealth.Outdated -> Triple(
+                        stringResource(R.string.webview_health_outdated),
+                        colors.dangerSoft,
+                        colors.danger,
+                    )
+                    WebViewHealth.Missing -> Triple(
+                        stringResource(R.string.webview_health_missing),
+                        colors.dangerSoft,
+                        colors.danger,
+                    )
                 }
                 ValueChip(
                     text = healthText,
@@ -193,13 +216,31 @@ fun WebViewManagerContent(
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
                 verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
             ) {
-                ValueChip(text = "主版本 v${diagnostics.majorVersion}")
+                ValueChip(text = stringResource(R.string.webview_major_version, diagnostics.majorVersion))
                 ValueChip(text = diagnostics.versionName ?: "-")
-                ValueChip(text = "Code ${diagnostics.versionCode}")
+                ValueChip(text = stringResource(R.string.webview_version_code, diagnostics.versionCode))
                 ValueChip(text = diagnostics.primaryAbi ?: "-")
-                ValueChip(text = if (diagnostics.isMultiProcessEnabled) "多进程隔离" else "单进程")
                 ValueChip(
-                    text = diagnostics.upgradabilitySummary,
+                    text = if (diagnostics.isMultiProcessEnabled) {
+                        stringResource(R.string.webview_multiprocess)
+                    } else {
+                        stringResource(R.string.webview_singleprocess)
+                    },
+                )
+                val providerLabel = when (diagnostics.providerType) {
+                    WebViewProviderType.Google -> stringResource(R.string.webview_provider_google)
+                    WebViewProviderType.Aosp -> stringResource(R.string.webview_provider_aosp)
+                    WebViewProviderType.Oem -> stringResource(R.string.webview_provider_oem)
+                    WebViewProviderType.Custom -> stringResource(R.string.webview_provider_custom)
+                    WebViewProviderType.Unknown ->
+                        diagnostics.packageName ?: stringResource(R.string.webview_not_detected)
+                }
+                ValueChip(
+                    text = if (diagnostics.majorVersion > 0) {
+                        "$providerLabel v${diagnostics.majorVersion}"
+                    } else {
+                        providerLabel
+                    },
                     tint = colors.accentSoft,
                     textColor = colors.accent,
                 )
@@ -215,7 +256,7 @@ fun WebViewManagerContent(
                         .clickable {
                             val cm = context.getSystemService(ClipboardManager::class.java)
                             cm?.setPrimaryClip(ClipData.newPlainText("WebView SHA-256", diagnostics.signingSha256))
-                            onShowToast("已复制 SHA-256 指纹")
+                            onShowToast(context.getString(R.string.toast_webview_fingerprint_copied))
                         }
                         .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
@@ -231,7 +272,7 @@ fun WebViewManagerContent(
                     Spacer(Modifier.width(YuukaSpacing.sm))
                     Icon(
                         imageVector = YuukaIcons.Copy,
-                        contentDescription = "复制",
+                        contentDescription = stringResource(R.string.common_copy),
                         tint = colors.accent,
                         modifier = Modifier.size(16.dp),
                     )
@@ -240,7 +281,7 @@ fun WebViewManagerContent(
         }
 
         GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
-            CardHeading("内核能力特性")
+            CardHeading(stringResource(R.string.webview_capabilities_heading))
             Spacer(Modifier.height(YuukaSpacing.md))
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -258,7 +299,7 @@ fun WebViewManagerContent(
         }
 
         GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
-            CardHeading("内核升级与切换")
+            CardHeading(stringResource(R.string.webview_upgrade_heading))
             Spacer(Modifier.height(YuukaSpacing.md))
             if (isInspecting || isInstalling) {
                 Row(
@@ -275,7 +316,11 @@ fun WebViewManagerContent(
                     )
                     Spacer(Modifier.width(YuukaSpacing.sm))
                     Text(
-                        text = if (isInspecting) "正在校验安装包..." else "正在安装 WebView...",
+                        text = if (isInspecting) {
+                            stringResource(R.string.webview_verifying_archive)
+                        } else {
+                            stringResource(R.string.webview_installing)
+                        },
                         color = colors.textSecondary,
                         style = YuukaType.label,
                     )
@@ -286,19 +331,19 @@ fun WebViewManagerContent(
                 verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
             ) {
                 GlassButton(
-                    text = "选择安装包升级 (.apk/.apks/.xapk)",
+                    text = stringResource(R.string.webview_choose_archive),
                     leadingIcon = YuukaIcons.Download,
                     enabled = !isInspecting && !isInstalling,
                     onClick = { archivePicker.launch(arrayOf("*/*")) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 GlassButton(
-                    text = "切换系统 WebView 实现",
+                    text = stringResource(R.string.webview_switch_provider),
                     tone = GlassButtonTone.Tonal,
                     leadingIcon = YuukaIcons.Settings,
                     onClick = {
                         if (!WebViewInspector.openSystemWebViewSettings(context)) {
-                            onShowToast("当前系统隐藏了 WebView 实现切换入口")
+                            onShowToast(context.getString(R.string.toast_webview_provider_setting_hidden))
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -307,7 +352,7 @@ fun WebViewManagerContent(
         }
 
         GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
-            CardHeading("内核下载源")
+            CardHeading(stringResource(R.string.webview_download_sources_heading))
             Spacer(Modifier.height(YuukaSpacing.md))
             Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
                 webViewDownloadSources.forEach { source ->
@@ -357,7 +402,7 @@ fun WebViewManagerContent(
         if (currentInspection != null) {
             val meta = currentInspection.metadata
             val verdictInfo = currentInspection.verdictInfo
-            val (verdictLabel, verdictTint, verdictTextColor) = verdictStyle(
+            val verdict = verdictStyle(
                 verdict = verdictInfo.verdict,
                 accent = colors.accent,
                 accentSoft = colors.accentSoft,
@@ -368,21 +413,21 @@ fun WebViewManagerContent(
             )
 
             Text(
-                text = "安装包校验结果",
+                text = stringResource(R.string.webview_inspection_title),
                 color = colors.textPrimary,
                 style = YuukaType.headline,
             )
             Spacer(Modifier.height(YuukaSpacing.md))
 
             ValueChip(
-                text = verdictLabel,
-                tint = verdictTint,
-                textColor = verdictTextColor,
+                text = stringResource(verdict.labelRes),
+                tint = verdict.tint,
+                textColor = verdict.textColor,
             )
             Spacer(Modifier.height(YuukaSpacing.sm))
 
             Text(
-                text = meta.packageName.ifBlank { "未知包名" },
+                text = meta.packageName.ifBlank { stringResource(R.string.webview_unknown_package) },
                 color = colors.textPrimary,
                 style = YuukaType.title,
             )
@@ -393,9 +438,16 @@ fun WebViewManagerContent(
                 verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
             ) {
                 ValueChip(text = "v${verdictInfo.majorVersion} (${meta.versionName ?: "-"})")
-                ValueChip(text = "Code ${meta.versionCode}")
+                ValueChip(text = stringResource(R.string.webview_version_code, meta.versionCode))
                 if (meta.isBundle) {
-                    ValueChip(text = "分包 (${meta.splitNames.size + 1})")
+                    val bundlePackages = meta.splitNames.size + 1
+                    ValueChip(
+                        text = pluralStringResource(
+                            R.plurals.webview_bundle_splits,
+                            bundlePackages,
+                            bundlePackages,
+                        ),
+                    )
                 }
                 if (meta.supportedAbis.isNotEmpty()) {
                     ValueChip(text = meta.supportedAbis.joinToString(", "))
@@ -405,16 +457,16 @@ fun WebViewManagerContent(
                     diagnostics.signingSha256.equals(meta.signingSha256, ignoreCase = true)
                 ValueChip(
                     text = when {
-                        meta.signingSha256.isNullOrBlank() -> "无签名"
-                        sigMatched -> "同签名"
-                        else -> "跨签名"
+                        meta.signingSha256.isNullOrBlank() -> stringResource(R.string.webview_no_signature)
+                        sigMatched -> stringResource(R.string.webview_same_signature)
+                        else -> stringResource(R.string.webview_different_signature)
                     },
                 )
             }
 
             Spacer(Modifier.height(YuukaSpacing.md))
             Text(
-                text = verdictInfo.summary,
+                text = candidateVerdictDetail(verdictInfo, diagnostics, meta),
                 color = colors.textSecondary,
                 style = YuukaType.label,
             )
@@ -428,14 +480,18 @@ fun WebViewManagerContent(
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
             ) {
                 GlassButton(
-                    text = "取消",
+                    text = stringResource(R.string.common_cancel),
                     tone = GlassButtonTone.Tonal,
                     enabled = !isInstalling,
                     onClick = { inspection = null },
                     modifier = Modifier.weight(1f),
                 )
                 GlassButton(
-                    text = if (isInstalling) "安装中..." else "安装",
+                    text = if (isInstalling) {
+                        stringResource(R.string.common_installing_ellipsis)
+                    } else {
+                        stringResource(R.string.common_install)
+                    },
                     tone = GlassButtonTone.Primary,
                     enabled = canInstall && !isInstalling,
                     onClick = {
@@ -456,6 +512,12 @@ fun WebViewManagerContent(
     }
 }
 
+private data class WebViewVerdictStyle(
+    @get:StringRes val labelRes: Int,
+    val tint: Color,
+    val textColor: Color,
+)
+
 private fun verdictStyle(
     verdict: WebViewCandidateVerdict,
     accent: Color,
@@ -464,11 +526,82 @@ private fun verdictStyle(
     warning: Color,
     danger: Color,
     dangerSoft: Color,
-): Triple<String, Color, Color> = when (verdict) {
-    WebViewCandidateVerdict.CanOverwrite -> Triple("可同签名覆盖升级", success.copy(alpha = 0.16f), success)
-    WebViewCandidateVerdict.CanSwitchProvider -> Triple("可安装并切换实现", accentSoft, accent)
-    WebViewCandidateVerdict.SignatureMismatch -> Triple("签名不一致", dangerSoft, danger)
-    WebViewCandidateVerdict.DowngradeOrSame -> Triple("版本未高于当前", warning.copy(alpha = 0.16f), warning)
-    WebViewCandidateVerdict.AbiIncompatible -> Triple("ABI 架构不兼容", dangerSoft, danger)
-    WebViewCandidateVerdict.InvalidArchive -> Triple("无效安装包", dangerSoft, danger)
+): WebViewVerdictStyle = when (verdict) {
+    WebViewCandidateVerdict.CanOverwrite -> WebViewVerdictStyle(
+        R.string.webview_verdict_overwrite,
+        success.copy(alpha = 0.16f),
+        success,
+    )
+    WebViewCandidateVerdict.CanSwitchProvider -> WebViewVerdictStyle(
+        R.string.webview_verdict_switch,
+        accentSoft,
+        accent,
+    )
+    WebViewCandidateVerdict.SignatureMismatch -> WebViewVerdictStyle(
+        R.string.webview_verdict_signature_mismatch,
+        dangerSoft,
+        danger,
+    )
+    WebViewCandidateVerdict.DowngradeOrSame -> WebViewVerdictStyle(
+        R.string.webview_verdict_not_newer,
+        warning.copy(alpha = 0.16f),
+        warning,
+    )
+    WebViewCandidateVerdict.AbiIncompatible -> WebViewVerdictStyle(
+        R.string.webview_verdict_abi_incompatible,
+        dangerSoft,
+        danger,
+    )
+    WebViewCandidateVerdict.InvalidArchive -> WebViewVerdictStyle(
+        R.string.webview_verdict_invalid_archive,
+        dangerSoft,
+        danger,
+    )
+}
+
+@Composable
+private fun candidateVerdictDetail(
+    verdictInfo: WebViewCandidateVerdictInfo,
+    diagnostics: WebViewDiagnostics,
+    candidate: WebViewCandidateMetadata,
+): String = when (verdictInfo.verdict) {
+    WebViewCandidateVerdict.InvalidArchive ->
+        stringResource(R.string.webview_verdict_invalid_archive_detail)
+    WebViewCandidateVerdict.AbiIncompatible -> stringResource(
+        R.string.webview_verdict_abi_detail,
+        candidate.supportedAbis.joinToString(", ").ifBlank { "-" },
+        diagnostics.primaryAbi ?: "-",
+    )
+    WebViewCandidateVerdict.SignatureMismatch -> stringResource(
+        R.string.webview_verdict_signature_detail,
+        diagnostics.packageName ?: "-",
+    )
+    WebViewCandidateVerdict.DowngradeOrSame -> stringResource(
+        R.string.webview_verdict_not_newer_detail,
+        candidate.versionCode,
+        diagnostics.versionCode,
+    )
+    WebViewCandidateVerdict.CanOverwrite -> stringResource(
+        R.string.webview_verdict_overwrite_detail,
+        diagnostics.packageName ?: "-",
+        diagnostics.majorVersion,
+        verdictInfo.majorVersion,
+    )
+    WebViewCandidateVerdict.CanSwitchProvider -> {
+        val systemMissing = diagnostics.health == WebViewHealth.Missing ||
+            diagnostics.packageName.isNullOrBlank()
+        if (systemMissing) {
+            stringResource(
+                R.string.webview_verdict_missing_detail,
+                candidate.packageName.ifBlank { "-" },
+                verdictInfo.majorVersion,
+            )
+        } else {
+            stringResource(
+                R.string.webview_verdict_switch_detail,
+                candidate.packageName.ifBlank { "-" },
+                verdictInfo.majorVersion,
+            )
+        }
+    }
 }

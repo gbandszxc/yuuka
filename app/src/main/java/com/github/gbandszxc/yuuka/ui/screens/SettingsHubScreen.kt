@@ -1,5 +1,6 @@
 package com.github.gbandszxc.yuuka.ui.screens
 
+import androidx.annotation.StringRes
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -47,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -98,16 +100,16 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 private enum class SettingsCategory(
-    val title: String,
+    @get:StringRes val titleRes: Int,
     val icon: ImageVector,
 ) {
-    ProfileSync("账号与同步", YuukaIcons.Profile),
-    Appearance("外观与主页", YuukaIcons.SunMoon),
-    Browsing("浏览与搜索", YuukaIcons.Globe),
-    Privacy("隐私与安全", YuukaIcons.Shield),
-    Extensions("脚本与插件", YuukaIcons.Plugin),
-    Library("数据管理", YuukaIcons.Archive),
-    WebViewCore("WebView 内核", YuukaIcons.WebViewChip),
+    ProfileSync(R.string.common_account_sync, YuukaIcons.Profile),
+    Appearance(R.string.settings_category_appearance, YuukaIcons.SunMoon),
+    Browsing(R.string.settings_category_browsing, YuukaIcons.Globe),
+    Privacy(R.string.settings_category_privacy, YuukaIcons.Shield),
+    Extensions(R.string.settings_category_extensions, YuukaIcons.Plugin),
+    Library(R.string.settings_category_library, YuukaIcons.Archive),
+    WebViewCore(R.string.settings_category_webview_core, YuukaIcons.WebViewChip),
 }
 
 @Composable
@@ -173,6 +175,13 @@ fun SettingsHubScreen(
     var showCustomUaDialog by remember { mutableStateOf(false) }
     var showClearDataDialog by remember { mutableStateOf(false) }
     var showMenuCustomizeDialog by remember { mutableStateOf(false) }
+    val topBarTitle = if (isCompactWidth && category != null) {
+        stringResource(category.titleRes)
+    } else {
+        stringResource(R.string.settings_title)
+    }
+    val browsingDataClearedMessage = stringResource(R.string.toast_browsing_data_cleared)
+    val toolbarMenuUpdatedMessage = stringResource(R.string.toast_toolbar_menu_updated)
 
     BackHandler(enabled = showDetailOnly) { selected = null }
 
@@ -181,11 +190,15 @@ fun SettingsHubScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         GlassTopBar(
-            title = if (isCompactWidth) category?.title ?: "设置" else "设置",
+            title = topBarTitle,
             onBack = { if (showDetailOnly) selected = null else onBack() },
             actions = {
                 if (category == SettingsCategory.WebViewCore) {
-                    GlassCircleButton(YuukaIcons.Refresh, "刷新", onRefreshWebViewDiagnostics)
+                    GlassCircleButton(
+                        YuukaIcons.Refresh,
+                        stringResource(R.string.common_refresh),
+                        onRefreshWebViewDiagnostics,
+                    )
                 } else if (!showDetailOnly) {
                     Box(
                         Modifier.clip(YuukaShapes.pill).clickable(onClick = onCheckAppUpdate).height(48.dp),
@@ -322,7 +335,7 @@ fun SettingsHubScreen(
             visible = true,
             onDismissRequest = { showSearchEngineDialog = false },
         ) {
-            Text("搜索引擎", color = colors.textPrimary, style = YuukaType.headline)
+            Text(stringResource(R.string.settings_search_engine), color = colors.textPrimary, style = YuukaType.headline)
             Spacer(Modifier.height(YuukaSpacing.md))
 
             Column(
@@ -381,13 +394,13 @@ fun SettingsHubScreen(
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
             ) {
                 GlassButton(
-                    text = "取消",
+                    text = stringResource(R.string.common_cancel),
                     tone = GlassButtonTone.Tonal,
                     onClick = { showSearchEngineDialog = false },
                     modifier = Modifier.weight(1f),
                 )
                 GlassButton(
-                    text = "确定",
+                    text = stringResource(R.string.common_ok),
                     onClick = {
                         showSearchEngineDialog = false
                         scope.launch {
@@ -411,7 +424,7 @@ fun SettingsHubScreen(
             visible = true,
             onDismissRequest = { showCustomUaDialog = false },
         ) {
-            Text("自定义 User-Agent", color = colors.textPrimary, style = YuukaType.headline)
+            Text(stringResource(R.string.settings_custom_ua_title), color = colors.textPrimary, style = YuukaType.headline)
             Spacer(Modifier.height(YuukaSpacing.md))
             GlassTextField(
                 value = uaInput,
@@ -427,13 +440,13 @@ fun SettingsHubScreen(
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
             ) {
                 GlassButton(
-                    text = "取消",
+                    text = stringResource(R.string.common_cancel),
                     tone = GlassButtonTone.Tonal,
                     onClick = { showCustomUaDialog = false },
                     modifier = Modifier.weight(1f),
                 )
                 GlassButton(
-                    text = "保存",
+                    text = stringResource(R.string.common_save),
                     onClick = {
                         showCustomUaDialog = false
                         scope.launch {
@@ -457,7 +470,7 @@ fun SettingsHubScreen(
         onConfirm = { selection ->
             showClearDataDialog = false
             onClearBrowsingData(selection)
-            onShowToast("已清除所选浏览数据")
+            onShowToast(browsingDataClearedMessage)
         },
     )
 
@@ -466,7 +479,7 @@ fun SettingsHubScreen(
         enabledIds = settings.menuActionIds,
         onSaveOrder = { nextIds ->
             scope.launch { onUpdateSettings { it.copy(menuActionIds = nextIds) } }
-            onShowToast("已更新工具菜单")
+            onShowToast(toolbarMenuUpdatedMessage)
         },
         onDismiss = { showMenuCustomizeDialog = false },
     )
@@ -480,18 +493,25 @@ private fun HomeCustomizationCard(
 ) {
     val colors = LocalYuukaColors.current
     GlassCard {
-        CardHeading("主页与菜单", Modifier.padding(start = YuukaSpacing.lg, top = YuukaSpacing.lg, bottom = YuukaSpacing.xs))
+        CardHeading(
+            stringResource(R.string.settings_home_menu),
+            Modifier.padding(start = YuukaSpacing.lg, top = YuukaSpacing.lg, bottom = YuukaSpacing.xs),
+        )
         SettingActionRow(
             icon = YuukaIcons.Home,
-            title = "主页布局与壁纸",
+            title = stringResource(R.string.settings_home_layout),
             valueBadge = "${settings.homeGridColumns} × ${settings.homeGridRows}",
             onClick = onEditHome,
         )
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
         SettingActionRow(
             icon = YuukaIcons.Sliders,
-            title = "自定义工具菜单",
-            valueBadge = "${settings.menuActionIds.size} 项",
+            title = stringResource(R.string.menu_customize_toolbar),
+            valueBadge = pluralStringResource(
+                R.plurals.settings_menu_items_count,
+                settings.menuActionIds.size,
+                settings.menuActionIds.size,
+            ),
             onClick = onOpenMenuCustomize,
         )
     }
@@ -505,8 +525,9 @@ private fun ProfileHeaderCard(
     onClick: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
+    val profileSyncDescription = stringResource(R.string.common_account_sync)
     GlassCard(
-        modifier = Modifier.semantics { contentDescription = SettingsCategory.ProfileSync.title },
+        modifier = Modifier.semantics { contentDescription = profileSyncDescription },
         onClick = onClick,
         contentPadding = PaddingValues(YuukaSpacing.lg),
     ) {
@@ -526,16 +547,20 @@ private fun ProfileHeaderCard(
             )
             if (accountsCount > 1) {
                 ValueChip(
-                    text = "${accountsCount} 账号",
+                    text = pluralStringResource(
+                        R.plurals.settings_accounts_count,
+                        accountsCount,
+                        accountsCount,
+                    ),
                     tint = colors.surfaceElevated,
                     textColor = colors.textSecondary,
                 )
                 Spacer(Modifier.width(YuukaSpacing.xs))
             }
             val syncChipText = when {
-                webDavSummary == null -> "未配置同步"
-                webDavSummary.lastSyncAt != null -> "已同步"
-                else -> "WebDAV 已配置"
+                webDavSummary == null -> stringResource(R.string.settings_sync_not_configured)
+                webDavSummary.lastSyncAt != null -> stringResource(R.string.settings_sync_synced)
+                else -> stringResource(R.string.settings_webdav_configured)
             }
             ValueChip(
                 text = syncChipText,
@@ -614,6 +639,12 @@ private fun AppearanceMotionCard(
     val motion = LocalYuukaMotion.current
     var motionTestPulse by remember { mutableIntStateOf(0) }
     val activeTestState = motionTestPulse % 2 == 1
+    val themeLabels = ThemeMode.entries.associateWith { mode ->
+        stringResource(themeRes(mode))
+    }
+    val motionLabels = MotionSpeedPreset.entries.associateWith { preset ->
+        stringResource(motionRes(preset))
+    }
 
     val orbOffset by animateDpAsState(
         targetValue = if (activeTestState) 16.dp else 0.dp,
@@ -638,7 +669,7 @@ private fun AppearanceMotionCard(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CardHeading("外观与动效", Modifier.weight(1f))
+            CardHeading(stringResource(R.string.settings_appearance_motion), Modifier.weight(1f))
             Row(
                 modifier = Modifier
                     .graphicsLayer {
@@ -674,7 +705,7 @@ private fun AppearanceMotionCard(
                     )
                 }
                 Text(
-                    text = "测试动效",
+                    text = stringResource(R.string.settings_test_motion),
                     color = colors.accent,
                     style = YuukaType.caption,
                 )
@@ -695,24 +726,18 @@ private fun AppearanceMotionCard(
             )
             Spacer(Modifier.width(YuukaSpacing.sm))
             Text(
-                text = "主题模式",
+                text = stringResource(R.string.settings_theme_mode),
                 color = colors.textPrimary,
                 style = YuukaType.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
-            ValueChip(text = themeLabel(settings.themeMode))
+            ValueChip(text = themeLabels.getValue(settings.themeMode))
         }
         Spacer(Modifier.height(YuukaSpacing.sm))
         GlassSegmentedPill(
             options = listOf(ThemeMode.System, ThemeMode.Light, ThemeMode.Dark),
             selected = settings.themeMode,
-            labelOf = {
-                when (it) {
-                    ThemeMode.System -> "跟随"
-                    ThemeMode.Light -> "浅色"
-                    ThemeMode.Dark -> "深色"
-                }
-            },
+            labelOf = themeLabels::getValue,
             onSelect = onThemeChange,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -731,12 +756,12 @@ private fun AppearanceMotionCard(
             )
             Spacer(Modifier.width(YuukaSpacing.sm))
             Text(
-                text = "动效速度",
+                text = stringResource(R.string.settings_motion_speed),
                 color = colors.textPrimary,
                 style = YuukaType.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
-            ValueChip(text = motionLabel(settings.motionPreset))
+            ValueChip(text = motionLabels.getValue(settings.motionPreset))
         }
         Spacer(Modifier.height(YuukaSpacing.sm))
         GlassSegmentedPill(
@@ -746,7 +771,7 @@ private fun AppearanceMotionCard(
                 MotionSpeedPreset.Gentle,
             ),
             selected = settings.motionPreset,
-            labelOf = ::motionLabel,
+            labelOf = motionLabels::getValue,
             onSelect = onMotionChange,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -764,24 +789,41 @@ private fun BrowsingSettingsCard(
 ) {
     var zoom by remember(settings.textZoomPercent) { mutableIntStateOf(settings.textZoomPercent) }
     val colors = LocalYuukaColors.current
+    val uaLabels = UserAgentMode.entries.associateWith { mode ->
+        stringResource(uaRes(mode))
+    }
+    val customUaPlaceholder = stringResource(R.string.settings_custom_ua_placeholder)
+    val textZoomLabel = stringResource(R.string.settings_text_zoom)
     GlassCard {
         SettingActionRow(
             icon = YuukaIcons.Search,
-            title = "搜索引擎",
+            title = stringResource(R.string.settings_search_engine),
             valueBadge = searchEngineLabel(settings.searchEngine),
             onClick = onOpenSearchEngineDialog,
         )
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
         Text(
-            "打开搜索框时显示", color = colors.textSecondary, style = YuukaType.label,
+            stringResource(R.string.settings_search_preview_show),
+            color = colors.textSecondary,
+            style = YuukaType.label,
             modifier = Modifier.padding(start = YuukaSpacing.lg, top = YuukaSpacing.md),
         )
-        SettingSwitchRow(YuukaIcons.Bookmark, "书签", settings.searchPreview.bookmarks, { checked ->
+        SettingSwitchRow(
+            YuukaIcons.Bookmark,
+            stringResource(R.string.common_bookmarks),
+            settings.searchPreview.bookmarks,
+            { checked ->
             onSearchPreview { it.withSources(bookmarks = checked) }
-        })
-        SettingSwitchRow(YuukaIcons.History, "历史记录", settings.searchPreview.history, { checked ->
+            },
+        )
+        SettingSwitchRow(
+            YuukaIcons.History,
+            stringResource(R.string.settings_browsing_history),
+            settings.searchPreview.history,
+            { checked ->
             onSearchPreview { it.withSources(history = checked) }
-        })
+            },
+        )
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
 
         Column(
@@ -802,17 +844,17 @@ private fun BrowsingSettingsCard(
                 )
                 Spacer(Modifier.width(YuukaSpacing.md))
                 Text(
-                    text = "默认 UA",
+                    text = stringResource(R.string.settings_default_ua),
                     color = colors.textPrimary,
                     style = YuukaType.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
-                ValueChip(text = uaLabel(settings.defaultUaMode))
+                ValueChip(text = uaLabels.getValue(settings.defaultUaMode))
             }
             GlassSegmentedPill(
                 options = listOf(UserAgentMode.Mobile, UserAgentMode.Desktop, UserAgentMode.Custom),
                 selected = settings.defaultUaMode,
-                labelOf = ::uaLabel,
+                labelOf = uaLabels::getValue,
                 onSelect = onSelectUaMode,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -828,7 +870,7 @@ private fun BrowsingSettingsCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = settings.customUa.ifBlank { "点击填写自定义 User-Agent" },
+                        text = settings.customUa.ifBlank { customUaPlaceholder },
                         color = if (settings.customUa.isBlank()) colors.textMuted else colors.textSecondary,
                         style = YuukaType.caption,
                         maxLines = 1,
@@ -863,7 +905,7 @@ private fun BrowsingSettingsCard(
                 )
                 Spacer(Modifier.width(YuukaSpacing.md))
                 Text(
-                    text = "文字缩放",
+                    text = textZoomLabel,
                     color = colors.textPrimary,
                     style = YuukaType.bodyMedium,
                     modifier = Modifier.weight(1f),
@@ -872,7 +914,7 @@ private fun BrowsingSettingsCard(
             }
             GlassSlider(
                 value = zoom.toFloat(),
-                modifier = Modifier.semantics { contentDescription = "文字缩放" },
+                modifier = Modifier.semantics { contentDescription = textZoomLabel },
                 onValueChange = { zoom = ((it / 5f).roundToInt() * 5).coerceIn(50, 200) },
                 valueRange = 50f..200f,
                 onValueChangeFinished = { onTextZoomChange(zoom) },
@@ -901,7 +943,7 @@ private fun PrivacySettingsCard(
 
         SettingSwitchRow(
             icon = YuukaIcons.Lock,
-            title = "允许 Cookie",
+            title = stringResource(R.string.settings_allow_cookies),
             checked = settings.acceptCookies,
             onCheckedChange = onAcceptCookiesChange,
         )
@@ -909,7 +951,7 @@ private fun PrivacySettingsCard(
 
         SettingSwitchRow(
             icon = YuukaIcons.Shield,
-            title = "拦截第三方 Cookie",
+            title = stringResource(R.string.settings_block_third_party_cookies),
             checked = settings.blockThirdPartyCookies,
             onCheckedChange = onBlockThirdPartyCookiesChange,
         )
@@ -917,7 +959,7 @@ private fun PrivacySettingsCard(
 
         SettingActionRow(
             icon = YuukaIcons.Trash,
-            title = "清除浏览数据",
+            title = stringResource(R.string.clear_data_title),
             iconTint = colors.danger,
             onClick = onRequestClearData,
         )
@@ -934,15 +976,15 @@ private fun ExtensionsCard(
     GlassCard {
         SettingActionRow(
             icon = YuukaIcons.Script,
-            title = "油猴脚本",
-            valueBadge = if (scriptUpdates > 0) "$scriptUpdates 个可更新" else null,
+            title = stringResource(R.string.quick_dial_userscripts),
+            valueBadge = scriptUpdatesBadge(scriptUpdates),
             onClick = { onOpenRoute(AppRoute.Userscripts) },
         )
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
         SettingActionRow(
             icon = YuukaIcons.Plugin,
-            title = "插件中心",
-            valueBadge = "$enabledPluginsCount 个已启用",
+            title = stringResource(R.string.settings_plugin_center),
+            valueBadge = stringResource(R.string.settings_plugins_enabled_count, enabledPluginsCount),
             onClick = { onOpenRoute(AppRoute.Plugins) },
         )
     }
@@ -954,19 +996,19 @@ private fun LibraryCard(onOpenRoute: (AppRoute) -> Unit) {
     GlassCard {
         SettingActionRow(
             icon = YuukaIcons.Bookmark,
-            title = "书签管理",
+            title = stringResource(R.string.settings_manage_bookmarks),
             onClick = { onOpenRoute(AppRoute.Bookmarks()) },
         )
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
         SettingActionRow(
             icon = YuukaIcons.History,
-            title = "历史记录",
+            title = stringResource(R.string.settings_browsing_history),
             onClick = { onOpenRoute(AppRoute.History) },
         )
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
         SettingActionRow(
             icon = YuukaIcons.Download,
-            title = "下载管理",
+            title = stringResource(R.string.settings_manage_downloads),
             onClick = { onOpenRoute(AppRoute.Downloads) },
         )
     }
@@ -987,7 +1029,7 @@ private fun HelpAboutCard(
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_github),
-                contentDescription = "GitHub 项目主页",
+                contentDescription = stringResource(R.string.settings_github_repository),
                 tint = colors.textPrimary,
                 modifier = Modifier.size(48.dp).clip(YuukaShapes.control)
                     .clickable { onOpenUrl("https://github.com/gbandszxc/yuuka") }
@@ -1001,14 +1043,19 @@ private fun HelpAboutCard(
                     .height(52.dp).padding(start = 5.dp, end = YuukaSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("检查更新", style = YuukaType.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
+                Text(
+                    stringResource(R.string.settings_check_updates),
+                    style = YuukaType.bodyMedium,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
                 Icon(YuukaIcons.Refresh, null, tint = colors.accent, modifier = Modifier.size(16.dp))
             }
         }
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-        SettingActionRow(YuukaIcons.Script, "开源致谢", onCredits)
+        SettingActionRow(YuukaIcons.Script, stringResource(R.string.settings_open_source_licenses), onCredits)
         HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-        SettingActionRow(YuukaIcons.Help, "帮助与常见问题", onOpenHelp)
+        SettingActionRow(YuukaIcons.Help, stringResource(R.string.settings_help_faq), onOpenHelp)
     }
 }
 
@@ -1016,7 +1063,7 @@ private data class Library(val name: String, val project: String, val license: S
 
 private val libraries = listOf(
     Library("Kotlin", "JetBrains/kotlin"),
-    Library("Kotlin 协程", "Kotlin/kotlinx.coroutines"),
+    Library("Kotlin Coroutines", "Kotlin/kotlinx.coroutines"),
     Library("Jetpack Compose", "androidx/androidx"),
     Library("Room · WebKit", "androidx/androidx"),
     Library("WorkManager", "androidx/androidx"),
@@ -1033,14 +1080,19 @@ private val libraries = listOf(
 private fun OpenSourceCredits(onBack: () -> Unit, onOpenUrl: (String) -> Unit) {
     val colors = LocalYuukaColors.current
     Column(Modifier.fillMaxSize().yuukaCanvasBackdrop()) {
-        GlassTopBar("开源致谢", onBack)
+        GlassTopBar(stringResource(R.string.settings_open_source_licenses), onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(YuukaSpacing.lg)) {
             GlassCard {
                 libraries.forEachIndexed { index, library ->
                     if (index != 0) HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+                    val libraryName = if (library.name == "Kotlin Coroutines") {
+                        stringResource(R.string.library_kotlin_coroutines)
+                    } else {
+                        library.name
+                    }
                     SettingActionRow(
                         icon = YuukaIcons.Script,
-                        title = library.name,
+                        title = libraryName,
                         valueBadge = library.license,
                         onClick = { onOpenUrl("https://github.com/${library.project}") },
                     )
@@ -1106,20 +1158,25 @@ private fun SettingsIndex(
 ) {
     val colors = LocalYuukaColors.current
     val webViewBadge = if (webViewDiagnostics.majorVersion > 0) {
-        val h = when (webViewDiagnostics.health) {
-            WebViewHealth.Modern -> "现代"
-            WebViewHealth.Aging -> "偏旧"
-            WebViewHealth.Outdated -> "过旧"
-            WebViewHealth.Missing -> "缺失"
+        val health = when (webViewDiagnostics.health) {
+            WebViewHealth.Modern -> stringResource(R.string.webview_health_modern)
+            WebViewHealth.Aging -> stringResource(R.string.webview_health_aging)
+            WebViewHealth.Outdated -> stringResource(R.string.webview_health_outdated)
+            WebViewHealth.Missing -> stringResource(R.string.webview_health_missing)
         }
-        "v${webViewDiagnostics.majorVersion} · $h"
+        "v${webViewDiagnostics.majorVersion} · $health"
     } else {
-        "未检测到"
+        stringResource(R.string.webview_not_detected)
     }
 
     @Composable
     fun CategoryRow(category: SettingsCategory, badge: String? = null) {
-        SettingActionRow(category.icon, category.title, { onSelect(category) }, valueBadge = badge)
+        SettingActionRow(
+            category.icon,
+            stringResource(category.titleRes),
+            { onSelect(category) },
+            valueBadge = badge,
+        )
     }
 
     @Composable
@@ -1135,7 +1192,7 @@ private fun SettingsIndex(
         CategoryRow(SettingsCategory.Privacy)
     }
     GlassCard {
-        CategoryRow(SettingsCategory.Extensions, if (scriptUpdates > 0) "$scriptUpdates 个可更新" else null)
+        CategoryRow(SettingsCategory.Extensions, scriptUpdatesBadge(scriptUpdates))
         Divider()
         CategoryRow(SettingsCategory.Library)
         Divider()
@@ -1168,7 +1225,7 @@ private fun TabletCategorySidebar(
                     modifier = Modifier.size(20.dp),
                 )
                 Text(
-                    text = category.title,
+                    text = stringResource(category.titleRes),
                     color = if (active) colors.accent else colors.textPrimary,
                     style = YuukaType.bodyMedium,
                 )
@@ -1177,25 +1234,40 @@ private fun TabletCategorySidebar(
     }
 }
 
-private fun themeLabel(mode: ThemeMode): String = when (mode) {
-    ThemeMode.System -> "跟随系统"
-    ThemeMode.Light -> "浅色"
-    ThemeMode.Dark -> "深色"
+@StringRes
+private fun themeRes(mode: ThemeMode): Int = when (mode) {
+    ThemeMode.System -> R.string.theme_system
+    ThemeMode.Light -> R.string.theme_light
+    ThemeMode.Dark -> R.string.theme_dark
 }
 
-private fun motionLabel(preset: MotionSpeedPreset): String = when (preset) {
-    MotionSpeedPreset.Snappy -> "迅捷"
-    MotionSpeedPreset.Balanced -> "均衡"
-    MotionSpeedPreset.Gentle -> "舒缓"
+@StringRes
+private fun motionRes(preset: MotionSpeedPreset): Int = when (preset) {
+    MotionSpeedPreset.Snappy -> R.string.motion_snappy
+    MotionSpeedPreset.Balanced -> R.string.motion_balanced
+    MotionSpeedPreset.Gentle -> R.string.motion_gentle
 }
 
-private fun uaLabel(mode: UserAgentMode): String = when (mode) {
-    UserAgentMode.Mobile -> "移动"
-    UserAgentMode.Desktop -> "桌面"
-    UserAgentMode.Custom -> "自定义"
+@StringRes
+private fun uaRes(mode: UserAgentMode): Int = when (mode) {
+    UserAgentMode.Mobile -> R.string.ua_mobile
+    UserAgentMode.Desktop -> R.string.ua_desktop
+    UserAgentMode.Custom -> R.string.common_custom
 }
 
+@Composable
 private fun searchEngineLabel(engine: SearchEngine): String = when (engine) {
-    SearchEngine.Custom -> "自定义"
+    SearchEngine.Custom -> stringResource(R.string.common_custom)
     else -> engine.displayName
 }
+
+@Composable
+private fun themeLabel(mode: ThemeMode): String = stringResource(themeRes(mode))
+
+@Composable
+private fun scriptUpdatesBadge(count: Int): String? =
+    if (count > 0) {
+        pluralStringResource(R.plurals.settings_script_updates_available, count, count)
+    } else {
+        null
+    }

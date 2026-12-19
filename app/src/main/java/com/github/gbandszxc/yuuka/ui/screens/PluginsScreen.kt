@@ -1,5 +1,6 @@
 package com.github.gbandszxc.yuuka.ui.screens
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -38,8 +39,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.github.gbandszxc.yuuka.R
+import com.github.gbandszxc.yuuka.i18n.AppLocale
+import com.github.gbandszxc.yuuka.plugin.AdRuleError
+import com.github.gbandszxc.yuuka.plugin.AdRuleException
 import com.github.gbandszxc.yuuka.plugin.PluginIds
 import com.github.gbandszxc.yuuka.plugin.PluginRuntimeState
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
@@ -71,6 +78,8 @@ fun PluginsScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalYuukaColors.current
+    val adBlockSavedMessage = stringResource(R.string.toast_adblock_saved)
+    val appLinkWhitelistSavedMessage = stringResource(R.string.toast_applink_whitelist_saved)
     var configuringPlugin by remember { mutableStateOf<PluginRuntimeState?>(null) }
     val adBlock = if (openAdBlock) plugins.find { it.id == PluginIds.ADBLOCK }
         else configuringPlugin?.takeIf { it.id == PluginIds.ADBLOCK }
@@ -79,7 +88,7 @@ fun PluginsScreen(
         AdBlockSettings(plugin, onShowToast, onDismiss = dismiss) { json ->
             onUpdatePluginConfig(plugin.id, json)
             dismiss()
-            onShowToast("广告拦截规则已保存")
+            onShowToast(adBlockSavedMessage)
         }
         return
     }
@@ -90,12 +99,12 @@ fun PluginsScreen(
             .yuukaCanvasBackdrop(),
     ) {
         GlassTopBar(
-            title = "插件中心",
+            title = stringResource(R.string.settings_plugin_center),
             onBack = onBack,
             actions = {
                 val enabledCount = plugins.count { it.enabled }
                 ValueChip(
-                    text = "$enabledCount/${plugins.size} 已启用",
+                    text = stringResource(R.string.plugins_enabled_counter, enabledCount, plugins.size),
                     tint = if (enabledCount > 0) colors.accentSoft else colors.surfaceElevated,
                     textColor = if (enabledCount > 0) colors.accent else colors.textSecondary,
                 )
@@ -135,7 +144,7 @@ fun PluginsScreen(
                         }
                         Spacer(Modifier.width(YuukaSpacing.md))
                         Text(
-                            text = plugin.name,
+                            text = stringResource(AppLocale.pluginNameRes(plugin.id)),
                             color = colors.textPrimary,
                             style = YuukaType.title,
                             maxLines = 1,
@@ -154,7 +163,7 @@ fun PluginsScreen(
                             ) {
                                 Icon(
                                     imageVector = YuukaIcons.Settings,
-                                    contentDescription = "插件设置",
+                                    contentDescription = stringResource(R.string.plugin_settings_desc),
                                     tint = colors.textSecondary,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -183,7 +192,7 @@ fun PluginsScreen(
                 onSave = { nextJson ->
                     onUpdatePluginConfig(targetConfig.id, nextJson)
                     configuringPlugin = null
-                    onShowToast("外链协议白名单已保存")
+                    onShowToast(appLinkWhitelistSavedMessage)
                 },
             )
 
@@ -200,6 +209,8 @@ private fun AdBlockSettings(
     onSave: (String) -> Unit,
 ) {
     val colors = LocalYuukaColors.current
+    val context = LocalContext.current
+    val tooManyRulesMessage = stringResource(R.string.adblock_error_too_many_rules)
     val initialBlocked = remember(plugin.configJson) {
         extractJsonStringList(plugin.configJson, "customDomains", "blockedDomains").joinToString("\n")
     }
@@ -215,10 +226,13 @@ private fun AdBlockSettings(
     var saving by remember { mutableStateOf(false) }
     BackHandler(onBack = onDismiss)
     Column(Modifier.fillMaxSize().yuukaCanvasBackdrop()) {
-        GlassTopBar("广告拦截", onBack = onDismiss)
+        GlassTopBar(stringResource(R.string.plugin_adblock), onBack = onDismiss)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(YuukaSpacing.lg)) {
             GlassCard {
-                CardHeading("订阅域名规则", Modifier.padding(start = YuukaSpacing.lg, top = YuukaSpacing.lg, bottom = YuukaSpacing.xs))
+                CardHeading(
+                    stringResource(R.string.adblock_subscriptions_heading),
+                    Modifier.padding(start = YuukaSpacing.lg, top = YuukaSpacing.lg, bottom = YuukaSpacing.xs),
+                )
                 AdRuleSource.entries.forEach { source ->
                     val checked = source.name in selected
                     Row(
@@ -227,19 +241,24 @@ private fun AdBlockSettings(
                         }.padding(horizontal = YuukaSpacing.lg, vertical = 15.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(source.label, color = colors.textPrimary, style = YuukaType.body, modifier = Modifier.weight(1f))
+                        Text(
+                            AppLocale.adRuleSourceLabel(source, context),
+                            color = colors.textPrimary,
+                            style = YuukaType.body,
+                            modifier = Modifier.weight(1f),
+                        )
                         Checkbox(checked, null)
                     }
                 }
             }
             Spacer(Modifier.height(YuukaSpacing.lg))
             GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
-                CardHeading("自定义屏蔽域名")
+                CardHeading(stringResource(R.string.adblock_blocked_heading))
                 Spacer(Modifier.height(YuukaSpacing.sm))
                 GlassTextField(
                     value = customDomainsText,
                     onValueChange = { customDomainsText = it },
-                    placeholder = "每行一个域名，例如 ad.example.com",
+                    placeholder = stringResource(R.string.adblock_blocked_placeholder),
                     singleLine = false,
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth(),
@@ -247,12 +266,12 @@ private fun AdBlockSettings(
 
                 Spacer(Modifier.height(YuukaSpacing.lg))
 
-                CardHeading("放行白名单域名")
+                CardHeading(stringResource(R.string.adblock_allowed_heading))
                 Spacer(Modifier.height(YuukaSpacing.sm))
                 GlassTextField(
                     value = allowDomainsText,
                     onValueChange = { allowDomainsText = it },
-                    placeholder = "每行一个域名，例如 example.com",
+                    placeholder = stringResource(R.string.adblock_allowed_placeholder),
                     singleLine = false,
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth(),
@@ -265,13 +284,17 @@ private fun AdBlockSettings(
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
             ) {
                 GlassButton(
-                    text = "取消",
+                    text = stringResource(R.string.common_cancel),
                     tone = GlassButtonTone.Tonal,
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f),
                 )
                 GlassButton(
-                    text = if (saving) "下载中…" else "保存",
+                    text = if (saving) {
+                        stringResource(R.string.common_downloading_ellipsis)
+                    } else {
+                        stringResource(R.string.common_save)
+                    },
                     enabled = !saving,
                     onClick = {
                         saving = true
@@ -286,14 +309,19 @@ private fun AdBlockSettings(
                                         .put("subscriptions", JSONArray(selected))
                                         .put("subscribedDomains", JSONArray(domains))
                                         .toString().also {
-                                            check(it.toByteArray().size < 1_500_000) { "规则过多，请减少订阅" }
+                                            check(it.toByteArray().size < 1_500_000) { tooManyRulesMessage }
                                         }
                                 }
                                 onSave(json)
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                onShowToast("规则未保存，${e.message ?: "请检查网络"}")
+                                onShowToast(
+                                    context.getString(
+                                        R.string.toast_adblock_save_failed,
+                                        adblockErrorReason(e, context),
+                                    ),
+                                )
                             } finally {
                                 saving = false
                             }
@@ -322,15 +350,15 @@ private fun AppLinkGuardConfigDialog(
         visible = true,
         onDismissRequest = onDismiss,
     ) {
-        Text(plugin.name, color = colors.textPrimary, style = YuukaType.headline)
+        Text(stringResource(AppLocale.pluginNameRes(plugin.id)), color = colors.textPrimary, style = YuukaType.headline)
         Spacer(Modifier.height(YuukaSpacing.md))
 
-        Text("允许唤醒的协议名", color = colors.textSecondary, style = YuukaType.label)
+        Text(stringResource(R.string.applink_allowed_schemes), color = colors.textSecondary, style = YuukaType.label)
         Spacer(Modifier.height(YuukaSpacing.xs))
         GlassTextField(
             value = schemesText,
             onValueChange = { schemesText = it },
-            placeholder = "每行一个协议，例如 bilibili / weixin",
+            placeholder = stringResource(R.string.applink_schemes_placeholder),
             singleLine = false,
             maxLines = 6,
             modifier = Modifier.fillMaxWidth(),
@@ -342,13 +370,13 @@ private fun AppLinkGuardConfigDialog(
             horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
         ) {
             GlassButton(
-                text = "取消",
+                text = stringResource(R.string.common_cancel),
                 tone = GlassButtonTone.Tonal,
                 onClick = onDismiss,
                 modifier = Modifier.weight(1f),
             )
             GlassButton(
-                text = "保存",
+                text = stringResource(R.string.common_save),
                 onClick = {
                     val schemes = splitDomainLines(schemesText).map {
                         it.lowercase().removeSuffix("://")
@@ -389,3 +417,13 @@ private fun splitDomainLines(raw: String): List<String> = raw
     .map { it.trim() }
     .filter { it.isNotEmpty() }
     .distinct()
+
+private fun adblockErrorReason(error: Exception, context: Context): String =
+    when (error) {
+        is AdRuleException -> when (error.error) {
+            AdRuleError.Http -> context.getString(R.string.adblock_error_http, error.httpCode)
+            AdRuleError.FileTooLarge -> context.getString(R.string.adblock_error_file_too_large)
+            AdRuleError.EmptyDomains -> context.getString(R.string.adblock_error_empty)
+        }
+        else -> context.getString(R.string.adblock_error_check_network)
+    }

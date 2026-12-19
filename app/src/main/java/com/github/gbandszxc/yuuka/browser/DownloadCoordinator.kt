@@ -176,7 +176,7 @@ class DownloadCoordinator(
                 totalBytes = 0L,
                 downloadedBytes = 0L,
                 status = DownloadStatus.Failed,
-                errorMessage = err.message ?: context.getString(R.string.download_error_save_blob),
+                errorMessage = context.getString(R.string.download_error_save_blob),
                 createdAtMs = now,
                 updatedAtMs = System.currentTimeMillis(),
             )
@@ -438,7 +438,11 @@ class DownloadCoordinator(
             val status = if (id in cancelledIds) DownloadStatus.Cancelled else DownloadStatus.Failed
             val failed = record.copy(
                 status = status,
-                errorMessage = if (status == DownloadStatus.Cancelled) null else (t.message ?: context.getString(R.string.download_error_failed)),
+                errorMessage = if (status == DownloadStatus.Cancelled) {
+                    null
+                } else {
+                    context.getString(R.string.download_error_failed)
+                },
                 updatedAtMs = System.currentTimeMillis(),
             )
             withContext(NonCancellable) {

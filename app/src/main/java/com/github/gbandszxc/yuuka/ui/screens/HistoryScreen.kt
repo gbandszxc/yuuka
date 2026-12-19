@@ -1,5 +1,6 @@
 package com.github.gbandszxc.yuuka.ui.screens
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,8 +30,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.db.HistoryEntity
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
@@ -55,6 +58,12 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
+private enum class HistorySection(@get:StringRes val labelRes: Int) {
+    Today(R.string.history_today),
+    Yesterday(R.string.history_yesterday),
+    Earlier(R.string.history_earlier),
+}
+
 @Composable
 fun HistoryScreen(
     history: List<HistoryEntity>,
@@ -67,6 +76,7 @@ fun HistoryScreen(
 ) {
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
+    val historyClearedMessage = stringResource(R.string.toast_history_cleared)
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<HistoryEntity?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -99,9 +109,9 @@ fun HistoryScreen(
             }
         }
         buildList {
-            if (todayList.isNotEmpty()) add("今天" to todayList)
-            if (yesterdayList.isNotEmpty()) add("昨天" to yesterdayList)
-            if (earlierList.isNotEmpty()) add("更早" to earlierList)
+            if (todayList.isNotEmpty()) add(HistorySection.Today to todayList)
+            if (yesterdayList.isNotEmpty()) add(HistorySection.Yesterday to yesterdayList)
+            if (earlierList.isNotEmpty()) add(HistorySection.Earlier to earlierList)
         }
     }
 
@@ -111,13 +121,13 @@ fun HistoryScreen(
             .yuukaCanvasBackdrop(),
     ) {
         GlassTopBar(
-            title = "历史记录",
+            title = stringResource(R.string.settings_browsing_history),
             onBack = onBack,
             actions = {
                 if (history.isNotEmpty()) {
                     GlassCircleButton(
                         icon = YuukaIcons.Trash,
-                        contentDescription = "清空",
+                        contentDescription = stringResource(R.string.common_clear),
                         iconTint = colors.danger,
                         onClick = { showClearConfirm = true },
                     )
@@ -128,7 +138,7 @@ fun HistoryScreen(
         GlassTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = "搜索标题或网址",
+            placeholder = stringResource(R.string.history_search_placeholder),
             leadingIcon = YuukaIcons.Search,
             modifier = Modifier
                 .fillMaxWidth()
@@ -137,7 +147,7 @@ fun HistoryScreen(
                 {
                     Icon(
                         imageVector = YuukaIcons.Close,
-                        contentDescription = "清空",
+                        contentDescription = stringResource(R.string.common_clear),
                         tint = colors.textMuted,
                         modifier = Modifier
                             .size(18.dp)
@@ -155,7 +165,11 @@ fun HistoryScreen(
         if (grouped.isEmpty()) {
             EmptyListCard(
                 YuukaIcons.History,
-                if (searchQuery.isNotBlank()) "无匹配记录" else "暂无浏览历史",
+                if (searchQuery.isNotBlank()) {
+                    stringResource(R.string.history_no_matches)
+                } else {
+                    stringResource(R.string.history_empty)
+                },
                 Modifier.padding(horizontal = YuukaSpacing.lg),
             )
         } else {
@@ -167,20 +181,20 @@ fun HistoryScreen(
                     bottom = YuukaSpacing.xxl,
                 ),
             ) {
-                grouped.forEachIndexed { group, (sectionLabel, itemsInSection) ->
-                    item(key = "header_$sectionLabel") {
+                grouped.forEachIndexed { group, (section, itemsInSection) ->
+                    item(key = "header_${section.name}") {
                         if (group > 0) Spacer(Modifier.height(YuukaSpacing.lg))
                         GroupedListRow(0, itemsInSection.size + 1) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                CardHeading(sectionLabel, Modifier.weight(1f))
+                                CardHeading(stringResource(section.labelRes), Modifier.weight(1f))
                                 ValueChip(text = "${itemsInSection.size}")
                             }
                         }
                     }
                     itemsIndexed(itemsInSection, key = { _, item -> item.id }) { index, item ->
-                        val formattedTime = remember(item.visitedAt, sectionLabel) {
+                        val formattedTime = remember(item.visitedAt, section) {
                             val zdt = Instant.ofEpochMilli(item.visitedAt).atZone(zone)
-                            if (sectionLabel == "更早") zdt.format(dateTimeFmt) else zdt.format(timeFmt)
+                            if (section == HistorySection.Earlier) zdt.format(dateTimeFmt) else zdt.format(timeFmt)
                         }
                         GroupedListRow(index + 1, itemsInSection.size + 1,
                             onClick = { onOpenUrl(item.url) },
@@ -226,7 +240,7 @@ fun HistoryScreen(
                                 Spacer(Modifier.width(YuukaSpacing.xs))
                                 Icon(
                                     imageVector = YuukaIcons.Close,
-                                    contentDescription = "删除",
+                                    contentDescription = stringResource(R.string.common_delete),
                                     tint = colors.textMuted,
                                     modifier = Modifier
                                         .size(32.dp)
@@ -249,7 +263,7 @@ fun HistoryScreen(
 
     pendingDelete?.let { item ->
         DeleteConfirmDialog(
-            title = "删除历史记录？",
+            title = stringResource(R.string.history_delete_title),
             name = item.title.ifBlank { item.url },
             onDismiss = { pendingDelete = null },
             onConfirm = {
@@ -263,28 +277,28 @@ fun HistoryScreen(
         visible = showClearConfirm,
         onDismissRequest = { showClearConfirm = false },
     ) {
-        Text("清空历史记录", color = colors.textPrimary, style = YuukaType.headline)
+        Text(stringResource(R.string.history_clear_title), color = colors.textPrimary, style = YuukaType.headline)
         Spacer(Modifier.height(YuukaSpacing.md))
-        Text("确定清空全部本地浏览历史记录？", color = colors.textSecondary, style = YuukaType.body)
+        Text(stringResource(R.string.history_clear_confirm), color = colors.textSecondary, style = YuukaType.body)
         Spacer(Modifier.height(YuukaSpacing.xl))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
         ) {
             GlassButton(
-                text = "取消",
+                text = stringResource(R.string.common_cancel),
                 tone = GlassButtonTone.Tonal,
                 onClick = { showClearConfirm = false },
                 modifier = Modifier.weight(1f),
             )
             GlassButton(
-                text = "清空",
+                text = stringResource(R.string.common_clear),
                 tone = GlassButtonTone.Danger,
                 onClick = {
                     showClearConfirm = false
                     scope.launch {
                         onClearAll()
-                        onShowToast("历史记录已清空")
+                        onShowToast(historyClearedMessage)
                     }
                 },
                 modifier = Modifier.weight(1f),

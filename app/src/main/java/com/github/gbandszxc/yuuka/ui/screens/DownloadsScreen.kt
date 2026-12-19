@@ -33,8 +33,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.browser.DownloadRecord
 import com.github.gbandszxc.yuuka.browser.DownloadStatus
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
@@ -69,6 +71,8 @@ fun DownloadsScreen(
 ) {
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
+    val noAppMessage = stringResource(R.string.toast_no_app_for_file)
+    val recordsClearedMessage = stringResource(R.string.toast_download_records_cleared)
     var pendingDeleteTarget by remember { mutableStateOf<DownloadRecord?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
@@ -88,7 +92,7 @@ fun DownloadsScreen(
         scope.launch {
             removed = removedDownloadIds(finishedDownloads)
             if (record.id in removed) pendingDeleteTarget = record
-            else if (!onOpenFile(record)) onShowToast("未找到可打开此文件的应用")
+            else if (!onOpenFile(record)) onShowToast(noAppMessage)
         }
     }
 
@@ -98,13 +102,13 @@ fun DownloadsScreen(
             .yuukaCanvasBackdrop(),
     ) {
         GlassTopBar(
-            title = "下载",
+            title = stringResource(R.string.common_downloads),
             onBack = onBack,
             actions = {
                 if (downloads.isNotEmpty()) {
                     GlassCircleButton(
                         icon = YuukaIcons.Trash,
-                        contentDescription = "清空记录",
+                        contentDescription = stringResource(R.string.common_clear),
                         iconTint = colors.danger,
                         onClick = { showClearConfirm = true },
                     )
@@ -113,7 +117,11 @@ fun DownloadsScreen(
         )
 
         if (downloads.isEmpty()) {
-            EmptyListCard(YuukaIcons.Download, "暂无下载任务", Modifier.padding(YuukaSpacing.lg))
+            EmptyListCard(
+                YuukaIcons.Download,
+                stringResource(R.string.download_empty),
+                Modifier.padding(YuukaSpacing.lg),
+            )
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -128,7 +136,7 @@ fun DownloadsScreen(
                 if (activeDownloads.isNotEmpty()) {
                     item(key = "active_group") {
                         DownloadGroupedListSection(
-                            title = "进行中",
+                            title = stringResource(R.string.download_in_progress),
                             records = activeDownloads,
                             onOpenFile = ::open,
                             onCancelDownload = onCancelDownload,
@@ -141,7 +149,11 @@ fun DownloadsScreen(
                 if (finishedDownloads.isNotEmpty()) {
                     item(key = "finished_group") {
                         DownloadGroupedListSection(
-                            title = if (activeDownloads.isNotEmpty()) "下载记录" else null,
+                            title = if (activeDownloads.isNotEmpty()) {
+                                stringResource(R.string.download_history)
+                            } else {
+                                null
+                            },
                             records = finishedDownloads,
                             removed = removed,
                             onOpenFile = ::open,
@@ -167,7 +179,15 @@ fun DownloadsScreen(
         if (targetDelete != null) {
             val missing = targetDelete.id in removed
             var deleteFile by remember(targetDelete.id, missing) { mutableStateOf(false) }
-            Text(if (missing) "文件已移除，删除记录？" else "删除下载记录？", color = colors.textPrimary, style = YuukaType.headline)
+            Text(
+                if (missing) {
+                    stringResource(R.string.download_file_missing_delete_title)
+                } else {
+                    stringResource(R.string.download_delete_record_title)
+                },
+                color = colors.textPrimary,
+                style = YuukaType.headline,
+            )
             Spacer(Modifier.height(YuukaSpacing.sm))
             Text(
                 text = targetDelete.filename,
@@ -184,7 +204,11 @@ fun DownloadsScreen(
                     horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
                 ) {
                     Checkbox(checked = deleteFile, onCheckedChange = null)
-                    Text("同时删除磁盘文件", color = colors.textPrimary, style = YuukaType.bodyMedium)
+                    Text(
+                        stringResource(R.string.download_delete_file_too),
+                        color = colors.textPrimary,
+                        style = YuukaType.bodyMedium,
+                    )
                 }
             }
             Spacer(Modifier.height(YuukaSpacing.md))
@@ -193,13 +217,13 @@ fun DownloadsScreen(
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
             ) {
                 GlassButton(
-                    text = "取消",
+                    text = stringResource(R.string.common_cancel),
                     tone = GlassButtonTone.Tonal,
                     onClick = { pendingDeleteTarget = null },
                     modifier = Modifier.weight(1f),
                 )
                 GlassButton(
-                    text = "删除",
+                    text = stringResource(R.string.common_delete),
                     tone = GlassButtonTone.Danger,
                     onClick = {
                         val id = targetDelete.id
@@ -216,28 +240,28 @@ fun DownloadsScreen(
         visible = showClearConfirm,
         onDismissRequest = { showClearConfirm = false },
     ) {
-        Text("清空下载记录", color = colors.textPrimary, style = YuukaType.headline)
+        Text(stringResource(R.string.download_clear_title), color = colors.textPrimary, style = YuukaType.headline)
         Spacer(Modifier.height(YuukaSpacing.md))
-        Text("确定清空所有下载记录（保留已保存文件）？", color = colors.textSecondary, style = YuukaType.body)
+        Text(stringResource(R.string.download_clear_confirm), color = colors.textSecondary, style = YuukaType.body)
         Spacer(Modifier.height(YuukaSpacing.xl))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
         ) {
             GlassButton(
-                text = "取消",
+                text = stringResource(R.string.common_cancel),
                 tone = GlassButtonTone.Tonal,
                 onClick = { showClearConfirm = false },
                 modifier = Modifier.weight(1f),
             )
             GlassButton(
-                text = "清空",
+                text = stringResource(R.string.common_clear),
                 tone = GlassButtonTone.Danger,
                 onClick = {
                     showClearConfirm = false
                     scope.launch {
                         onClearCompleted()
-                        onShowToast("已清空下载记录")
+                        onShowToast(recordsClearedMessage)
                     }
                 },
                 modifier = Modifier.weight(1f),
@@ -258,6 +282,7 @@ private fun DownloadGroupedListSection(
     onShowToast: (String) -> Unit,
 ) {
     val colors = LocalYuukaColors.current
+    val retryUnsupportedMessage = stringResource(R.string.toast_download_retry_unsupported)
     GlassCard {
         if (title != null) {
             CardHeading(title, Modifier.padding(start = YuukaSpacing.lg, top = YuukaSpacing.lg, bottom = YuukaSpacing.xs))
@@ -270,7 +295,7 @@ private fun DownloadGroupedListSection(
                 onCancel = { onCancelDownload(record.id) },
                 onRetry = {
                     if (!onRetryDownload(record.id)) {
-                        onShowToast("该任务不支持重试")
+                        onShowToast(retryUnsupportedMessage)
                     }
                 },
                 onDelete = { onRequestDelete(record) },
@@ -313,15 +338,20 @@ private fun DownloadListRow(
     }
 
     val statusText = when (record.status) {
-        DownloadStatus.Pending -> "等待中"
+        DownloadStatus.Pending -> stringResource(R.string.download_status_pending)
         DownloadStatus.Running -> if (record.totalBytes > 0L) {
             "${formatBytes(record.downloadedBytes)} / ${formatBytes(record.totalBytes)} · ${(record.progress * 100).toInt()}%"
         } else {
-            "${formatBytes(record.downloadedBytes)} · 下载中"
+            stringResource(R.string.download_status_running, formatBytes(record.downloadedBytes))
         }
-        DownloadStatus.Completed -> if (removed) "已移除" else "${formatBytes(record.downloadedBytes)} · 已完成"
-        DownloadStatus.Failed -> record.errorMessage?.takeIf { it.isNotBlank() } ?: "下载失败"
-        DownloadStatus.Cancelled -> "已取消"
+        DownloadStatus.Completed -> if (removed) {
+            stringResource(R.string.download_status_removed)
+        } else {
+            stringResource(R.string.download_status_completed, formatBytes(record.downloadedBytes))
+        }
+        DownloadStatus.Failed -> record.errorMessage?.takeIf { it.isNotBlank() }
+            ?: stringResource(R.string.download_error_failed)
+        DownloadStatus.Cancelled -> stringResource(R.string.download_status_cancelled)
     }
 
     Column(
@@ -373,7 +403,7 @@ private fun DownloadListRow(
                 DownloadStatus.Pending, DownloadStatus.Running -> {
                     Icon(
                         imageVector = YuukaIcons.Close,
-                        contentDescription = "取消",
+                        contentDescription = stringResource(R.string.common_cancel),
                         tint = colors.danger,
                         modifier = Modifier
                             .size(32.dp)
@@ -386,7 +416,7 @@ private fun DownloadListRow(
                     if (!record.url.startsWith("blob://")) {
                         Icon(
                             imageVector = YuukaIcons.Refresh,
-                            contentDescription = "重试",
+                            contentDescription = stringResource(R.string.common_retry),
                             tint = colors.accent,
                             modifier = Modifier
                                 .size(32.dp)
@@ -397,7 +427,7 @@ private fun DownloadListRow(
                     }
                     Icon(
                         imageVector = YuukaIcons.Trash,
-                        contentDescription = "删除",
+                        contentDescription = stringResource(R.string.common_delete),
                         tint = colors.textMuted,
                         modifier = Modifier
                             .size(32.dp)
@@ -409,7 +439,7 @@ private fun DownloadListRow(
                 DownloadStatus.Completed -> {
                     Icon(
                         imageVector = YuukaIcons.Trash,
-                        contentDescription = "删除",
+                        contentDescription = stringResource(R.string.common_delete),
                         tint = colors.textMuted,
                         modifier = Modifier
                             .size(32.dp)

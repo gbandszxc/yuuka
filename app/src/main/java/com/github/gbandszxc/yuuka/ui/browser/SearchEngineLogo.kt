@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
@@ -27,7 +28,7 @@ internal fun SearchEngineLogo(engine: SearchEngine) {
         SearchEngine.Custom -> {
             Icon(
                 imageVector = YuukaIcons.Sliders,
-                contentDescription = "自定义搜索引擎",
+                contentDescription = stringResource(R.string.search_engine_custom_desc),
                 tint = LocalYuukaColors.current.accent,
                 modifier = badge.padding(5.dp),
             )

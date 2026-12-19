@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.data.repository.UserAccount
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
@@ -131,7 +133,7 @@ fun AccountSwitcherDialog(
     val colors = LocalYuukaColors.current
     GlassDialog(visible = true, onDismissRequest = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md)) {
-            Text("切换账号", color = colors.textPrimary, style = YuukaType.title)
+            Text(stringResource(R.string.account_switch_title), color = colors.textPrimary, style = YuukaType.title)
             GlassCard(
                 backgroundColor = colors.surfaceElevated,
                 contentPadding = PaddingValues(0.dp),
@@ -177,7 +179,7 @@ fun AccountSwitcherDialog(
                                 ) {
                                     Icon(
                                         imageVector = YuukaIcons.Check,
-                                        contentDescription = "当前账号",
+                                        contentDescription = stringResource(R.string.account_current),
                                         tint = colors.accent,
                                         modifier = Modifier.size(15.dp),
                                     )
@@ -196,7 +198,7 @@ fun AccountSwitcherDialog(
             }
 
             GlassButton(
-                text = "新建账号",
+                text = stringResource(R.string.account_new),
                 leadingIcon = YuukaIcons.UserPlus,
                 tone = GlassButtonTone.Primary,
                 onClick = {
@@ -241,7 +243,7 @@ fun CreateAccountDialog(
         onDismissRequest = onDismiss,
     ) {
         Text(
-            text = "新建账号",
+            text = stringResource(R.string.account_new),
             color = colors.textPrimary,
             style = YuukaType.headline,
         )
@@ -263,14 +265,14 @@ fun CreateAccountDialog(
                 if (previewBitmap != null) {
                     Image(
                         bitmap = previewBitmap,
-                        contentDescription = "选择头像",
+                        contentDescription = stringResource(R.string.account_pick_avatar),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
                     Icon(
                         imageVector = YuukaIcons.Image,
-                        contentDescription = "选择头像",
+                        contentDescription = stringResource(R.string.account_pick_avatar),
                         tint = colors.textSecondary,
                         modifier = Modifier.size(24.dp),
                     )
@@ -283,7 +285,7 @@ fun CreateAccountDialog(
         GlassTextField(
             value = nickname,
             onValueChange = { nickname = it },
-            placeholder = "账号名称",
+            placeholder = stringResource(R.string.account_name_placeholder),
             leadingIcon = YuukaIcons.Profile,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),
@@ -296,13 +298,13 @@ fun CreateAccountDialog(
             horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
         ) {
             GlassButton(
-                text = "取消",
+                text = stringResource(R.string.common_cancel),
                 tone = GlassButtonTone.Tonal,
                 onClick = onDismiss,
                 modifier = Modifier.weight(1f),
             )
             GlassButton(
-                text = "创建",
+                text = stringResource(R.string.common_create),
                 tone = GlassButtonTone.Primary,
                 enabled = nickname.isNotBlank(),
                 onClick = submit,

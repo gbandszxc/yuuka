@@ -28,10 +28,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import com.github.gbandszxc.yuuka.BuildConfig
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.update.GitHubReleases
 import com.github.gbandszxc.yuuka.data.update.ReleaseApk
 import com.github.gbandszxc.yuuka.data.update.deviceReleaseAbi
@@ -62,19 +64,19 @@ fun rememberAppUpdateChecker(
     fun check(manual: Boolean) {
         if (checking) return
         checking = true
-        if (manual) onShowToast("正在检查更新…")
+        if (manual) onShowToast(context.getString(R.string.update_checking))
         scope.launch {
             try {
                 val found = GitHubReleases.check(deviceReleaseAbi)
                 availableUpdate = found
                 if (manual && found == null) {
-                    onShowToast("当前已是最新版本")
+                    onShowToast(context.getString(R.string.update_up_to_date))
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 if (manual) {
-                    onShowToast("检查更新失败，请检查网络后重试")
+                    onShowToast(context.getString(R.string.update_check_failed))
                 }
             } finally {
                 checking = false
@@ -103,7 +105,7 @@ fun rememberAppUpdateChecker(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                errorMessage = "无法下载或打开安装包，请重试"
+                errorMessage = context.getString(R.string.update_download_failed)
             } finally {
                 downloadJob = null
                 downloadPercent = null
@@ -117,7 +119,7 @@ fun rememberAppUpdateChecker(
         if (context.canInstallUpdates()) {
             availableUpdate?.let(::startDownload)
         } else {
-            errorMessage = "请允许此应用安装更新后重试"
+            errorMessage = context.getString(R.string.update_permission_required)
         }
     }
 
@@ -135,7 +137,7 @@ fun rememberAppUpdateChecker(
                     ),
                 )
             }.onFailure {
-                errorMessage = "无法打开安装权限设置"
+                errorMessage = context.getString(R.string.update_permission_settings_failed)
             }
         }
     }
@@ -148,11 +150,11 @@ fun rememberAppUpdateChecker(
 
     availableUpdate?.let { release ->
         val statusText = when {
-            BuildConfig.DEBUG -> "调试版无法使用正式版安装包覆盖安装"
+            BuildConfig.DEBUG -> stringResource(R.string.update_debug_blocked)
             errorMessage != null -> errorMessage.orEmpty()
-            downloadPercent == 100 -> "正在校验安装包…"
-            downloadJob != null -> "正在下载更新…"
-            else -> "当前 v${BuildConfig.VERSION_NAME}"
+            downloadPercent == 100 -> stringResource(R.string.update_verifying)
+            downloadJob != null -> stringResource(R.string.update_downloading_ellipsis)
+            else -> stringResource(R.string.update_current_version, BuildConfig.VERSION_NAME)
         }
         AppUpdateDialog(
             release = release,
@@ -199,7 +201,7 @@ private fun AppUpdateDialog(
                 modifier = Modifier.size(20.dp),
             )
             Text(
-                text = "发现新版本 v${release.version}",
+                text = stringResource(R.string.update_found_title, release.version),
                 color = colors.textPrimary,
                 style = YuukaType.title,
                 modifier = Modifier.weight(1f),
@@ -258,14 +260,14 @@ private fun AppUpdateDialog(
             horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
         ) {
             GlassButton(
-                text = if (onInstall == null) "关闭" else "取消",
+                text = stringResource(if (onInstall == null) R.string.common_close else R.string.common_cancel),
                 onClick = onDismiss,
                 tone = GlassButtonTone.Tonal,
                 modifier = Modifier.weight(1f),
             )
             if (onInstall != null) {
                 GlassButton(
-                    text = if (isDownloading) "正在下载" else "下载并安装",
+                    text = stringResource(if (isDownloading) R.string.update_downloading else R.string.update_download_and_install),
                     onClick = onInstall,
                     enabled = !isDownloading,
                     modifier = Modifier.weight(1f),

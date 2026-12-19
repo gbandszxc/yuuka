@@ -30,9 +30,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.YuukaApp
 import com.github.gbandszxc.yuuka.data.repository.QuickDialSite
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
@@ -80,9 +82,9 @@ internal fun ImageSourceDialog(
                         .map { it to it.loadLabel(manager).toString() }
                         .sortedBy { it.second }
                 }
-                Text("选择应用", style = YuukaType.title, color = colors.textPrimary)
+                Text(stringResource(R.string.picker_choose_app), style = YuukaType.title, color = colors.textPrimary)
                 Spacer(Modifier.height(YuukaSpacing.sm))
-                if (handlers.isEmpty()) Text("没有可用的应用", style = YuukaType.body, color = colors.textSecondary)
+                if (handlers.isEmpty()) Text(stringResource(R.string.picker_no_apps), style = YuukaType.body, color = colors.textSecondary)
                 handlers.forEach { (handler, label) ->
                     SettingActionRow(YuukaIcons.Folder, label, {
                         onLaunch(fileIntent(Intent.ACTION_GET_CONTENT).setClassName(handler.packageName, handler.name))
@@ -90,9 +92,9 @@ internal fun ImageSourceDialog(
                 }
                 return@Column
             }
-            Text("选择图片", style = YuukaType.title, color = colors.textPrimary)
+            Text(stringResource(R.string.picker_choose_image), style = YuukaType.title, color = colors.textPrimary)
             Spacer(Modifier.height(YuukaSpacing.sm))
-            SettingActionRow(YuukaIcons.Image, "系统相册", {
+            SettingActionRow(YuukaIcons.Image, stringResource(R.string.picker_photo_library), {
                 onLaunch(Intent(MediaStore.ACTION_PICK_IMAGES).apply {
                     type = types.singleOrNull() ?: "image/*"
                     if (types.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
@@ -100,14 +102,14 @@ internal fun ImageSourceDialog(
                 })
             })
             HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-            SettingActionRow(YuukaIcons.Folder, "文件管理器", {
+            SettingActionRow(YuukaIcons.Folder, stringResource(R.string.picker_files), {
                 onLaunch(fileIntent(Intent.ACTION_OPEN_DOCUMENT))
             })
             HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-            SettingActionRow(YuukaIcons.TabGrid, "其他应用", { otherApps = true })
+            SettingActionRow(YuukaIcons.TabGrid, stringResource(R.string.picker_other_apps), { otherApps = true })
             if (onImageUrl != null) {
                 HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-                SettingActionRow(YuukaIcons.Globe, "图片网址", onImageUrl)
+                SettingActionRow(YuukaIcons.Globe, stringResource(R.string.picker_image_url), onImageUrl)
             }
         }
     }
@@ -127,7 +129,7 @@ internal fun rememberImagePicker(allowUrl: Boolean = false, onPicked: (Bitmap) -
                 decodeHomeImage { ImageDecoder.createSource(context.contentResolver, it) }
             }
             if (image != null) onPicked(image)
-            else (context.applicationContext as YuukaApp).showToast("无法读取图片，请更换图片重试")
+            else (context.applicationContext as YuukaApp).showToast(context.getString(R.string.picker_image_read_failed))
         }
     }
     if (enteringUrl) {
@@ -144,7 +146,7 @@ internal fun rememberImagePicker(allowUrl: Boolean = false, onPicked: (Bitmap) -
                 runCatching { launcher.launch(intent) }.onSuccess {
                     choosing = false
                 }.onFailure {
-                    (context.applicationContext as YuukaApp).showToast("无法打开，请选择其他来源")
+                    (context.applicationContext as YuukaApp).showToast(context.getString(R.string.picker_open_failed))
                 }
             },
         )
@@ -154,6 +156,7 @@ internal fun rememberImagePicker(allowUrl: Boolean = false, onPicked: (Bitmap) -
 
 @Composable
 private fun ImageUrlDialog(onDismiss: () -> Unit, onPicked: (Bitmap) -> Unit) {
+    val context = LocalContext.current
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
     var address by remember { mutableStateOf("") }
@@ -163,7 +166,7 @@ private fun ImageUrlDialog(onDismiss: () -> Unit, onPicked: (Bitmap) -> Unit) {
         if (loading || address.isBlank()) return
         val url = QuickDialSite.address(address)
         if (url == null) {
-            error = "请输入有效的 HTTP 或 HTTPS 图片网址"
+            error = context.getString(R.string.picker_invalid_url)
             return
         }
         loading = true
@@ -172,7 +175,7 @@ private fun ImageUrlDialog(onDismiss: () -> Unit, onPicked: (Bitmap) -> Unit) {
             val image = decodeHomeImage { ImageDecoder.createSource(QuickDialSite.downloadIcon(url)) }
             loading = false
             if (image != null) onPicked(image)
-            else error = "请使用 16 MB 以内的有效图片直链"
+            else error = context.getString(R.string.picker_invalid_image_limit)
         }
     }
     GlassDialog(true, onDismiss) {
@@ -180,7 +183,7 @@ private fun ImageUrlDialog(onDismiss: () -> Unit, onPicked: (Bitmap) -> Unit) {
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
         ) {
-            Text("图片网址", style = YuukaType.title, color = colors.textPrimary)
+            Text(stringResource(R.string.picker_image_url), style = YuukaType.title, color = colors.textPrimary)
             GlassTextField(
                 value = address,
                 onValueChange = { if (!loading) { address = it; error = null } },
@@ -192,9 +195,11 @@ private fun ImageUrlDialog(onDismiss: () -> Unit, onPicked: (Bitmap) -> Unit) {
             )
             error?.let { Text(it, color = colors.danger, style = YuukaType.label) }
             Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-                GlassButton("取消", onDismiss, Modifier.weight(1f), tone = GlassButtonTone.Tonal)
+                GlassButton(stringResource(R.string.common_cancel), onDismiss, Modifier.weight(1f), tone = GlassButtonTone.Tonal)
                 GlassButton(
-                    if (loading) "加载中…" else "加载图片", ::load, Modifier.weight(1f),
+                    stringResource(if (loading) R.string.common_loading_ellipsis else R.string.picker_load_image),
+                    ::load,
+                    Modifier.weight(1f),
                     enabled = !loading && address.isNotBlank(),
                 )
             }

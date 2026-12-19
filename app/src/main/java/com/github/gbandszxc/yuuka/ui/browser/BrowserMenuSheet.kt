@@ -46,11 +46,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.repository.MenuActionCatalog
 import com.github.gbandszxc.yuuka.plugin.PluginIds
 import com.github.gbandszxc.yuuka.ui.AppRoute
@@ -143,7 +145,7 @@ fun BrowserMenuSheet(
 
     val specById = mapOf(
         MenuActionCatalog.NEW_TAB to MenuActionSpec(
-            label = "新标签页",
+            label = stringResource(R.string.menu_new_tab),
             icon = YuukaIcons.Plus,
             onClick = {
                 actions.onCreateTab(null, false)
@@ -151,7 +153,7 @@ fun BrowserMenuSheet(
             },
         ),
         MenuActionCatalog.INCOGNITO to MenuActionSpec(
-            label = "无痕模式",
+            label = stringResource(R.string.menu_incognito),
             icon = YuukaIcons.Incognito,
             active = isIncognito,
             onClick = {
@@ -160,7 +162,7 @@ fun BrowserMenuSheet(
             },
         ),
         MenuActionCatalog.BOOKMARK_PAGE to MenuActionSpec(
-            label = if (state.isCurrentPageBookmarked) "取消收藏" else "收藏网页",
+            label = stringResource(if (state.isCurrentPageBookmarked) R.string.menu_bookmarked else R.string.menu_bookmark_page),
             icon = if (state.isCurrentPageBookmarked) YuukaIcons.BookmarkFilled else YuukaIcons.Bookmark,
             active = state.isCurrentPageBookmarked,
             enabled = !isHome,
@@ -170,7 +172,7 @@ fun BrowserMenuSheet(
             },
         ),
         MenuActionCatalog.DESKTOP_UA to MenuActionSpec(
-            label = "桌面版",
+            label = stringResource(R.string.menu_desktop),
             icon = YuukaIcons.Desktop,
             active = isDesktopUa,
             onClick = {
@@ -179,7 +181,7 @@ fun BrowserMenuSheet(
             },
         ),
         MenuActionCatalog.FIND_IN_PAGE to MenuActionSpec(
-            label = "页内查找",
+            label = stringResource(R.string.menu_find),
             icon = YuukaIcons.Search,
             enabled = !isHome,
             onClick = {
@@ -188,7 +190,7 @@ fun BrowserMenuSheet(
             },
         ),
         MenuActionCatalog.RELOAD to MenuActionSpec(
-            label = if (isLoading) "停止" else "刷新",
+            label = stringResource(if (isLoading) R.string.common_stop else R.string.common_reload),
             icon = if (isLoading) YuukaIcons.Close else YuukaIcons.Refresh,
             enabled = !isHome,
             onClick = {
@@ -197,7 +199,7 @@ fun BrowserMenuSheet(
             },
         ),
         MenuActionCatalog.SHARE to MenuActionSpec(
-            label = "分享",
+            label = stringResource(R.string.common_share),
             icon = YuukaIcons.Share,
             enabled = !isHome && tab.url.isNotBlank(),
             onClick = {
@@ -208,19 +210,19 @@ fun BrowserMenuSheet(
             },
         ),
         MenuActionCatalog.COPY_URL to MenuActionSpec(
-            label = "复制链接",
+            label = stringResource(R.string.common_copy_link),
             icon = YuukaIcons.Copy,
             enabled = !isHome && tab.url.isNotBlank(),
             onClick = {
                 if (tab != null && tab.url.isNotBlank()) {
                     copyToClipboard(context, tab.url)
-                    actions.onShowToast("已复制链接")
+                    actions.onShowToast(context.getString(R.string.common_link_copied))
                 }
                 onDismiss()
             },
         ),
         MenuActionCatalog.HOME_CUSTOMIZE to MenuActionSpec(
-            label = "主页定制",
+            label = stringResource(R.string.menu_home_customize),
             icon = YuukaIcons.Image,
             onClick = {
                 onDismiss()
@@ -228,7 +230,7 @@ fun BrowserMenuSheet(
             },
         ),
         MenuActionCatalog.CLEAR_DATA to MenuActionSpec(
-            label = "清理数据",
+            label = stringResource(R.string.common_clear_data),
             icon = YuukaIcons.Trash,
             onClick = {
                 onDismiss()
@@ -242,27 +244,35 @@ fun BrowserMenuSheet(
         actions.onOpenRoute(route)
     }
 
+    val bookmarksLabel = stringResource(R.string.common_bookmarks)
+    val historyLabel = stringResource(R.string.common_history)
+    val downloadsLabel = stringResource(R.string.common_downloads)
+    val scriptsLabel = stringResource(R.string.common_scripts)
+    val extensionsLabel = stringResource(R.string.common_extensions)
+    val readerLabel = stringResource(R.string.menu_reader)
+    val devToolsLabel = stringResource(R.string.menu_devtools)
+    val mediaSnifferLabel = stringResource(R.string.menu_media_sniffer)
     val menu = buildList {
-        add(MenuActionSpec("书签", YuukaIcons.Bookmark) { open(AppRoute.Bookmarks()) })
-        add(MenuActionSpec("历史", YuukaIcons.History) { open(AppRoute.History) })
-        add(MenuActionSpec("下载", YuukaIcons.Download) { open(AppRoute.Downloads) })
-        add(MenuActionSpec("脚本", YuukaIcons.Script, badgeCount = state.scriptUpdates) { open(AppRoute.Userscripts) })
-        add(MenuActionSpec("插件", YuukaIcons.Plugin) { open(AppRoute.Plugins) })
+        add(MenuActionSpec(bookmarksLabel, YuukaIcons.Bookmark) { open(AppRoute.Bookmarks()) })
+        add(MenuActionSpec(historyLabel, YuukaIcons.History) { open(AppRoute.History) })
+        add(MenuActionSpec(downloadsLabel, YuukaIcons.Download) { open(AppRoute.Downloads) })
+        add(MenuActionSpec(scriptsLabel, YuukaIcons.Script, badgeCount = state.scriptUpdates) { open(AppRoute.Userscripts) })
+        add(MenuActionSpec(extensionsLabel, YuukaIcons.Plugin) { open(AppRoute.Plugins) })
         state.settings.menuActionIds.mapNotNullTo(this) { specById[it] }
         if (state.pluginStates[PluginIds.READER]?.enabled == true) {
-            add(MenuActionSpec("阅读模式", YuukaIcons.Reader, enabled = !isHome) {
+            add(MenuActionSpec(readerLabel, YuukaIcons.Reader, enabled = !isHome) {
                 onDismiss()
                 onOpenReader()
             })
         }
         if (state.pluginStates[PluginIds.DEVTOOLS]?.enabled == true) {
-            add(MenuActionSpec("网页调试", YuukaIcons.WebViewChip) {
+            add(MenuActionSpec(devToolsLabel, YuukaIcons.WebViewChip) {
                 onDismiss()
                 onOpenDevTools(0)
             })
         }
         if (state.pluginStates[PluginIds.MEDIA_SNIFFER]?.enabled == true) {
-            add(MenuActionSpec("媒体嗅探", YuukaIcons.MediaPlay) {
+            add(MenuActionSpec(mediaSnifferLabel, YuukaIcons.MediaPlay) {
                 onDismiss()
                 onOpenDevTools(2)
             })
@@ -279,7 +289,7 @@ fun BrowserMenuSheet(
     ) {
         if (showScripts && groups.isNotEmpty()) {
             ScriptCommandList(
-                title = commands?.first()?.scriptName ?: "脚本菜单",
+                title = commands?.first()?.scriptName ?: stringResource(R.string.menu_script_menu),
                 rows = commands ?: groups.values.map { it.first() },
                 showNames = commands == null,
                 onBack = ::back,
@@ -303,16 +313,17 @@ fun BrowserMenuSheet(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = YuukaSpacing.sm),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val accountLabel = stringResource(R.string.common_account_sync)
                     Row(
                         modifier = Modifier.weight(1f).heightIn(min = 56.dp).clip(YuukaShapes.control)
-                            .clickable(role = Role.Button, onClickLabel = "账号与同步") { open(AppRoute.ProfileSync) },
+                            .clickable(role = Role.Button, onClickLabel = accountLabel) { open(AppRoute.ProfileSync) },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.width(cellWidth), contentAlignment = Alignment.Center) {
                             AccountAvatarBadge(account = state.activeAccount, size = 36.dp)
                         }
                         Text(
-                            text = state.activeAccount.nickname.ifBlank { "账号与同步" },
+                            text = state.activeAccount.nickname.ifBlank { accountLabel },
                             color = colors.textPrimary,
                             style = YuukaType.title,
                             maxLines = 1,
@@ -320,7 +331,7 @@ fun BrowserMenuSheet(
                         )
                     }
                     Icon(
-                        YuukaIcons.Sliders, "自定义工具菜单", tint = colors.textPrimary,
+                        YuukaIcons.Sliders, stringResource(R.string.menu_customize_toolbar), tint = colors.textPrimary,
                         modifier = Modifier.width(cellWidth).height(48.dp).clip(YuukaShapes.control)
                             .clickable(role = Role.Button) {
                                 onDismiss()
@@ -328,7 +339,7 @@ fun BrowserMenuSheet(
                             }.padding(vertical = 13.dp),
                     )
                     Icon(
-                        YuukaIcons.Settings, "设置", tint = colors.textPrimary,
+                        YuukaIcons.Settings, stringResource(R.string.common_settings), tint = colors.textPrimary,
                         modifier = Modifier.width(cellWidth).height(48.dp).clip(YuukaShapes.control)
                             .clickable(role = Role.Button) { open(AppRoute.Settings) }.padding(vertical = 13.dp),
                     )
@@ -345,12 +356,12 @@ fun BrowserMenuSheet(
                     MenuDivider()
                     FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = pageColumns) {
                         if (groups.isNotEmpty()) {
-                            PageAction(YuukaIcons.Script, "脚本菜单", groups.size, Modifier.weight(1f)) {
+                            PageAction(YuukaIcons.Script, stringResource(R.string.menu_script_menu), groups.size, Modifier.weight(1f)) {
                                 showScripts = true
                             }
                         }
                         if (showBlocking) {
-                            PageAction(YuukaIcons.Shield, "已拦截", blockedCount, Modifier.weight(1f)) {
+                            PageAction(YuukaIcons.Shield, stringResource(R.string.menu_blocked), blockedCount, Modifier.weight(1f)) {
                                 open(AppRoute.AdBlock)
                             }
                         }
@@ -364,7 +375,7 @@ fun BrowserMenuSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(YuukaIcons.Power, null, tint = colors.danger, modifier = Modifier.size(20.dp))
-                    Text("退出应用", color = colors.danger, style = YuukaType.bodyMedium)
+                    Text(stringResource(R.string.menu_exit_app), color = colors.danger, style = YuukaType.bodyMedium)
                 }
             }
         }
@@ -404,13 +415,13 @@ fun MenuCustomizeDialog(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "自定义工具菜单",
+                text = stringResource(R.string.menu_customize_toolbar),
                 color = colors.textPrimary,
                 style = YuukaType.headline,
                 modifier = Modifier.weight(1f),
             )
             ValueChip(
-                text = "恢复默认",
+                text = stringResource(R.string.common_reset_default),
                 tint = colors.surfaceElevated,
                 textColor = colors.textSecondary,
                 modifier = Modifier
@@ -467,7 +478,7 @@ fun MenuCustomizeDialog(
                             )
                             Icon(
                                 imageVector = YuukaIcons.Plus,
-                                contentDescription = "添加",
+                                contentDescription = stringResource(R.string.common_add),
                                 tint = colors.accent,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -491,13 +502,13 @@ fun MenuCustomizeDialog(
             horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
         ) {
             GlassButton(
-                text = "取消",
+                text = stringResource(R.string.common_cancel),
                 tone = GlassButtonTone.Tonal,
                 onClick = onDismiss,
                 modifier = Modifier.weight(1f),
             )
             GlassButton(
-                text = "保存",
+                text = stringResource(R.string.common_save),
                 onClick = {
                     onSaveOrder(draftIds)
                     onDismiss()
@@ -601,9 +612,10 @@ private fun DraggableMenuActions(ids: List<String>, scroll: ScrollState, onChang
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val label = menuActionLabel(id)
                 Icon(
                     imageVector = YuukaIcons.Close,
-                    contentDescription = "移除${menuActionLabel(id)}",
+                    contentDescription = stringResource(R.string.menu_remove_action, label),
                     tint = colors.danger,
                     modifier = Modifier
                         .size(48.dp)
@@ -616,17 +628,18 @@ private fun DraggableMenuActions(ids: List<String>, scroll: ScrollState, onChang
     }
 }
 
+@Composable
 private fun menuActionLabel(id: String): String = when (id) {
-    MenuActionCatalog.NEW_TAB -> "新标签页"
-    MenuActionCatalog.INCOGNITO -> "无痕模式"
-    MenuActionCatalog.BOOKMARK_PAGE -> "收藏网页"
-    MenuActionCatalog.DESKTOP_UA -> "桌面版"
-    MenuActionCatalog.FIND_IN_PAGE -> "页内查找"
-    MenuActionCatalog.RELOAD -> "刷新 / 停止"
-    MenuActionCatalog.SHARE -> "分享"
-    MenuActionCatalog.COPY_URL -> "复制链接"
-    MenuActionCatalog.HOME_CUSTOMIZE -> "主页定制"
-    MenuActionCatalog.CLEAR_DATA -> "清理数据"
+    MenuActionCatalog.NEW_TAB -> stringResource(R.string.menu_label_full_new_tab)
+    MenuActionCatalog.INCOGNITO -> stringResource(R.string.menu_label_full_incognito)
+    MenuActionCatalog.BOOKMARK_PAGE -> stringResource(R.string.menu_label_full_bookmark)
+    MenuActionCatalog.DESKTOP_UA -> stringResource(R.string.menu_label_full_desktop)
+    MenuActionCatalog.FIND_IN_PAGE -> stringResource(R.string.menu_label_full_find)
+    MenuActionCatalog.RELOAD -> stringResource(R.string.menu_reload_stop)
+    MenuActionCatalog.SHARE -> stringResource(R.string.menu_label_full_share)
+    MenuActionCatalog.COPY_URL -> stringResource(R.string.menu_label_full_copy_url)
+    MenuActionCatalog.HOME_CUSTOMIZE -> stringResource(R.string.menu_home_customize_full)
+    MenuActionCatalog.CLEAR_DATA -> stringResource(R.string.menu_label_full_clear_data)
     else -> id
 }
 
@@ -724,7 +737,7 @@ private fun ScriptCommandList(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
         ) {
-            Icon(YuukaIcons.Back, "返回", tint = colors.textPrimary)
+            Icon(YuukaIcons.Back, stringResource(R.string.common_back), tint = colors.textPrimary)
             Text(title, color = colors.textPrimary, style = YuukaType.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         MenuDivider()

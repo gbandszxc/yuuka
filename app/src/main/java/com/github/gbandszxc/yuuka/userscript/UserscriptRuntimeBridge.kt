@@ -20,7 +20,6 @@ import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import com.github.gbandszxc.yuuka.i18n.AppLocale
-import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +49,9 @@ class UserscriptRuntimeBridge(
     private val activeAccountId: StateFlow<String>,
     private val okHttpClient: OkHttpClient = OkHttpClient(),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val localeTagProvider: () -> String = {
+        AppLocale.userscriptLocaleTag(java.util.Locale.getDefault())
+    },
 ) {
     private class TabRuntime(
         val tabId: String,
@@ -295,7 +297,7 @@ class UserscriptRuntimeBridge(
                 JSONObject().apply {
                     put("id", script.id)
                     put("name", meta.name)
-                    put("displayName", meta.displayName(AppLocale.userscriptLocaleTag(Locale.getDefault())))
+                    put("displayName", meta.displayName(localeTagProvider()))
                     put("namespace", meta.namespace)
                     put("version", meta.version)
                     put("description", meta.description)

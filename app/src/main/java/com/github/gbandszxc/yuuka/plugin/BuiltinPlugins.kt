@@ -22,7 +22,6 @@ class AdBlockPlugin(
     private val baseHosts: Set<String>,
 ) : YuukaPlugin {
     override val id: String = PluginIds.ADBLOCK
-    override val name: String = "广告拦截"
     override val iconKey: String = "shield"
     override val hasSettings: Boolean = true
     override val defaultEnabled: Boolean = false
@@ -138,7 +137,6 @@ class AdBlockPlugin(
 
 class ReaderPlugin : YuukaPlugin {
     override val id: String = PluginIds.READER
-    override val name: String = "阅读模式"
     override val iconKey: String = "article"
     override val hasSettings: Boolean = false
     override val defaultEnabled: Boolean = false
@@ -244,7 +242,6 @@ class ReaderPlugin : YuukaPlugin {
 
 class DevToolsPlugin : YuukaPlugin {
     override val id: String = PluginIds.DEVTOOLS
-    override val name: String = "网页调试"
     override val iconKey: String = "terminal"
     override val hasSettings: Boolean = false
     override val defaultEnabled: Boolean = false
@@ -303,7 +300,6 @@ class MediaSnifferPlugin(
     private val onCandidateDetected: (SniffedMediaCandidate) -> Unit,
 ) : YuukaPlugin {
     override val id: String = PluginIds.MEDIA_SNIFFER
-    override val name: String = "媒体嗅探"
     override val iconKey: String = "movie"
     override val hasSettings: Boolean = false
     override val defaultEnabled: Boolean = false
@@ -370,7 +366,6 @@ class MediaSnifferPlugin(
 
 class WebDarkPlugin : YuukaPlugin {
     override val id: String = PluginIds.WEB_DARK
-    override val name: String = "强制深色增强"
     override val iconKey: String = "dark_mode"
     override val hasSettings: Boolean = false
     override val defaultEnabled: Boolean = false
@@ -422,7 +417,6 @@ class WebDarkPlugin : YuukaPlugin {
 
 class UnlockCopyZoomPlugin : YuukaPlugin {
     override val id: String = PluginIds.UNLOCK_COPY_ZOOM
-    override val name: String = "解除复制与缩放限制"
     override val iconKey: String = "content_copy"
     override val hasSettings: Boolean = false
     override val defaultEnabled: Boolean = false
@@ -477,7 +471,6 @@ class UnlockCopyZoomPlugin : YuukaPlugin {
 
 class AppLinkGuardPlugin : YuukaPlugin {
     override val id: String = PluginIds.APPLINK_GUARD
-    override val name: String = "外链唤醒拦截"
     override val iconKey: String = "link_off"
     override val hasSettings: Boolean = true
     override val defaultEnabled: Boolean = false

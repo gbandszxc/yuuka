@@ -292,6 +292,9 @@ class YuukaApp : Application() {
             hostActions = hostActions,
             activeAccountId = repository.activeAccountId,
             scope = appScope,
+            localeTagProvider = {
+                AppLocale.userscriptLocaleTag(AppLocale.activeLocale(this@YuukaApp))
+            },
         )
 
         val tabCallbacks = object : BrowserTabHostCallbacks {
