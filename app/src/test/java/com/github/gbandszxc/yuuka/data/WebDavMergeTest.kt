@@ -3,6 +3,7 @@ package com.github.gbandszxc.yuuka.data
 import com.github.gbandszxc.yuuka.data.db.BookmarkEntity
 import com.github.gbandszxc.yuuka.data.db.HistoryEntity
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
+import com.github.gbandszxc.yuuka.data.repository.HomeQuickDialPresets
 import com.github.gbandszxc.yuuka.data.repository.WallpaperSlot
 import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.data.sync.SyncedWallpaper
@@ -26,12 +27,15 @@ import kotlin.test.assertNull
 import org.junit.Test
 
 class WebDavMergeTest {
-    @Test
-    fun legacyWallpaperAndEachOrientationSyncIndependently() = runBlocking {
-        val cloud = mutableMapOf(
-            "home_wallpaper.json" to """{"fileName":"home_wallpaper.jpg","updatedAt":2}""".toByteArray(),
-            "home_wallpaper.jpg" to byteArrayOf(42),
-        )
+    private val server = ResolvedWebDavCredentials("https://example.org/", "", "", "")
+    private val scope = WebDavSyncScope(false, false, false, false, syncHistory = false)
+    private val empty = WebDavSyncSnapshot(emptyMap(), emptyList(), UserProfileSyncPayload("", "", null, 0), null, emptyList())
+    private val defaults = listOf(
+        QuickDialEntity("qd_bookmarks", "书签", HomeQuickDialPresets.URL_BOOKMARKS, 0),
+        QuickDialEntity("qd_history", "History", HomeQuickDialPresets.URL_HISTORY, 1),
+    )
+
+    private fun syncEngine(cloud: MutableMap<String, ByteArray>): WebDavSyncEngine {
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             val name = request.url.pathSegments.last()
@@ -41,10 +45,58 @@ class WebDavMergeTest {
                 .code(if (bytes == null) 404 else 200).message("OK")
                 .body((bytes ?: byteArrayOf()).toResponseBody()).build()
         }.build()
-        val engine = WebDavSyncEngine(WebDavClient(client))
-        val server = ResolvedWebDavCredentials("https://example.org/", "", "", "")
-        val scope = WebDavSyncScope(false, false, false, false, syncHistory = false)
-        val empty = WebDavSyncSnapshot(emptyMap(), emptyList(), UserProfileSyncPayload("", "", null, 0), null, emptyList())
+        return WebDavSyncEngine(WebDavClient(client))
+    }
+
+    @Test
+    fun freshHomeAdoptsExistingCloudLayoutWithoutWritingDefaultsBack() = runBlocking {
+        val cloud = mutableMapOf<String, ByteArray>()
+        val engine = syncEngine(cloud)
+        val fresh = empty.copy(quickDials = defaults)
+        val file = WebDavSyncEngine.FILE_QUICK_DIALS
+        val custom = listOf(
+            QuickDialEntity("video", "Videos", "https://video.test/", 0, 30),
+            defaults[1].copy(id = "history", position = 1, updatedAt = 20),
+            defaults[0].copy(id = "books", title = "Favorites", position = 2, updatedAt = 10, favicon = "custom"),
+        )
+        assertEquals(defaults, engine.syncBidirectional(server, scope, fresh).getOrThrow().snapshot.quickDials)
+        for (layout in listOf(custom, custom.take(1), emptyList())) {
+            cloud[file] = WebDavSyncEngine.serializeQuickDialsJson(layout).toByteArray()
+            val first = engine.syncBidirectional(server, scope, fresh).getOrThrow()
+            assertEquals(layout, first.snapshot.quickDials)
+            assertEquals(0, first.uploadedCount)
+            assertEquals(0, engine.syncBidirectional(server, scope, first.snapshot).getOrThrow().uploadedCount)
+        }
+        cloud[file] = "{}".toByteArray()
+        assertEquals(true, engine.syncBidirectional(server, scope, fresh).isFailure)
+        assertEquals("{}", cloud.getValue(file).decodeToString())
+    }
+
+    @Test
+    fun duplicatedPresetsConvergeWithoutLosingNewEditsOrMergingWebLinks() {
+        val (books, history) = defaults
+        val custom = books.copy(id = "custom", title = "Favorites", position = 4, updatedAt = 40, favicon = "image")
+        val recent = history.copy(id = "recent", position = 5, updatedAt = 50)
+        val site = QuickDialEntity("one", "One", "https://example.org/", 2, 20)
+        val other = site.copy(id = "two", title = "Two", position = 3)
+        val polluted = defaults + listOf(site, other, custom, recent)
+        val merged = WebDavSyncEngine.mergeQuickDials(defaults, polluted)
+        assertEquals(listOf(site, other, custom, recent), merged.filter { it.deletedAt == null })
+        assertEquals(merged, WebDavSyncEngine.mergeQuickDials(polluted, merged))
+        assertEquals(merged, WebDavSyncEngine.mergeQuickDials(merged, polluted))
+        val moved = custom.copy(position = 0, updatedAt = 90)
+        val deleted = recent.copy(deletedAt = 80)
+        val next = WebDavSyncEngine.mergeQuickDials(listOf(moved, deleted), merged)
+        assertEquals(listOf(moved, site, other), next.filter { it.deletedAt == null })
+    }
+
+    @Test
+    fun legacyWallpaperAndEachOrientationSyncIndependently() = runBlocking {
+        val cloud = mutableMapOf(
+            "home_wallpaper.json" to """{"fileName":"home_wallpaper.jpg","updatedAt":2}""".toByteArray(),
+            "home_wallpaper.jpg" to byteArrayOf(42),
+        )
+        val engine = syncEngine(cloud)
         val phone = WallpaperSlot.forScreen(390, false)
         val tablet = WallpaperSlot.forScreen(600, true)
         val others = listOf(WallpaperSlot.forScreen(390, true), WallpaperSlot.forScreen(600, false), tablet)

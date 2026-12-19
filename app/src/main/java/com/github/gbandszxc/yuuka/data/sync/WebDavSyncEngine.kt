@@ -8,7 +8,9 @@ import com.github.gbandszxc.yuuka.data.db.BookmarkEntity
 import com.github.gbandszxc.yuuka.data.db.HistoryEntity
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.db.UserscriptEntity
+import com.github.gbandszxc.yuuka.data.repository.HomeQuickDialPresets
 import com.github.gbandszxc.yuuka.data.repository.WallpaperSlot
+import com.github.gbandszxc.yuuka.i18n.AppLocale
 import kotlin.coroutines.cancellation.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -271,11 +273,7 @@ class WebDavSyncEngine(
                 } else {
                     null
                 }
-                nextQuickDials = if (remoteDials != null) {
-                    mergeQuickDials(local.quickDials, remoteDials)
-                } else {
-                    mergeQuickDials(local.quickDials, emptyList())
-                }
+                nextQuickDials = mergeQuickDials(local.quickDials, remoteDials)
                 if (remoteDials == null || nextQuickDials != remoteDials) {
                     client.putBytes(
                         credentials,
@@ -507,7 +505,7 @@ class WebDavSyncEngine(
             if (scope.syncHome) {
                 val dialBytes = client.getBytes(credentials, FILE_QUICK_DIALS).getOrThrow()
                 if (dialBytes != null) {
-                    nextQuickDials = parseQuickDialsJson(dialBytes.toString(Charsets.UTF_8))
+                    nextQuickDials = mergeQuickDials(emptyList(), parseQuickDialsJson(dialBytes.toString(Charsets.UTF_8)))
                     downloaded++
                 }
                 for (slot in WallpaperSlot.entries) {
@@ -744,31 +742,46 @@ class WebDavSyncEngine(
             return if (remote.updatedAt > local.updatedAt) remote else local
         }
 
+        private fun isInitialDial(dial: QuickDialEntity): Boolean {
+            if (dial.updatedAt != 0L || dial.deletedAt != null || dial.favicon != null) return false
+            val preset = HomeQuickDialPresets.initial.getOrNull(dial.position) ?: return false
+            return dial.id == "qd_${preset.id}" && dial.url == preset.url &&
+                AppLocale.isDefaultQuickDialTitle(preset.id, dial.title)
+        }
+
         fun mergeQuickDials(
             local: List<QuickDialEntity>,
-            remote: List<QuickDialEntity>,
+            remote: List<QuickDialEntity>?,
         ): List<QuickDialEntity> {
-            val localById = local.associateBy { it.id }
-            val remoteById = remote.associateBy { it.id }
-            val allIds = LinkedHashSet<String>(localById.size + remoteById.size).apply {
-                addAll(localById.keys)
-                addAll(remoteById.keys)
+            val candidates = when {
+                remote == null -> local
+                local.all(::isInitialDial) -> remote
+                remote.isNotEmpty() && remote.all(::isInitialDial) -> local
+                else -> remote + local.filterNot(::isInitialDial)
             }
-            val merged = ArrayList<QuickDialEntity>(allIds.size)
-            for (id in allIds) {
-                val l = localById[id]
-                val r = remoteById[id]
-                val winner = when {
-                    l == null -> r!!
-                    r == null -> l
-                    r.updatedAt > l.updatedAt -> r
-                    l.updatedAt > r.updatedAt -> l
-                    r.deletedAt != null && l.deletedAt == null -> r
-                    else -> l
+            val byChange = compareBy<QuickDialEntity>(
+                { maxOf(it.updatedAt, it.deletedAt ?: 0L) },
+                { it.deletedAt != null },
+                { !isInitialDial(it) },
+            )
+            val merged = candidates.groupBy { it.id }.mapValuesTo(mutableMapOf()) { (_, versions) ->
+                versions.maxWith(byChange)
+            }
+            val actions = merged.values.filter { it.deletedAt == null }
+                .groupBy { HomeQuickDialPresets.byUrl(it.url) }
+            for ((preset, dials) in actions) {
+                if (preset == null || dials.size < 2) continue
+                val (plain, customized) = dials.partition {
+                    it.favicon.isNullOrBlank() && AppLocale.isDefaultQuickDialTitle(preset.id, it.title)
                 }
-                merged.add(winner)
+                val winner = customized.ifEmpty { plain }.maxWith(byChange.thenBy { it.id })
+                for (dial in plain) {
+                    if (dial.id == winner.id) continue
+                    val time = maxOf(1L, dial.updatedAt, winner.updatedAt)
+                    merged[dial.id] = dial.copy(updatedAt = time, deletedAt = time)
+                }
             }
-            return merged.sortedWith(compareBy<QuickDialEntity>({ it.position }, { it.id }))
+            return merged.values.sortedWith(compareBy<QuickDialEntity>({ it.position }, { it.id }))
         }
 
         fun mergeWallpaper(
@@ -962,11 +975,12 @@ class WebDavSyncEngine(
 
         fun parseQuickDialsJson(raw: String): List<QuickDialEntity> {
             val root = JSONObject(raw)
-            val arr = root.optJSONArray("items") ?: return emptyList()
+            val arr = root.getJSONArray("items")
             val result = ArrayList<QuickDialEntity>(arr.length())
             for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val id = obj.optNullableString("id") ?: continue
+                val obj = arr.getJSONObject(i)
+                val id = requireNotNull(obj.optNullableString("id")?.takeIf { it.isNotBlank() })
+                require(!obj.optNullableString("url").isNullOrBlank() || !obj.isNull("deletedAt"))
                 result.add(
                     QuickDialEntity(
                         id = id,

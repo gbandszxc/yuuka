@@ -151,6 +151,7 @@ object HomeQuickDialPresets {
     )
 
     private val byUrlMap = all.associateBy { it.url }
+    val initial = listOf(byUrlMap.getValue(URL_BOOKMARKS), byUrlMap.getValue(URL_HISTORY))
 
     fun byUrl(url: String): HomeQuickDialPreset? = byUrlMap[url.trim()]
 }

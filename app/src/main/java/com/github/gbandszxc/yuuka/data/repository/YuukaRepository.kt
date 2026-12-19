@@ -35,6 +35,7 @@ import com.github.gbandszxc.yuuka.data.sync.WebDavSyncEngine
 import com.github.gbandszxc.yuuka.data.sync.WebDavSyncOutcome
 import com.github.gbandszxc.yuuka.data.sync.WebDavSyncScope
 import com.github.gbandszxc.yuuka.data.sync.WebDavSyncSnapshot
+import com.github.gbandszxc.yuuka.i18n.AppLocale
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -1691,20 +1692,14 @@ class YuukaRepository(context: Context) {
             KEY_MENU_ACTIONS,
         )
 
-        private fun defaultQuickDials(context: Context) = listOf(
+        private fun defaultQuickDials(context: Context) = HomeQuickDialPresets.initial.mapIndexed { index, preset ->
             QuickDialEntity(
-                "qd_bookmarks",
-                context.getString(R.string.quick_dial_bookmarks),
-                HomeQuickDialPresets.URL_BOOKMARKS,
-                0,
-            ),
-            QuickDialEntity(
-                "qd_history",
-                context.getString(R.string.quick_dial_history),
-                HomeQuickDialPresets.URL_HISTORY,
-                1,
-            ),
-        )
+                id = "qd_${preset.id}",
+                title = context.getString(AppLocale.quickDialPresetTitleRes(preset.id)),
+                url = preset.url,
+                position = index,
+            )
+        }
 
         @Volatile
         private var INSTANCE: YuukaRepository? = null
