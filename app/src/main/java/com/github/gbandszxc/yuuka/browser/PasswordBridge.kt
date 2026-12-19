@@ -11,7 +11,17 @@ import com.github.gbandszxc.yuuka.data.crypto.loginOrigin
 import com.github.gbandszxc.yuuka.data.repository.PasswordState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
+
+internal fun permitsLoginFrame(pageOrigin: String, frameOrigin: String): Boolean {
+    val page = pageOrigin.toHttpUrlOrNull() ?: return false
+    val frame = frameOrigin.toHttpUrlOrNull() ?: return false
+    if (!page.isHttps || !frame.isHttps || page.port != frame.port) return false
+    if (page.host == frame.host) return true
+    val site = page.topPrivateDomain() ?: return false
+    return site == frame.topPrivateDomain()
+}
 
 class PasswordPrompt(
     val account: String,
@@ -68,11 +78,18 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
         configure(view)
         if (!supported) return
         WebViewCompat.addWebMessageListener(view, "YuukaLogin", setOf("*")) { source, message, uri, main, reply ->
-            if (!main || !state.enabled || !active(tab, source) || pending.value != null) return@addWebMessageListener
+            if (!state.enabled || message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
             val vault = state.vault ?: return@addWebMessageListener
             val origin = loginOrigin(uri.toString(), allowedLan) ?: return@addWebMessageListener
-            if (origin != loginOrigin(source.url, allowedLan) || message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
+            val page = loginOrigin(source.url, allowedLan) ?: return@addWebMessageListener
+            if (main && page != origin) return@addWebMessageListener
+            if (!main && !permitsLoginFrame(page, origin)) return@addWebMessageListener
             val data = message.data?.takeIf { it.length <= 16384 } ?: return@addWebMessageListener
+            if (!main && data == "frame") {
+                reply.postMessage("ready")
+                return@addWebMessageListener
+            }
+            if (!active(tab, source) || pending.value != null) return@addWebMessageListener
             val saved = vault.loginsForOrigin(origin)
             val proposed = if (data == "fill") {
                 if (saved.isEmpty()) return@addWebMessageListener
@@ -88,7 +105,7 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
             }
             val current = state
             pending.value = PasswordPrompt(current.account, tab, origin, saved, proposed) { item ->
-                if (state === current && item in saved && active(tab, source) && loginOrigin(source.url, allowedLan) == origin) {
+                if (state === current && item in saved && active(tab, source) && loginOrigin(source.url, allowedLan) == page) {
                     reply.postMessage(JSONObject().put("user", item.username).put("password", item.password).toString())
                 }
             }
@@ -99,10 +116,16 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
         val HTTPS_SCRIPT = scriptFor("location.protocol !== 'https:'")
         fun scriptFor(rejectOrigin: String) = """
             (() => {
-              if (window !== top || $rejectOrigin || !window.YuukaLogin) return;
+              if ($rejectOrigin || !window.YuukaLogin) return;
+              let ready = window === top;
+              if (!ready && (location.protocol !== 'https:' || parent !== top)) return;
               if (window.__yuukaLoginAbort?.signal?.aborted === false) return;
               const controller = window.__yuukaLoginAbort = new AbortController();
               const options = {capture:true, signal:controller.signal};
+              if (!ready) {
+                YuukaLogin.onmessage = event => { ready = event.data === 'ready'; };
+                YuukaLogin.postMessage('frame');
+              }
               const visible = el => el && !el.disabled && el.getClientRects().length > 0 &&
                 getComputedStyle(el).visibility === 'visible';
               const safe = form => {
@@ -113,6 +136,10 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
               };
               const inputs = form => form ? [...form.elements] : [...document.querySelectorAll('input')];
               const hint = (el, name) => el.autocomplete?.split(/\s+/).includes(name);
+              const buttons = 'button,input[type=submit],input[type=button],[role=button],a';
+              const loginLabel = /登\s*[录錄入]|sign[\s_-]*in|log[\s_-]*in|ログイン/i;
+              const buttonLabel = el => [el.innerText,el.value,el.getAttribute('aria-label'),el.id,
+                el.getAttribute('data-testid')].join(' ');
               const otp = el => hint(el, 'one-time-code') || /otp|captcha|verification.?code|验证码/i.test(
                 [el.name,el.id,el.placeholder].join(' '));
               const account = el => hint(el,'username') || /email|user|account|phone|login|mobile/i.test(
@@ -123,6 +150,14 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
                 const shown = fields.filter(visible).reverse();
                 return shown.find(account) || fields.find(el => hint(el,'username') && el.value) ||
                   (pw ? shown[0] : null);
+              };
+              const canFill = pw => {
+                if (pw.type !== 'password' || pw.readOnly || !visible(pw) || otp(pw) || !safe(pw.form)) return false;
+                if (!hint(pw,'new-password')) return true;
+                const root = pw.form || pw.closest('[role=dialog],dialog') || document;
+                return !!user(pw.form,pw) && [...root.querySelectorAll('input[type=password]')].filter(visible).length === 1 &&
+                  [...root.querySelectorAll(buttons)].some(el => visible(el) &&
+                    loginLabel.test((el.innerText || el.value || el.getAttribute('aria-label') || '').trim()));
               };
               let previous = '', until = 0;
               const save = (form, target, button) => {
@@ -151,21 +186,19 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
                 for (const type of ['input','change']) el.dispatchEvent(new Event(type, {bubbles:true}));
               };
               window.addEventListener('click', event => {
-                if (!event.isTrusted) return;
+                if (!ready || !event.isTrusted) return;
                 const pw = event.target;
-                const button = pw.closest('button,input[type=submit],input[type=button],[role=button],a');
+                const button = pw.closest(buttons);
                 if (button) {
-                  const label = [button.innerText,button.value,button.getAttribute('aria-label'),button.id,
-                    button.getAttribute('data-testid')].join(' ');
-                  if (/登\s*[录錄入]|sign[\s_-]*in|log[\s_-]*in|ログイン|继\s*续|下一步|\b(next|continue)\b/i.test(label)) {
+                  const label = buttonLabel(button);
+                  if (loginLabel.test(label) || /继\s*续|下一步|\b(next|continue)\b/i.test(label)) {
                     save(button.form || button.closest('form'), null, button);
                   }
                   return;
                 }
-                if (pw.type !== 'password' || pw.readOnly || !visible(pw) ||
-                    otp(pw) || hint(pw,'new-password') || !safe(pw.form)) return;
+                if (!canFill(pw)) return;
                 YuukaLogin.onmessage = event => {
-                  if (controller.signal.aborted || !visible(pw) || pw.type !== 'password' || !safe(pw.form)) return;
+                  if (controller.signal.aborted || !canFill(pw)) return;
                   const login = JSON.parse(event.data);
                   const field = user(pw.form, pw);
                   if (visible(field) && !field.readOnly) set(field, login.user);
@@ -175,12 +208,12 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
               }, options);
               window.addEventListener('keydown', event => {
                 const field = event.target;
-                if (event.isTrusted && !event.isComposing && event.key === 'Enter' &&
+                if (ready && event.isTrusted && !event.isComposing && event.key === 'Enter' &&
                     field instanceof HTMLInputElement && !otp(field) && (field.type === 'password' || account(field)))
                   save(field.form, field);
               }, options);
               window.addEventListener('submit', event => {
-                if (event.isTrusted && event.target instanceof HTMLFormElement) save(event.target);
+                if (ready && event.isTrusted && event.target instanceof HTMLFormElement) save(event.target);
               }, options);
             })();
         """.trimIndent()
