@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,16 +64,39 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun RecordSectionHeader(date: LocalDate?, count: Int) {
+internal fun rememberCollapsedSections(query: String): MutableState<Set<String>> {
+    val browsing = rememberSaveable { mutableStateOf(emptySet<String>()) }
+    return if (query.isBlank()) browsing else remember(query) { mutableStateOf(emptySet()) }
+}
+
+@Composable
+internal fun recordDateLabel(date: LocalDate): String {
     val today = LocalDate.now()
-    val title = when (date) {
-        null -> stringResource(R.string.download_in_progress)
+    return when (date) {
         today -> stringResource(R.string.history_today)
         today.minusDays(1) -> stringResource(R.string.history_yesterday)
         else -> date.toString()
     }
-    GroupedListRow(0, count + 1) {
+}
+
+@Composable
+internal fun RecordSectionHeader(
+    title: String,
+    count: Int,
+    collapsed: Boolean = false,
+    onToggle: (() -> Unit)? = null,
+) {
+    GroupedListRow(0, if (collapsed) 1 else count + 1, onClick = onToggle) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (onToggle != null) {
+                Icon(
+                    YuukaIcons.ChevronRight,
+                    stringResource(if (collapsed) R.string.section_expand else R.string.section_collapse),
+                    Modifier.size(18.dp).rotate(if (collapsed) 0f else 90f),
+                    tint = LocalYuukaColors.current.textSecondary,
+                )
+                Spacer(Modifier.width(YuukaSpacing.sm))
+            }
             CardHeading(title, Modifier.weight(1f))
             ValueChip(text = count.toString())
         }
@@ -92,6 +117,7 @@ fun HistoryScreen(
     val scope = rememberCoroutineScope()
     val historyClearedMessage = stringResource(R.string.toast_history_cleared)
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var collapsed by rememberCollapsedSections(searchQuery)
     var pendingDelete by remember { mutableStateOf<HistoryEntity?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
@@ -177,10 +203,15 @@ fun HistoryScreen(
                 ),
             ) {
                 sections.entries.forEachIndexed { group, (date, itemsInSection) ->
-                    item(key = "header_${date}") {
+                    val key = "header_$date"
+                    val folded = key in collapsed
+                    item(key = key) {
                         if (group > 0) Spacer(Modifier.height(YuukaSpacing.lg))
-                        RecordSectionHeader(date, itemsInSection.size)
+                        RecordSectionHeader(recordDateLabel(date), itemsInSection.size, folded) {
+                            collapsed = if (folded) collapsed - key else collapsed + key
+                        }
                     }
+                    if (folded) return@forEachIndexed
                     itemsIndexed(itemsInSection, key = { _, item -> item.id }) { index, item ->
                         val formattedTime = remember(item.visitedAt) {
                             Instant.ofEpochMilli(item.visitedAt).atZone(zone).format(timeFmt)

@@ -147,7 +147,10 @@ fun DownloadsScreen(
                 sections.entries.forEachIndexed { group, (date, records) ->
                     item(key = "header_$date") {
                         if (group > 0) Spacer(Modifier.height(YuukaSpacing.lg))
-                        RecordSectionHeader(date, records.size)
+                        RecordSectionHeader(
+                            date?.let { recordDateLabel(it) } ?: stringResource(R.string.download_in_progress),
+                            records.size,
+                        )
                     }
                     itemsIndexed(records, key = { _, record -> record.id }) { index, record ->
                         GroupedListRow(index + 1, records.size + 1, contentPadding = PaddingValues(0.dp)) {

@@ -503,6 +503,9 @@
     <string name="toast_adblock_save_failed">规则未保存：%1$s</string>
     <string name="applink_allowed_schemes">允许唤醒的协议名</string>
     <string name="applink_schemes_placeholder">每行一个协议，例如 bilibili / weixin</string>
+    <string name="section_expand">展开</string>
+    <string name="section_collapse">收起</string>
+    <string name="bookmark_folders">文件夹</string>
     <string name="history_today">今天</string>
     <string name="history_yesterday">昨天</string>
     <string name="history_search_placeholder">搜索标题或网址</string>

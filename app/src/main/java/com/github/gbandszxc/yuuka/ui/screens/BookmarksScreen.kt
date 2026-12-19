@@ -70,6 +70,9 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -177,7 +180,10 @@ fun BookmarksScreen(
         }
     }
 
-    val visibleItems = remember(bookmarks, currentFolderId, searchQuery) {
+    var collapsed by rememberCollapsedSections(searchQuery)
+    fun sectionKey(date: LocalDate?) = "section:$currentFolderId:$date"
+    val sections = remember(bookmarks, currentFolderId, searchQuery) {
+        val zone = ZoneId.systemDefault()
         val q = searchQuery.trim().lowercase()
         val list = if (q.isNotEmpty()) {
             bookmarks.filter {
@@ -186,11 +192,12 @@ fun BookmarksScreen(
         } else {
             bookmarks.filter { it.parentId == currentFolderId }
         }
-        list.sortedWith(
-            compareByDescending<BookmarkEntity> { it.isFolder }
-                .thenBy { it.position }
-                .thenBy { it.createdAt },
-        )
+        list.groupBy {
+            if (it.isFolder) null else Instant.ofEpochMilli(it.createdAt).atZone(zone).toLocalDate()
+        }.toSortedMap(nullsFirst(reverseOrder()))
+    }
+    val visibleItems = remember(sections, collapsed, currentFolderId) {
+        sections.filterKeys { sectionKey(it) !in collapsed }.values.flatten()
     }
 
     Column(
@@ -292,7 +299,7 @@ fun BookmarksScreen(
         }
         Spacer(Modifier.height(if (showPath) YuukaSpacing.xs else YuukaSpacing.md))
 
-        if (visibleItems.isEmpty()) {
+        if (sections.isEmpty()) {
             EmptyListCard(
                 YuukaIcons.Bookmark,
                 if (searchQuery.isNotBlank()) {
@@ -331,101 +338,117 @@ fun BookmarksScreen(
                     bottom = YuukaSpacing.xxl,
                 ),
             ) {
-                itemsIndexed(visibleItems, key = { _, item -> item.id }) { index, item ->
-                    val checked = item.id in selectedIds
-                    var menuOpen by remember { mutableStateOf(false) }
-                    GroupedListRow(index, visibleItems.size, contentPadding = PaddingValues(0.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth()
-                                .semantics { if (selecting) selected = checked }
-                                .combinedClickable(
-                                    onLongClickLabel = stringResource(R.string.bookmark_select_mode),
-                                    onLongClick = { selectedIds = selectedIds + item.id },
-                                    onClick = {
-                                        when {
-                                            selecting -> selectedIds = if (checked) selectedIds - item.id else selectedIds + item.id
-                                            item.isFolder -> {
-                                                searchQuery = ""
-                                                currentFolderId = item.id
+                sections.entries.forEachIndexed { group, (date, records) ->
+                    val key = sectionKey(date)
+                    val folded = key in collapsed
+                    item(key = key) {
+                        if (group > 0) Spacer(Modifier.height(YuukaSpacing.lg))
+                        RecordSectionHeader(
+                            title = date?.let { recordDateLabel(it) } ?: stringResource(R.string.bookmark_folders),
+                            count = records.size,
+                            collapsed = folded,
+                            onToggle = if (selecting) null else ({
+                                collapsed = if (folded) collapsed - key else collapsed + key
+                            }),
+                        )
+                    }
+                    if (folded) return@forEachIndexed
+                    itemsIndexed(records, key = { _, item -> item.id }) { index, item ->
+                        val checked = item.id in selectedIds
+                        var menuOpen by remember { mutableStateOf(false) }
+                        GroupedListRow(index + 1, records.size + 1, contentPadding = PaddingValues(0.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .semantics { if (selecting) selected = checked }
+                                    .combinedClickable(
+                                        onLongClickLabel = stringResource(R.string.bookmark_select_mode),
+                                        onLongClick = { selectedIds = selectedIds + item.id },
+                                        onClick = {
+                                            when {
+                                                selecting -> selectedIds = if (checked) selectedIds - item.id else selectedIds + item.id
+                                                item.isFolder -> {
+                                                    searchQuery = ""
+                                                    currentFolderId = item.id
+                                                }
+                                                else -> item.url?.let(onOpenUrl)
                                             }
-                                            else -> item.url?.let(onOpenUrl)
-                                        }
-                                    },
-                                )
-                                .padding(end = YuukaSpacing.xs)
-                                .heightIn(min = 60.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (selecting) {
-                                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                                    Checkbox(checked, onCheckedChange = null)
-                                }
-                            } else {
-                                Spacer(Modifier.width(YuukaSpacing.lg))
-                            }
-                            Icon(
-                                imageVector = if (item.isFolder) YuukaIcons.Folder else YuukaIcons.Bookmark,
-                                contentDescription = if (item.isFolder) {
-                                    stringResource(R.string.bookmark_folder_desc)
+                                        },
+                                    )
+                                    .padding(end = YuukaSpacing.xs)
+                                    .heightIn(min = 60.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (selecting) {
+                                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                        Checkbox(checked, onCheckedChange = null)
+                                    }
                                 } else {
-                                    stringResource(R.string.common_bookmarks)
-                                },
-                                tint = if (item.isFolder) colors.accent else colors.textSecondary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(Modifier.width(YuukaSpacing.md))
-                            Column(modifier = Modifier.weight(1f).padding(vertical = YuukaSpacing.sm)) {
-                                Text(
-                                    text = item.title,
-                                    color = colors.textPrimary,
-                                    style = YuukaType.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    Spacer(Modifier.width(YuukaSpacing.lg))
+                                }
+                                Icon(
+                                    imageVector = if (item.isFolder) YuukaIcons.Folder else YuukaIcons.Bookmark,
+                                    contentDescription = if (item.isFolder) {
+                                        stringResource(R.string.bookmark_folder_desc)
+                                    } else {
+                                        stringResource(R.string.common_bookmarks)
+                                    },
+                                    tint = if (item.isFolder) colors.accent else colors.textSecondary,
+                                    modifier = Modifier.size(20.dp),
                                 )
-                                if (!item.isFolder && !item.url.isNullOrBlank()) {
+                                Spacer(Modifier.width(YuukaSpacing.md))
+                                Column(modifier = Modifier.weight(1f).padding(vertical = YuukaSpacing.sm)) {
                                     Text(
-                                        text = item.url,
-                                        color = colors.textSecondary,
-                                        style = YuukaType.label,
+                                        text = item.title,
+                                        color = colors.textPrimary,
+                                        style = YuukaType.bodyMedium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    if (!item.isFolder && !item.url.isNullOrBlank()) {
+                                        Text(
+                                            text = item.url,
+                                            color = colors.textSecondary,
+                                            style = YuukaType.label,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
-                            }
-                            if (item.isFolder) {
-                                Text(
-                                    text = (childCounts[item.id] ?: 0).toString(),
-                                    style = YuukaType.label,
-                                    color = colors.textSecondary,
-                                    modifier = Modifier.padding(horizontal = YuukaSpacing.sm),
-                                )
-                            }
-                            if (!selecting) {
-                                Box {
-                                    Icon(
-                                        YuukaIcons.MenuDots,
-                                        stringResource(R.string.common_more_actions),
-                                        tint = colors.textSecondary,
-                                        modifier = Modifier.size(48.dp).clip(YuukaShapes.pill)
-                                            .clickable { menuOpen = true }.padding(14.dp),
+                                if (item.isFolder) {
+                                    Text(
+                                        text = (childCounts[item.id] ?: 0).toString(),
+                                        style = YuukaType.label,
+                                        color = colors.textSecondary,
+                                        modifier = Modifier.padding(horizontal = YuukaSpacing.sm),
                                     )
-                                    DropdownMenu(
-                                        expanded = menuOpen,
-                                        onDismissRequest = { menuOpen = false },
-                                        containerColor = colors.surfaceElevated,
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.common_edit), color = colors.textPrimary) },
-                                            onClick = { menuOpen = false; editingItem = item },
+                                }
+                                if (!selecting) {
+                                    Box {
+                                        Icon(
+                                            YuukaIcons.MenuDots,
+                                            stringResource(R.string.common_more_actions),
+                                            tint = colors.textSecondary,
+                                            modifier = Modifier.size(48.dp).clip(YuukaShapes.pill)
+                                                .clickable { menuOpen = true }.padding(14.dp),
                                         )
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.bookmark_move_to), color = colors.textPrimary) },
-                                            onClick = { menuOpen = false; pendingMove = setOf(item.id) },
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.common_delete), color = colors.danger) },
-                                            onClick = { menuOpen = false; pendingDelete = setOf(item.id) },
-                                        )
+                                        DropdownMenu(
+                                            expanded = menuOpen,
+                                            onDismissRequest = { menuOpen = false },
+                                            containerColor = colors.surfaceElevated,
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.common_edit), color = colors.textPrimary) },
+                                                onClick = { menuOpen = false; editingItem = item },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.bookmark_move_to), color = colors.textPrimary) },
+                                                onClick = { menuOpen = false; pendingMove = setOf(item.id) },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.common_delete), color = colors.danger) },
+                                                onClick = { menuOpen = false; pendingDelete = setOf(item.id) },
+                                            )
+                                        }
                                     }
                                 }
                             }

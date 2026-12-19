@@ -510,6 +510,9 @@
     <string name="toast_adblock_save_failed">Rules weren\'t saved: %1$s</string>
     <string name="applink_allowed_schemes">Allowed URI schemes</string>
     <string name="applink_schemes_placeholder">Enter one scheme per line, e.g. bilibili or weixin</string>
+    <string name="section_expand">Expand</string>
+    <string name="section_collapse">Collapse</string>
+    <string name="bookmark_folders">Folders</string>
     <string name="history_today">Today</string>
     <string name="history_yesterday">Yesterday</string>
     <string name="history_search_placeholder">Search titles or URLs</string>
