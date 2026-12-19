@@ -1,0 +1,6 @@
+<resources>
+    <string name="cloud_cleanup_failed">无法清理过期备份，请检查 WebDAV 删除权限</string>
+    <string name="cloud_invalid_archive">备份大小或校验值不符，请尝试其他备份</string>
+    <string name="cloud_invalid_index">云端备份清单损坏或不兼容，已停止操作</string>
+    <string name="cloud_write_locked">暂时无法锁定云端备份，请在十分钟后重试。若仍失败，请先停止所有设备的同步，再仅移除 backups 下的 Yuuka 写锁目录。</string>
+</resources>

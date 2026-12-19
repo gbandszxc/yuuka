@@ -1,0 +1,6 @@
+<resources>
+    <string name="cloud_cleanup_failed">Could not remove old cloud backups. Check the WebDAV delete permission.</string>
+    <string name="cloud_invalid_archive">Backup size or checksum mismatch. Try another backup.</string>
+    <string name="cloud_invalid_index">The remote backup list is damaged or incompatible. No changes were made.</string>
+    <string name="cloud_write_locked">Could not lock the cloud backup. Retry in ten minutes. If the problem persists, stop sync on all devices and remove only the Yuuka lock folder under backups.</string>
+</resources>

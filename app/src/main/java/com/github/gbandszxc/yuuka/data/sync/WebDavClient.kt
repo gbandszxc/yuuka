@@ -3,7 +3,11 @@ package com.github.gbandszxc.yuuka.data.sync
 import android.content.Context
 import androidx.annotation.StringRes
 import com.github.gbandszxc.yuuka.R
+import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +18,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 
 data class ResolvedWebDavCredentials(
@@ -26,13 +32,14 @@ data class ResolvedWebDavCredentials(
 class WebDavClientException(
     message: String,
     cause: Throwable? = null,
+    val status: Int? = null,
 ) : IOException(message, cause)
 
 class WebDavClient(
     private val httpClient: OkHttpClient = defaultClient(),
     private val context: Context? = null,
 ) {
-    private fun msg(@StringRes id: Int, fallback: String, vararg args: Any): String =
+    internal fun msg(@StringRes id: Int, fallback: String, vararg args: Any): String =
         context?.getString(id, *args) ?: fallback
 
     suspend fun testConnection(config: ResolvedWebDavCredentials): Result<String> {
@@ -173,6 +180,11 @@ class WebDavClient(
         }
     }
 
+    private fun fileRequest(config: ResolvedWebDavCredentials, name: String): Request.Builder =
+        Request.Builder()
+            .url(buildFileUrl(parseBaseUrl(config.serverUrl), parseRemoteSegments(config.remotePath), name))
+            .header("Authorization", Credentials.basic(config.username, config.password, Charsets.UTF_8))
+
     suspend fun getBytes(
         config: ResolvedWebDavCredentials,
         fileName: String,
@@ -180,16 +192,7 @@ class WebDavClient(
         onVersion: ((String?) -> Unit)? = null,
     ): Result<ByteArray?> {
         return executeIo {
-            val baseUrl = parseBaseUrl(config.serverUrl)
-            val segments = parseRemoteSegments(config.remotePath)
-            val fileUrl = buildFileUrl(baseUrl, segments, fileName)
-            val auth = Credentials.basic(config.username, config.password, Charsets.UTF_8)
-
-            val request = Request.Builder()
-                .url(fileUrl)
-                .header("Authorization", auth)
-                .get()
-                .build()
+            val request = fileRequest(config, fileName).header("Cache-Control", "no-cache").get().build()
 
             httpClient.newCall(request).execute().use { response ->
                 when {
@@ -228,24 +231,28 @@ class WebDavClient(
         bytes: ByteArray,
         mediaType: String,
         condition: Pair<String, String>? = null,
+    ): Result<Unit> = put(config, fileName, bytes.toRequestBody(mediaType.toMediaType()), condition)
+
+    internal suspend fun putArchive(config: ResolvedWebDavCredentials, name: String, file: File) =
+        put(config, name, file.asRequestBody("application/zip".toMediaType()), "If-None-Match" to "*")
+
+    private suspend fun put(
+        config: ResolvedWebDavCredentials,
+        fileName: String,
+        body: RequestBody,
+        condition: Pair<String, String>?,
     ): Result<Unit> {
         return executeIo {
-            val baseUrl = parseBaseUrl(config.serverUrl)
-            val segments = parseRemoteSegments(config.remotePath)
-            val fileUrl = buildFileUrl(baseUrl, segments, fileName)
-            val auth = Credentials.basic(config.username, config.password, Charsets.UTF_8)
-
-            val request = Request.Builder()
-                .url(fileUrl)
-                .header("Authorization", auth)
+            val request = fileRequest(config, fileName)
                 .apply { condition?.let { header(it.first, it.second) } }
-                .put(bytes.toRequestBody(mediaType.toMediaType()))
+                .put(body)
                 .build()
 
             httpClient.newCall(request).execute().use { response ->
                 if (response.code == 412) {
                     throw WebDavClientException(
                         msg(R.string.webdav_error_conflict, "Cloud file changed. Sync again."),
+                        status = 412,
                     )
                 }
                 if (!response.isSuccessful) {
@@ -256,10 +263,91 @@ class WebDavClient(
                             fileName,
                             response.code,
                         ),
+                        status = response.code,
                     )
                 }
             }
         }
+    }
+
+    internal suspend fun readArchive(
+        config: ResolvedWebDavCredentials,
+        name: String,
+        summary: BackupSummary,
+        target: File?,
+    ): Result<Unit> = executeIo {
+        val request = fileRequest(config, name).header("Cache-Control", "no-cache").get().build()
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw WebDavClientException(
+                    msg(R.string.webdav_error_download, "Failed to download $name (HTTP ${response.code})", name, response.code),
+                )
+            }
+            val digest = MessageDigest.getInstance("SHA-256")
+            val input = response.body?.byteStream() ?: throw invalidArchive()
+            val buffer = ByteArray(64 * 1024)
+            var total = 0L
+            target?.outputStream().use { output ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > summary.size) throw invalidArchive()
+                    digest.update(buffer, 0, read)
+                    output?.write(buffer, 0, read)
+                }
+            }
+            val hash = digest.digest().joinToString("") { "%02x".format(it) }
+            if (total != summary.size || hash != summary.sha256) throw invalidArchive()
+        }
+    }
+
+    private fun invalidArchive() = WebDavClientException(
+        msg(R.string.cloud_invalid_archive, "Backup size or checksum mismatch"),
+    )
+
+    internal suspend fun delete(config: ResolvedWebDavCredentials, name: String): Result<Boolean> = executeIo {
+        val request = fileRequest(config, name).delete().build()
+        httpClient.newCall(request).execute().use { it.isSuccessful || it.code == 404 }
+    }
+
+    internal suspend fun acquireLock(config: ResolvedWebDavCredentials): Result<Unit> = executeIo {
+        val request = lockRequest(config).method("MKCOL", null).build()
+        fun create() = httpClient.newCall(request).execute().use { it.code == 201 }
+        if (create()) return@executeIo
+
+        // A failed client may leave a lock. Only use the server clock to expire it.
+        val head = lockRequest(config).head().header("Cache-Control", "no-cache").build()
+        val expired = httpClient.newCall(head).execute().use { response ->
+            fun time(header: String?) = runCatching {
+                ZonedDateTime.parse(header, DateTimeFormatter.RFC_1123_DATE_TIME).toEpochSecond()
+            }.getOrNull()
+            val modified = response.header("Last-Modified")
+            val now = time(response.header("Date"))
+            val then = time(modified)
+            if (response.isSuccessful && now != null && then != null && now - then >= 600) modified else null
+        }
+        if (expired != null && releaseLock(config, expired) && create()) return@executeIo
+        throw WebDavClientException(
+            msg(R.string.cloud_write_locked, "Cloud write lock unavailable. Retry in ten minutes."),
+        )
+    }
+
+    private fun lockRequest(config: ResolvedWebDavCredentials): Request.Builder {
+        val path = parseRemoteSegments(config.remotePath)
+        require(path.last().startsWith("yuuka-lock-") && path.dropLast(1).last() == "backups")
+        return Request.Builder()
+            .url(buildDirectoryUrl(parseBaseUrl(config.serverUrl), path))
+            .header("Authorization", Credentials.basic(config.username, config.password, Charsets.UTF_8))
+    }
+
+    internal suspend fun unlock(config: ResolvedWebDavCredentials) = executeIo { releaseLock(config) }
+
+    private fun releaseLock(config: ResolvedWebDavCredentials, modified: String? = null): Boolean {
+        val request = lockRequest(config).apply {
+            if (modified != null) header("If-Unmodified-Since", modified)
+        }.delete().build()
+        return httpClient.newCall(request).execute().use { it.isSuccessful || it.code == 404 }
     }
 
     private fun testWithOptions(baseUrl: HttpUrl, auth: String): String {
