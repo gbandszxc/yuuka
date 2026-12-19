@@ -50,9 +50,11 @@ import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.Share
 import com.composables.icons.lucide.Shield
 import com.composables.icons.lucide.SlidersHorizontal
+import com.composables.icons.lucide.Smartphone
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Sun
 import com.composables.icons.lucide.SunDim
+import com.composables.icons.lucide.Tablet
 import com.composables.icons.lucide.Type
 import com.composables.icons.lucide.ZoomIn
 import com.composables.icons.lucide.ZoomOut
@@ -114,6 +116,8 @@ object YuukaIcons {
     val Settings: ImageVector get() = Lucide.Settings
     val Incognito: ImageVector get() = Lucide.HatGlasses
     val Desktop: ImageVector get() = Lucide.Monitor
+    val Phone: ImageVector get() = Lucide.Smartphone
+    val Tablet: ImageVector get() = Lucide.Tablet
     val Lock: ImageVector get() = Lucide.Lock
     val Globe: ImageVector get() = Lucide.Globe
     val Language: ImageVector get() = Lucide.Languages

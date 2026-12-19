@@ -27,6 +27,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
@@ -64,7 +65,6 @@ import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
-import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCard
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
@@ -282,7 +282,6 @@ internal fun rememberAvatarPicker(
     return pick
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HomeEditor(
     state: BrowserWorkspaceState,
@@ -358,22 +357,34 @@ internal fun HomeEditor(
                 Text(stringResource(R.string.common_cancel), color = colors.textSecondary, style = YuukaType.bodyMedium,
                     modifier = Modifier.clip(YuukaShapes.pill).clickable(enabled = !saving, onClick = close)
                         .padding(horizontal = 16.dp, vertical = 14.dp))
-                FlowRow(
+                Row(
                     modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         stringResource(if (failed) R.string.crop_save_failed else R.string.home_editor_title),
                         color = colors.textPrimary, style = YuukaType.title,
-                        textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.CenterVertically),
+                        textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false),
                     )
-                    val slotLabel = when (draft.wallpaperSlot) {
+                    val slot = draft.wallpaperSlot
+                    val phone = slot == WallpaperSlot.PhonePortrait || slot == WallpaperSlot.PhoneLandscape
+                    val landscape = slot == WallpaperSlot.PhoneLandscape || slot == WallpaperSlot.TabletLandscape
+                    val slotLabel = when (slot) {
                         WallpaperSlot.PhonePortrait -> R.string.wallpaper_phone_portrait
                         WallpaperSlot.PhoneLandscape -> R.string.wallpaper_phone_landscape
                         WallpaperSlot.TabletPortrait -> R.string.wallpaper_tablet_portrait
                         WallpaperSlot.TabletLandscape -> R.string.wallpaper_tablet_landscape
                     }
-                    ValueChip(stringResource(slotLabel), Modifier.align(Alignment.CenterVertically))
+                    Icon(
+                        imageVector = if (phone) YuukaIcons.Phone else YuukaIcons.Tablet,
+                        contentDescription = stringResource(slotLabel),
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(20.dp).graphicsLayer {
+                            scaleX = if (phone) 0.75f else 1f
+                            rotationZ = if (landscape) 90f else 0f
+                        },
+                    )
                 }
                 GlassCircleButton(YuukaIcons.Expand, stringResource(R.string.home_editor_fullscreen_preview), { expanded = true },
                     enabled = enabled, size = 36.dp, shadowElevation = 3.dp)
