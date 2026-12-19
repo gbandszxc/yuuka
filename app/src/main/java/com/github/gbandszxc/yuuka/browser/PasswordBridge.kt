@@ -1,6 +1,7 @@
 package com.github.gbandszxc.yuuka.browser
 
 import android.view.View
+import android.view.autofill.AutofillManager
 import android.webkit.WebView
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
@@ -26,6 +27,7 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
     private val pending = MutableStateFlow<PasswordPrompt?>(null)
     val prompt = pending.asStateFlow()
     private val supported = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+    val formScript get() = FORM_SCRIPT.takeIf { supported && state.enabled && !state.locked }
 
     fun dismiss() {
         pending.value = null
@@ -38,19 +40,22 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
         return changed
     }
 
-    fun configure(view: WebView) {
-        if (!supported) return
+    fun configure(view: WebView, incognito: Boolean = false) {
         val wasEnabled = view.importantForAutofill == View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         view.importantForAutofill = if (state.enabled) View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             else View.IMPORTANT_FOR_AUTOFILL_AUTO
-        if (loginOrigin(view.url) == null) return
-        if (state.enabled && !state.locked) view.evaluateJavascript(FORM_SCRIPT, null)
+        if (state.enabled && !wasEnabled && view.isAttachedToWindow) {
+            view.rootView.context.getSystemService(AutofillManager::class.java)?.cancel()
+        }
+        if (incognito || !supported || loginOrigin(view.url) == null) return
+        val script = formScript
+        if (script != null) view.evaluateJavascript(script, null)
         else if (wasEnabled) view.evaluateJavascript("window.__yuukaLoginAbort?.abort()", null)
     }
 
     fun attach(tab: String, view: WebView) {
-        if (!supported) return
         configure(view)
+        if (!supported) return
         WebViewCompat.addWebMessageListener(view, "YuukaLogin", setOf("*")) { source, message, uri, main, reply ->
             if (!main || !state.enabled || !active(tab, source) || pending.value != null) return@addWebMessageListener
             val vault = state.vault ?: return@addWebMessageListener
@@ -83,38 +88,62 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
         val FORM_SCRIPT = """
             (() => {
               if (window !== top || location.protocol !== 'https:' || !window.YuukaLogin) return;
-              window.__yuukaLoginAbort?.abort();
+              if (window.__yuukaLoginAbort?.signal?.aborted === false) return;
               const controller = window.__yuukaLoginAbort = new AbortController();
               const options = {capture:true, signal:controller.signal};
-              const visible = el => el && !el.disabled && !el.readOnly && el.getClientRects().length > 0;
-              const safe = form => !form || new URL(form.action, location.href).protocol === 'https:';
-              const user = pw => [...(pw.form || document).querySelectorAll('input')].filter(el =>
-                ['text','email','tel'].includes(el.type) && visible(el) &&
-                (el.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING)).pop();
+              const visible = el => el && !el.disabled && el.getClientRects().length > 0 &&
+                getComputedStyle(el).visibility === 'visible';
+              const safe = form => !form || !form.hasAttribute('action') ||
+                /^(https:|javascript:)/i.test(form.action);
+              const inputs = form => form ? [...form.elements] : [...document.querySelectorAll('input')];
+              const user = pw => {
+                const candidates = inputs(pw.form).filter(el => ['text','email','tel'].includes(el.type) &&
+                  el.autocomplete !== 'one-time-code' && (el.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING));
+                return candidates.find(el => el.autocomplete === 'username') ||
+                  candidates.filter(visible).reverse().find(el =>
+                    /email|user|account|phone|login|mobile/i.test([el.type,el.name,el.id].join(' '))) ||
+                  candidates.filter(visible).pop();
+              };
+              const save = (form, target) => {
+                if (!safe(form)) return;
+                const fields = inputs(form).filter(el => el.type === 'password' && visible(el));
+                const pw = fields.length === 1 ? fields[0] : fields.find(el => el.autocomplete === 'current-password');
+                if (!pw?.value || !safe(pw.form) || (target && target !== pw)) return;
+                YuukaLogin.postMessage(JSON.stringify({user:user(pw)?.value || '', password:pw.value}));
+              };
               const set = (el, value) => {
                 if (!el) return;
                 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
                 for (const type of ['input','change']) el.dispatchEvent(new Event(type, {bubbles:true}));
               };
-              document.addEventListener('click', event => {
+              window.addEventListener('click', event => {
+                if (!event.isTrusted) return;
                 const pw = event.target;
-                if (!event.isTrusted || pw.type !== 'password' || !visible(pw) ||
+                const button = pw.closest('button,input[type=submit],input[type=button],[role=button],a');
+                if (button) {
+                  const label = [button.innerText,button.value,button.getAttribute('aria-label'),button.id].join(' ');
+                  if (/登\s*[录錄入]|sign[\s_-]*in|log[\s_-]*in|ログイン|继续|continue/i.test(label)) {
+                    save(button.form || button.closest('form'));
+                  }
+                  return;
+                }
+                if (pw.type !== 'password' || pw.readOnly || !visible(pw) ||
                     pw.autocomplete === 'new-password' || !safe(pw.form)) return;
                 YuukaLogin.onmessage = event => {
                   if (controller.signal.aborted || !visible(pw) || pw.type !== 'password' || !safe(pw.form)) return;
                   const login = JSON.parse(event.data);
-                  set(user(pw), login.user);
+                  const field = user(pw);
+                  if (visible(field) && !field.readOnly) set(field, login.user);
                   set(pw, login.password);
                 };
                 YuukaLogin.postMessage('fill');
               }, options);
-              document.addEventListener('submit', event => {
-                const form = event.target;
-                if (!event.isTrusted || !safe(form)) return;
-                const fields = [...form.querySelectorAll('input[type=password]')].filter(visible);
-                if (fields.length !== 1 || !fields[0].value) return;
-                const pw = fields[0];
-                YuukaLogin.postMessage(JSON.stringify({user:user(pw)?.value || '', password:pw.value}));
+              window.addEventListener('keydown', event => {
+                if (event.isTrusted && !event.isComposing && event.key === 'Enter' && event.target.type === 'password')
+                  save(event.target.form, event.target);
+              }, options);
+              window.addEventListener('submit', event => {
+                if (event.isTrusted && event.target instanceof HTMLFormElement) save(event.target);
               }, options);
             })();
         """.trimIndent()

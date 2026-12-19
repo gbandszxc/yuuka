@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.view.View
+import android.view.ViewStructure
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.JsPromptResult
@@ -137,7 +138,10 @@ class BrowserTabManager(
 
     fun updatePasswords(state: PasswordState) {
         if (state.account != activeAccountId || !passwords.update(state)) return
-        liveWebViews.values.filterNot { it.isIncognito }.forEach { passwords.configure(it.webView) }
+        liveWebViews.values.forEach {
+            passwords.configure(it.webView, it.isIncognito)
+            if (!it.isIncognito) syncDocumentStartScripts(it)
+        }
     }
 
     init {
@@ -705,7 +709,13 @@ class BrowserTabManager(
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun createConfiguredWebView(tabId: String, isIncognito: Boolean): WebView {
-        val webView = WebView(context)
+        val webView = object : WebView(context) {
+            override fun onProvideAutofillVirtualStructure(structure: ViewStructure, flags: Int) {
+                if (importantForAutofill != IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS) {
+                    super.onProvideAutofillVirtualStructure(structure, flags)
+                }
+            }
+        }
         val profileName = targetProfileName(isIncognito)
         if (profileName != null && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             // Must be applied before any WebView navigation or storage access.
@@ -748,7 +758,7 @@ class BrowserTabManager(
         }
 
         webView.addJavascriptInterface(PluginJsBridge(tabId), JS_BRIDGE_NAME)
-        if (!isIncognito) passwords.attach(tabId, webView)
+        if (isIncognito) passwords.configure(webView, incognito = true) else passwords.attach(tabId, webView)
         userscriptBridge?.attachToWebView(tabId, webView)
 
         webView.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
@@ -1144,7 +1154,11 @@ class BrowserTabManager(
             runCatching { handler.remove() }
         }
         pooled.scriptHandlers.clear()
-        val scripts = listOf("pageGestures" to PAGE_GESTURES) + pluginHost.collectDocumentStartScripts()
+        val scripts = buildList {
+            add("pageGestures" to PAGE_GESTURES)
+            if (!pooled.isIncognito) passwords.formScript?.let { add("login" to it) }
+            addAll(pluginHost.collectDocumentStartScripts())
+        }
         for ((_, js) in scripts) {
             runCatching {
                 WebViewCompat.addDocumentStartJavaScript(pooled.webView, js, ALL_ORIGINS)
