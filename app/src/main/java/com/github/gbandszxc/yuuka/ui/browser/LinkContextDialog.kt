@@ -99,12 +99,10 @@ internal fun LinkContextDialog(state: BrowserWorkspaceState, actions: BrowserWor
 
     val viewImageLabel = stringResource(R.string.ctx_view_image)
     val saveImageLabel = stringResource(R.string.ctx_save_image)
-    val copyImageLabel = stringResource(R.string.ctx_copy_image)
     val shareImageLabel = stringResource(R.string.ctx_share_image)
     val searchImageLabel = stringResource(R.string.ctx_search_image)
     val markAdLabel = stringResource(R.string.ctx_mark_ad)
     val copyImageUrlLabel = stringResource(R.string.ctx_copy_image_url)
-    val openBgLabel = stringResource(R.string.ctx_open_background)
     val openNewTabLabel = stringResource(R.string.ctx_open_new_tab)
     val openIncognitoLabel = stringResource(R.string.ctx_open_incognito)
     val copyLinkLabel = stringResource(R.string.common_copy_link)
@@ -113,21 +111,6 @@ internal fun LinkContextDialog(state: BrowserWorkspaceState, actions: BrowserWor
     val images = buildList {
         if (image == null) return@buildList
         val remote = image.toHttpUrlOrNull()
-        add(ContextAction(YuukaIcons.Image, viewImageLabel) {
-            useImage { actions.onCreateTab(it, tab.isIncognito) }
-        })
-        add(ContextAction(YuukaIcons.Download, saveImageLabel) {
-            useImage { actions.onDownloadMedia(it, "") }
-        })
-        add(ContextAction(YuukaIcons.Copy, copyImageLabel) {
-            useImage {
-                transferImage(context, view, it, share = false)
-                actions.onShowToast(context.getString(R.string.ctx_image_copied))
-            }
-        })
-        add(ContextAction(YuukaIcons.Share, shareImageLabel) {
-            useImage { transferImage(context, view, it, share = true) }
-        })
         if (remote != null) {
             add(ContextAction(YuukaIcons.Search, searchImageLabel) { confirmSearch = true })
             if (host != null) {
@@ -144,11 +127,16 @@ internal fun LinkContextDialog(state: BrowserWorkspaceState, actions: BrowserWor
                 actions.onShowToast(context.getString(R.string.ctx_image_url_copied))
                 dismiss()
             })
-            add(ContextAction(YuukaIcons.TabGrid, openBgLabel) {
-                dismiss()
-                actions.onOpenInBackground(image, tab.isIncognito)
-            })
         }
+        add(ContextAction(YuukaIcons.Share, shareImageLabel) {
+            useImage { transferImage(context, view, it) }
+        })
+        add(ContextAction(YuukaIcons.Image, viewImageLabel) {
+            useImage { actions.onCreateTab(it, tab.isIncognito) }
+        })
+        add(ContextAction(YuukaIcons.Download, saveImageLabel) {
+            useImage { actions.onDownloadMedia(it, "") }
+        })
     }
     val links = buildList {
         if (link == null) return@buildList

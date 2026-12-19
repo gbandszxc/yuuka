@@ -1,7 +1,6 @@
 package com.github.gbandszxc.yuuka.browser
 
 import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -68,7 +67,7 @@ internal suspend fun WebView.resolveImageSource(source: String): String {
         ?.takeIf { it.startsWith("data:image/png;base64,") } ?: error("无法读取图片")
 }
 
-internal suspend fun transferImage(context: Context, view: WebView, source: String, share: Boolean) {
+internal suspend fun transferImage(context: Context, view: WebView, source: String) {
     val url = source.toHttpUrlOrNull()
     val page = view.url?.toHttpUrlOrNull()
     val userAgent = view.settings.userAgentString
@@ -117,17 +116,13 @@ internal suspend fun transferImage(context: Context, view: WebView, source: Stri
     }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val clip = ClipData.newUri(context.contentResolver, context.getString(R.string.image_clip_label), uri)
-    if (share) {
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = context.contentResolver.getType(uri) ?: "image/*"
-            clipData = clip
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(Intent.createChooser(intent, context.getString(R.string.image_share_chooser)))
-    } else {
-        checkNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = context.contentResolver.getType(uri) ?: "image/*"
+        clipData = clip
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
+    context.startActivity(Intent.createChooser(intent, context.getString(R.string.image_share_chooser)))
 }
 
 private fun File.writeImage(input: InputStream) {

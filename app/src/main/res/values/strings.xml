@@ -49,7 +49,6 @@
     <string name="toast_unsupported_image_skipped">Skipped unsupported image formats</string>
     <string name="toast_file_picker_failed">Couldn\'t open file picker</string>
     <string name="share_page_chooser">Share page</string>
-    <string name="toast_opened_in_background">Opened in background</string>
     <string name="toast_bookmark_removed">Bookmark removed</string>
     <string name="toast_bookmark_restored">Bookmark restored</string>
     <string name="toast_bookmark_undo_failed">Bookmark or folder changed; can\'t undo</string>
@@ -304,15 +303,12 @@
     <string name="ctx_lens_search_action">Search</string>
     <string name="ctx_view_image">View Image</string>
     <string name="ctx_save_image">Save Image</string>
-    <string name="ctx_copy_image">Copy Image</string>
-    <string name="ctx_image_copied">Image copied</string>
     <string name="ctx_share_image">Share Image</string>
     <string name="ctx_search_image">Search Image</string>
     <string name="ctx_mark_ad">Block as Ad</string>
     <string name="ctx_image_blocked">Image blocked on this site</string>
     <string name="ctx_copy_image_url">Copy Image URL</string>
     <string name="ctx_image_url_copied">Image URL copied</string>
-    <string name="ctx_open_background">Open in Background</string>
     <string name="ctx_open_new_tab">Open in New Tab</string>
     <string name="ctx_open_incognito">Open Incognito</string>
     <string name="ctx_share_link">Share Link</string>
@@ -770,8 +766,8 @@
     <string name="help_faq_bookmarks_import_answer">1. On desktop Chrome, Edge, Firefox, or Safari, export your bookmarks as a standard Netscape HTML file (.html).\n2. Open the More menu at the top right of Bookmarks and select Import HTML bookmarks. The folder hierarchy is preserved under the current folder. You can export all bookmarks from the same menu.\n3. Tap the More button next to an item to edit or move it. Touch and hold an item to enter multi-select, then use the checkboxes at the bottom to select or deselect all. You can also choose All folders from the top-right menu.\n4. To move a subfolder to the same level as its parent, select it, tap the folder button at the top, go up one level in the path, and tap Move here.\n5. While browsing, tap Bookmark to save the page to a bookmark folder or to the home page.</string>
     <string name="help_faq_site_controls_question">How do I manage a single site or sign out?</string>
     <string name="help_faq_site_controls_answer">Tap the three-dot button to the right of the address bar to view the page certificate and adjust text size, image loading, and third-party cookies. In regular tabs, these settings are saved per account and host; in Incognito tabs, they apply only to that tab.\nUnder Clear site data, select any items or Select all. Browsing history and completed downloads are matched by hostname; Incognito tabs do not clear those records. Downloaded files and saved passwords are kept. Form options only disable autofill suggestions for the current form.\nWhen clearing items individually, cookies are limited to those accessible from the current URL, which may affect subdomains that share a login. Offline site cache means Cache Storage for the current origin; site storage includes local storage, session storage, and IndexedDB.\nWhen cache, cookies, and site storage are all selected, supported engines also clear the HTTP cache for the confirmed domain and its subdomains. Clearing history does not reload the page automatically.</string>
-    <string name="help_faq_image_actions_question">How do I copy or share an image, or block it as an ad?</string>
-    <string name="help_faq_image_actions_answer">Touch and hold an image on a web page or in the full-size image viewer. Copy Image and Share Image read the image itself, while Copy Image URL copies only the link. Search Image asks for confirmation before sending the image URL to Google Lens.\nBlock as Ad hides matching image URLs only on the current site. To undo it, open the three-dot menu next to the address bar, choose Unblock images, and reload the page.</string>
+    <string name="help_faq_image_actions_question">How do I share an image, copy its URL, or block it as an ad?</string>
+    <string name="help_faq_image_actions_answer">Touch and hold an image on a web page or in the full-size image viewer. Share Image reads the image itself, while Copy Image URL copies only the link. Search Image asks for confirmation before sending the image URL to Google Lens.\nBlock as Ad hides matching image URLs only on the current site. To undo it, open the three-dot menu next to the address bar, choose Unblock images, and reload the page.</string>
     <string name="help_faq_incognito_privacy_question">How does Incognito mode isolate browsing data?</string>
     <string name="help_faq_incognito_privacy_answer">Tap Incognito in the menu to enter. Tap it again to close all incognito tabs across groups in this account and return to regular browsing. To switch temporarily, select a regular tab in the tab switcher.\n1. Incognito tabs use an isolated WebView Multi-Profile named yuuka-incognito, completely separate from regular tabs for cookies, local storage, IndexedDB, and cache.\n2. Visits in Incognito tabs are not written to local history, and closing an Incognito tab does not add it to the recently closed tabs list.\n3. When the last Incognito tab closes, Yuuka immediately clears all cookies and site storage for the Incognito profile and destroys the profile.</string>
     <string name="help_faq_history_question">How long is browsing history kept and how do I clear it?</string>

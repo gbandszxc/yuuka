@@ -63,6 +63,21 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
+internal fun prefersDesktopUserAgent(url: String): Boolean {
+    val host = runCatching { java.net.URI(url).host }.getOrNull()?.lowercase(Locale.ROOT) ?: return false
+    if (host == "localhost" || host.endsWith(".local")) return true
+    if (host.contains(':')) {
+        return host == "::1" || host.startsWith("fc") || host.startsWith("fd") ||
+            host.startsWith("fe8") || host.startsWith("fe9") || host.startsWith("fea") || host.startsWith("feb")
+    }
+    val octets = host.split('.').map(String::toIntOrNull)
+    if (octets.size != 4 || octets.any { it == null || it !in 0..255 }) return false
+    val first = octets[0]!!
+    val second = octets[1]!!
+    return first == 10 || first == 127 || first == 169 && second == 254 ||
+        first == 192 && second == 168 || first == 172 && second in 16..31
+}
+
 class BrowserTabManager(
     private val context: Context,
     private val callbacks: BrowserTabHostCallbacks,
@@ -306,7 +321,7 @@ class BrowserTabManager(
             isHome = effectiveUrl == null,
             group = TabGroup(isIncognito, groupName.trim()),
             isLoading = effectiveUrl != null,
-            isDesktopUa = defaultDesktopUa,
+            isDesktopUa = defaultDesktopUa || prefersDesktopUserAgent(effectiveUrl.orEmpty()),
         )
         _tabs.update { it + newTab }
         if (switchTo || _activeTabId.value == null) {
@@ -382,6 +397,7 @@ class BrowserTabManager(
                 isLoading = true,
                 progress = 10,
                 blockedAdsCount = 0,
+                isDesktopUa = it.isDesktopUa || prefersDesktopUserAgent(targetUrl),
             )
         }
         clearTabSniffedMedia(tabId)
@@ -393,6 +409,7 @@ class BrowserTabManager(
             view.visibility = if (previousUrl.isNullOrBlank() || fragmentOnly) View.VISIBLE else View.INVISIBLE
         }
         applySite(tabId, view, targetUrl)
+        applyUserAgent(view.settings, _tabs.value.first { it.id == tabId }.isDesktopUa)
         view.loadUrl(targetUrl)
     }
 

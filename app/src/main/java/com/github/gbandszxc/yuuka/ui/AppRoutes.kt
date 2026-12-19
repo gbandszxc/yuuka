@@ -71,7 +71,6 @@ class BrowserWorkspaceActions(
     val onCreateTabInGroup: (TabGroup) -> Unit,
     val onMoveTab: (String, TabGroup) -> Unit,
     val onRenameGroup: (TabGroup, String) -> Unit,
-    val onOpenInBackground: (String, Boolean) -> Unit,
     val onSelectTab: (String) -> Unit,
     val onCloseTab: (String) -> Unit,
     val onReopenClosedTab: () -> Unit,

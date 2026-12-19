@@ -581,10 +581,6 @@ private fun YuukaRootHost(
                     },
                     onMoveTab = app.tabManager::moveTab,
                     onRenameGroup = app.tabManager::renameGroup,
-                    onOpenInBackground = { url, isIncognito ->
-                        app.tabManager.createTab(url, isIncognito = isIncognito, switchTo = false)
-                        app.showToast(app.getString(R.string.toast_opened_in_background))
-                    },
                     onSelectTab = { tabId -> app.tabManager.selectTab(tabId) },
                     onCloseTab = { tabId -> app.tabManager.closeTab(tabId) },
                     onReopenClosedTab = { app.tabManager.reopenLastClosedTab() },

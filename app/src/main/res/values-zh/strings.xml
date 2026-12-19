@@ -49,7 +49,6 @@
     <string name="toast_unsupported_image_skipped">已跳过网页不支持的图片格式</string>
     <string name="toast_file_picker_failed">无法打开文件选择器</string>
     <string name="share_page_chooser">分享网页</string>
-    <string name="toast_opened_in_background">已在后台打开</string>
     <string name="toast_bookmark_removed">已取消收藏</string>
     <string name="toast_bookmark_restored">已恢复收藏</string>
     <string name="toast_bookmark_undo_failed">书签或目录已变更，无法撤回</string>
@@ -303,15 +302,12 @@
     <string name="ctx_lens_search_action">搜图</string>
     <string name="ctx_view_image">查看图片</string>
     <string name="ctx_save_image">保存图片</string>
-    <string name="ctx_copy_image">复制图片</string>
-    <string name="ctx_image_copied">已复制图片</string>
     <string name="ctx_share_image">分享图片</string>
     <string name="ctx_search_image">以图搜图</string>
     <string name="ctx_mark_ad">标记广告</string>
     <string name="ctx_image_blocked">已在本站屏蔽此图片</string>
     <string name="ctx_copy_image_url">复制图片链接</string>
     <string name="ctx_image_url_copied">已复制图片链接</string>
-    <string name="ctx_open_background">后台打开</string>
     <string name="ctx_open_new_tab">新标签页打开</string>
     <string name="ctx_open_incognito">无痕打开</string>
     <string name="ctx_share_link">分享链接</string>
@@ -759,7 +755,7 @@
     <string name="help_faq_site_controls_question">如何单独管理一个网站或退出登录？</string>
     <string name="help_faq_site_controls_answer">点击地址栏右侧的三个点，可查看当前页面的证书、调整文字大小、图片加载与第三方 Cookie。普通标签按账号和主机名保存，无痕标签只在本标签生效。\n在「清除网站数据」中勾选任意项或全选。浏览历史和已结束的下载记录按主机名匹配，无痕标签不清除这些记录。下载文件和保存的密码会保留。表单选项仅关闭当前表单的自动填充提示。\n单独清理时，Cookie 限当前网址可访问的条目，可能影响共享登录的子域。网页离线缓存指当前来源的 Cache Storage，站点存储包括本地存储、会话存储和 IndexedDB。\n同时选择缓存、Cookie 和站点存储时，支持的内核还会清除 HTTP 缓存，范围包括确认框显示的域名及其子域。清除历史时页面不会自动刷新。</string>
     <string name="help_faq_image_actions_question">如何复制、分享图片或标记广告？</string>
-    <string name="help_faq_image_actions_answer">长按网页图片或单独打开的大图。复制和分享会读取图片内容，复制图片链接仅复制网址。以图搜图会在确认后把图片网址发给 Google Lens。\n标记广告只在当前网站屏蔽匹配的图片地址。点地址栏右侧的三个点，选择「取消图片屏蔽」后刷新即可恢复。</string>
+    <string name="help_faq_image_actions_answer">长按网页图片或单独打开的大图。分享会读取图片内容，复制图片链接仅复制网址。以图搜图会在确认后把图片网址发给 Google Lens。\n标记广告只在当前网站屏蔽匹配的图片地址。点地址栏右侧的三个点，选择「取消图片屏蔽」后刷新即可恢复。</string>
     <string name="help_faq_incognito_privacy_question">无痕模式与隐私隔离是如何实现的？</string>
     <string name="help_faq_incognito_privacy_answer">在菜单点「无痕模式」进入，再点一次会关闭当前账号所有分组的无痕标签并返回普通模式。只想临时切换时，可在标签页列表中选择普通标签。\n1. 无痕标签使用 WebView Multi-Profile 独立配置文件（yuuka-incognito），与普通标签的 Cookie、LocalStorage、IndexedDB 与缓存完全隔离。\n2. 无痕标签页的访问记录不会写入本地历史记录，关闭标签时也不会加入「恢复最近关闭标签」队列。\n3. 当最后一个无痕标签被关闭时，Yuuka 会立即清空无痕配置下的全部 Cookie 与站点存储并销毁独立配置文件。</string>
     <string name="help_faq_history_question">浏览历史会保留多久？如何清除浏览数据？</string>
