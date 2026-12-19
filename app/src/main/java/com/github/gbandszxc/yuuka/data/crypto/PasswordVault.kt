@@ -75,11 +75,13 @@ class PasswordVault(
 ) {
     val logins = records.filter { it.origin.isNotEmpty() }.sortedBy { it.origin }
 
+    fun loginsForOrigin(origin: String) = logins.filter { it.origin == origin }
+
     fun select(enabled: Boolean) = PasswordVault(enabled, nextTimestamp(changedAt), records)
 
     fun update(login: SiteLogin): PasswordVault {
-        check(login.origin.isEmpty() || logins.none {
-            it.id != login.id && it.origin == login.origin && it.username == login.username
+        check(loginsForOrigin(login.origin).none {
+            it.id != login.id && it.username == login.username
         }) { "该网站已保存此账号，请在已保存的密码中编辑" }
         require(records.none { it.id == login.id && it.updatedAt >= login.updatedAt }) { "密码已更新，请重新打开" }
         return PasswordVault(enabled, changedAt, records.filterNot { it.id == login.id } + login)

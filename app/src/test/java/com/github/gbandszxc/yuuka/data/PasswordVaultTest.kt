@@ -83,6 +83,23 @@ class PasswordVaultTest {
     }
 
     @Test
+    fun sameNasUsernameStaysIsolatedAcrossAuthorizedPortsAfterSync() {
+        val video = "http://192.168.1.5:8096"
+        val torrent = "http://192.168.1.5:8080"
+        val allowed = setOf(video, torrent)
+        val first = SiteLogin(video, "same-user", "video-password")
+        val second = SiteLogin(torrent, "same-user", "torrent-password")
+        val vault = PasswordVault().update(first).update(second)
+        val restored = PasswordVault.decode(vault.encode()).merge(vault.update(first.edit(first.username, "new-video")))
+        val videoLogin = restored.loginsForOrigin(checkNotNull(loginOrigin("$video/web/", allowed))).single()
+        val torrentLogin = restored.loginsForOrigin(checkNotNull(loginOrigin("$torrent/", allowed))).single()
+        assertEquals("new-video", videoLogin.password)
+        assertEquals("torrent-password", torrentLogin.password)
+        assertEquals(emptyList(), restored.loginsForOrigin("https://192.168.1.5:8096"))
+        assertEquals(listOf(second.id), restored.update(videoLogin.delete()).logins.map { it.id })
+    }
+
+    @Test
     fun credentialsAreScopedToExactHttpsOrigin() {
         assertEquals("https://a.test", loginOrigin("https://A.test:443/login?from=home"))
         assertEquals("https://a.test:8443", loginOrigin("https://a.test:8443/"))

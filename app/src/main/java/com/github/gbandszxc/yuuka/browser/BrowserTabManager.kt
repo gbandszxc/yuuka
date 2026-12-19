@@ -913,6 +913,9 @@ class BrowserTabManager(
         }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            passwords.prompt.value?.let {
+                if (it.tab == tabId && it.proposed == null) passwords.dismiss()
+            }
             val currentUrl = url.orEmpty()
             applySite(tabId, view, currentUrl)
             val isRealPage = currentUrl.isNotBlank() && currentUrl != "about:blank"

@@ -70,7 +70,7 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
             val origin = loginOrigin(uri.toString(), allowedLan) ?: return@addWebMessageListener
             if (origin != loginOrigin(source.url, allowedLan) || message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
             val data = message.data?.takeIf { it.length <= 16384 } ?: return@addWebMessageListener
-            val saved = vault.logins.filter { it.origin == origin }
+            val saved = vault.loginsForOrigin(origin)
             val proposed = if (data == "fill") {
                 if (saved.isEmpty()) return@addWebMessageListener
                 null
