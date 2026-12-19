@@ -168,6 +168,12 @@ private val FAQ_ENTRIES = listOf(
         answerRes = R.string.help_faq_image_actions_answer,
     ),
     FaqEntry(
+        id = "history_retention",
+        category = FaqCategory.BookmarksPrivacy,
+        questionRes = R.string.help_faq_history_question,
+        answerRes = R.string.help_faq_history_answer,
+    ),
+    FaqEntry(
         id = "incognito_privacy",
         category = FaqCategory.BookmarksPrivacy,
         questionRes = R.string.help_faq_incognito_privacy_question,

@@ -512,7 +512,6 @@
     <string name="applink_schemes_placeholder">Enter one scheme per line, e.g. bilibili or weixin</string>
     <string name="history_today">Today</string>
     <string name="history_yesterday">Yesterday</string>
-    <string name="history_earlier">Earlier</string>
     <string name="history_search_placeholder">Search titles or URLs</string>
     <string name="history_no_matches">No matching history</string>
     <string name="history_empty">No browsing history yet</string>
@@ -527,7 +526,6 @@
     <string name="download_status_cancelled">Cancelled</string>
     <string name="download_empty">No downloads yet</string>
     <string name="download_in_progress">In progress</string>
-    <string name="download_history">Download history</string>
     <string name="download_file_missing_delete_title">File removed. Delete the record?</string>
     <string name="download_delete_record_title">Delete download record?</string>
     <string name="download_delete_file_too">Delete the file from storage too</string>
@@ -773,7 +771,9 @@
     <string name="help_faq_image_actions_question">How do I copy or share an image, or block it as an ad?</string>
     <string name="help_faq_image_actions_answer">Touch and hold an image on a web page or in the full-size image viewer. Copy Image and Share Image read the image itself, while Copy Image URL copies only the link. Search Image asks for confirmation before sending the image URL to Google Lens.\nBlock as Ad hides matching image URLs only on the current site. To undo it, open the three-dot menu next to the address bar, choose Unblock images, and reload the page.</string>
     <string name="help_faq_incognito_privacy_question">How does Incognito mode isolate browsing data?</string>
-    <string name="help_faq_incognito_privacy_answer">1. Incognito tabs use an isolated WebView Multi-Profile named yuuka-incognito, completely separate from regular tabs for cookies, local storage, IndexedDB, and cache.\n2. Visits in Incognito tabs are not written to local history, and closing an Incognito tab does not add it to the recently closed tabs list.\n3. When the last Incognito tab closes, Yuuka immediately clears all cookies and site storage for the Incognito profile and destroys the profile.</string>
+    <string name="help_faq_incognito_privacy_answer">Tap Incognito in the menu to enter. Tap it again to close all incognito tabs across groups in this account and return to regular browsing. To switch temporarily, select a regular tab in the tab switcher.\n1. Incognito tabs use an isolated WebView Multi-Profile named yuuka-incognito, completely separate from regular tabs for cookies, local storage, IndexedDB, and cache.\n2. Visits in Incognito tabs are not written to local history, and closing an Incognito tab does not add it to the recently closed tabs list.\n3. When the last Incognito tab closes, Yuuka immediately clears all cookies and site storage for the Incognito profile and destroys the profile.</string>
+    <string name="help_faq_history_question">How long is browsing history kept and how do I clear it?</string>
+    <string name="help_faq_history_answer">Each account keeps up to 5,000 of the most recent visits from the past three months. Sync and restore apply both limits locally. Existing backup files are unaffected.\nGo to Settings → Data Management → Clear Browsing Data, select what to remove and confirm. Download records are managed separately.</string>
     <string name="help_faq_extensions_question">How do extensions work, and how do I customize ad blocking rules?</string>
     <string name="help_faq_extensions_answer">Yuuka includes 7 independent browser extensions: Ad Blocker, Reader Mode, DevTools, Media Sniffer, Force Dark Mode, Unlock Copy &amp; Zoom, and App Link Blocker. All are off by default to keep the browser clean; enable the ones you need in Extension Center:\n• Ad Blocker: tap the gear icon on the right to select rule sources or enter domains. Each save downloads whole-domain blocking rules from the selected sources, with the allowlist taking priority. Conditional rules and page-element hiding rules are not imported.\n• App Link Blocker: prevents web pages from automatically opening third-party apps such as Taobao, Zhihu, or Douyin. You can add allowed URI schemes in the settings.\n• Reader Mode / DevTools / Media Sniffer: once enabled, add article extraction, Console logs, and video/audio sniffing and downloading to the browser toolbar menu.</string>
     <string name="help_faq_motion_dark_question">What is the difference between the three motion presets and the graphite dark theme?</string>

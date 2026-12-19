@@ -505,7 +505,6 @@
     <string name="applink_schemes_placeholder">每行一个协议，例如 bilibili / weixin</string>
     <string name="history_today">今天</string>
     <string name="history_yesterday">昨天</string>
-    <string name="history_earlier">更早</string>
     <string name="history_search_placeholder">搜索标题或网址</string>
     <string name="history_no_matches">无匹配记录</string>
     <string name="history_empty">暂无浏览历史</string>
@@ -520,7 +519,6 @@
     <string name="download_status_cancelled">已取消</string>
     <string name="download_empty">暂无下载任务</string>
     <string name="download_in_progress">进行中</string>
-    <string name="download_history">下载记录</string>
     <string name="download_file_missing_delete_title">文件已移除，删除记录？</string>
     <string name="download_delete_record_title">删除下载记录？</string>
     <string name="download_delete_file_too">同时删除磁盘文件</string>
@@ -761,7 +759,9 @@
     <string name="help_faq_image_actions_question">如何复制、分享图片或标记广告？</string>
     <string name="help_faq_image_actions_answer">长按网页图片或单独打开的大图。复制和分享会读取图片内容，复制图片链接仅复制网址。以图搜图会在确认后把图片网址发给 Google Lens。\n标记广告只在当前网站屏蔽匹配的图片地址。点地址栏右侧的三个点，选择「取消图片屏蔽」后刷新即可恢复。</string>
     <string name="help_faq_incognito_privacy_question">无痕模式与隐私隔离是如何实现的？</string>
-    <string name="help_faq_incognito_privacy_answer">1. 无痕标签使用 WebView Multi-Profile 独立配置文件（yuuka-incognito），与普通标签的 Cookie、LocalStorage、IndexedDB 与缓存完全隔离。\n2. 无痕标签页的访问记录不会写入本地历史记录，关闭标签时也不会加入「恢复最近关闭标签」队列。\n3. 当最后一个无痕标签被关闭时，Yuuka 会立即清空无痕配置下的全部 Cookie 与站点存储并销毁独立配置文件。</string>
+    <string name="help_faq_incognito_privacy_answer">在菜单点「无痕模式」进入，再点一次会关闭当前账号所有分组的无痕标签并返回普通模式。只想临时切换时，可在标签页列表中选择普通标签。\n1. 无痕标签使用 WebView Multi-Profile 独立配置文件（yuuka-incognito），与普通标签的 Cookie、LocalStorage、IndexedDB 与缓存完全隔离。\n2. 无痕标签页的访问记录不会写入本地历史记录，关闭标签时也不会加入「恢复最近关闭标签」队列。\n3. 当最后一个无痕标签被关闭时，Yuuka 会立即清空无痕配置下的全部 Cookie 与站点存储并销毁独立配置文件。</string>
+    <string name="help_faq_history_question">浏览历史会保留多久？如何清除浏览数据？</string>
+    <string name="help_faq_history_answer">每个账号保留最近 3 个月内最新的 5,000 条浏览记录，超出任一限制的部分会自动清理。同步或恢复到本机时也适用，已有的备份文件不受影响。\n在「设置 → 数据管理 → 清除浏览数据」中选择要清除的内容并确认。下载记录单独管理。</string>
     <string name="help_faq_extensions_question">模块化插件机制与自定义广告拦截规则如何使用？</string>
     <string name="help_faq_extensions_answer">Yuuka 内置 7 个独立浏览器插件（广告拦截、阅读模式、网页调试、媒体嗅探、强制深色增强、解除复制与缩放限制、外链唤醒拦截），为保证纯净体验默认全部关闭，可在「插件中心」按需开启：\n• 广告拦截：点右侧齿轮勾选规则源或填写域名。每次保存时下载所选源的整域名拦截规则，放行名单优先。带条件和页面元素隐藏规则不会导入。\n• 外链唤醒拦截：阻止网页自动拉起第三方 App（如淘宝、知乎、抖音等），可在设置中添加允许唤醒的协议名。\n• 阅读模式 / 网页调试 / 媒体嗅探：启用后将在浏览器工具栏菜单中提供正文提取、Console 日志与视频音频嗅探下载。</string>
     <string name="help_faq_motion_dark_question">三档物理动效档位与深色石墨灰模式有什么区别？</string>
