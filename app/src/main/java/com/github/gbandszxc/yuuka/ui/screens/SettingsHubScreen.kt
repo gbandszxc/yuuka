@@ -318,10 +318,9 @@ fun SettingsHubScreen(
                     onBlockThirdPartyCookiesChange = { enabled ->
                         scope.launch { onUpdateSettings { it.copy(blockThirdPartyCookies = enabled) } }
                     },
-                    onRequestClearData = { showClearDataDialog = true },
                 )
                 SettingsCategory.Extensions -> ExtensionsCard(scriptUpdates, enabledPluginsCount, onOpenRoute)
-                SettingsCategory.Library -> LibraryCard(onOpenRoute)
+                SettingsCategory.Library -> LibraryCard(onOpenRoute) { showClearDataDialog = true }
             }
         }
     }
@@ -998,7 +997,6 @@ private fun PrivacySettingsCard(
     onJavaScriptChange: (Boolean) -> Unit,
     onAcceptCookiesChange: (Boolean) -> Unit,
     onBlockThirdPartyCookiesChange: (Boolean) -> Unit,
-    onRequestClearData: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     GlassCard {
@@ -1024,14 +1022,7 @@ private fun PrivacySettingsCard(
             checked = settings.blockThirdPartyCookies,
             onCheckedChange = onBlockThirdPartyCookiesChange,
         )
-        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
 
-        SettingActionRow(
-            icon = YuukaIcons.Trash,
-            title = stringResource(R.string.clear_data_title),
-            iconTint = colors.danger,
-            onClick = onRequestClearData,
-        )
     }
 }
 
@@ -1060,7 +1051,7 @@ private fun ExtensionsCard(
 }
 
 @Composable
-private fun LibraryCard(onOpenRoute: (AppRoute) -> Unit) {
+private fun LibraryCard(onOpenRoute: (AppRoute) -> Unit, onRequestClearData: () -> Unit) {
     val colors = LocalYuukaColors.current
     GlassCard {
         SettingActionRow(
@@ -1079,6 +1070,14 @@ private fun LibraryCard(onOpenRoute: (AppRoute) -> Unit) {
             icon = YuukaIcons.Download,
             title = stringResource(R.string.settings_manage_downloads),
             onClick = { onOpenRoute(AppRoute.Downloads) },
+        )
+        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+
+        SettingActionRow(
+            icon = YuukaIcons.Trash,
+            title = stringResource(R.string.clear_data_title),
+            iconTint = colors.danger,
+            onClick = onRequestClearData,
         )
     }
 }

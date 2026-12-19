@@ -169,7 +169,32 @@ internal fun BackupControls(
     }
     val canSync = config != null && !working
     GlassCard {
-        CardHeading(stringResource(R.string.backup_heading), Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = YuukaSpacing.lg).padding(top = YuukaSpacing.md, bottom = YuukaSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CardHeading(stringResource(R.string.backup_heading), Modifier.weight(1f))
+            GlassButton(
+                stringResource(if (working) R.string.sync_in_progress else R.string.sync_now),
+                { perform { finish(backups.sync(it)) } },
+                enabled = canSync, leadingIcon = YuukaIcons.Refresh,
+                tone = if (canSync) GlassButtonTone.Primary else GlassButtonTone.Tonal,
+            )
+        }
+        config?.lastSyncAt?.let { time ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = YuukaSpacing.lg).padding(bottom = YuukaSpacing.md),
+                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    liveResult?.message ?: config.lastSyncStatus ?: stringResource(R.string.sync_last_sync),
+                    Modifier.weight(1f), color = if (liveResult?.success == false) colors.danger else colors.textSecondary,
+                    style = YuukaType.label,
+                )
+                Text(formatSyncTime(time, AppLocale.activeLocale(context)), color = colors.textSecondary, style = YuukaType.label)
+            }
+        }
         Box {
             Spacer(
                 Modifier.matchParentSize().padding(horizontal = YuukaSpacing.sm)
@@ -192,25 +217,6 @@ internal fun BackupControls(
             runCatching { pick.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }
                 .onFailure { onShowToast(context.getString(R.string.toast_file_picker_failed)) }
         })
-        HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
-        Column(Modifier.padding(YuukaSpacing.lg), verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-            config?.lastSyncAt?.let { time ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(stringResource(R.string.sync_last_sync), color = colors.textSecondary, style = YuukaType.label)
-                    Text(formatSyncTime(time, AppLocale.activeLocale(context)), color = colors.textSecondary, style = YuukaType.label)
-                }
-            }
-            val message = liveResult?.message ?: config?.lastSyncStatus
-            if (!message.isNullOrBlank()) {
-                Text(message, color = if (liveResult?.success == false) colors.danger else colors.textPrimary, style = YuukaType.body)
-            }
-            GlassButton(
-                stringResource(if (working) R.string.sync_in_progress else R.string.sync_now),
-                { perform { finish(backups.sync(it)) } },
-                Modifier.fillMaxWidth(), enabled = canSync, leadingIcon = YuukaIcons.Refresh,
-                tone = if (canSync) GlassButtonTone.Primary else GlassButtonTone.Tonal,
-            )
-        }
     }
 
     val current = panel
