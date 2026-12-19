@@ -356,6 +356,12 @@ class BrowserTabManager(
         }
         clearTabSniffedMedia(tabId)
         val view = getOrCreateWebView(tabId, tab.isIncognito)
+        if (tab.isHome) {
+            val previousUrl = view.url
+            // Fragment-only navigation does not trigger onPageCommitVisible.
+            val sameDocument = previousUrl?.substringBefore('#') == targetUrl.substringBefore('#')
+            view.visibility = if (previousUrl.isNullOrBlank() || sameDocument) View.VISIBLE else View.INVISIBLE
+        }
         applySite(tabId, view, targetUrl)
         view.loadUrl(targetUrl)
     }
@@ -391,7 +397,7 @@ class BrowserTabManager(
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
         if (tab.isHome && tab.url.isBlank()) return
         val wv = getOrCreateWebView(tabId, tab.isIncognito)
-        if (wv.url.isNullOrBlank() && tab.url.isNotBlank()) {
+        if ((wv.visibility == View.INVISIBLE || wv.url.isNullOrBlank()) && tab.url.isNotBlank()) {
             wv.loadUrl(tab.url)
         } else {
             wv.reload()
@@ -399,7 +405,9 @@ class BrowserTabManager(
     }
 
     fun stopLoading(tabId: String) {
-        liveWebViews[tabId]?.webView?.stopLoading()
+        val view = liveWebViews[tabId]?.webView
+        if (view?.visibility == View.INVISIBLE) return goHome(tabId)
+        view?.stopLoading()
         updateTab(tabId) { it.copy(isLoading = false) }
     }
 
@@ -407,6 +415,7 @@ class BrowserTabManager(
         val wv = liveWebViews[tabId]?.webView ?: return false
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return false
         if (tab.isHome && !wv.url.isNullOrBlank()) {
+            wv.visibility = View.VISIBLE
             updateTab(tabId) {
                 it.copy(
                     isHome = false,
@@ -416,6 +425,10 @@ class BrowserTabManager(
                     canGoForward = wv.canGoForward(),
                 )
             }
+            return true
+        }
+        if (!tab.isHome && wv.visibility == View.INVISIBLE) {
+            goHome(tabId)
             return true
         }
         if (wv.canGoBack()) {
@@ -913,16 +926,15 @@ class BrowserTabManager(
         }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            if (_tabs.value.firstOrNull { it.id == tabId }?.isHome == true) return
             passwords.prompt.value?.let {
                 if (it.tab == tabId && it.proposed == null) passwords.dismiss()
             }
             val currentUrl = url.orEmpty()
             applySite(tabId, view, currentUrl)
-            val isRealPage = currentUrl.isNotBlank() && currentUrl != "about:blank"
             updateTab(tabId) {
                 it.copy(
                     url = currentUrl.ifBlank { it.url },
-                    isHome = if (isRealPage) false else it.isHome,
                     isLoading = true,
                     progress = 10,
                     canGoBack = view.canGoBack(),
@@ -942,6 +954,12 @@ class BrowserTabManager(
                 }
             }
             userscriptBridge?.onDocumentStart(tabId, view, currentUrl)
+        }
+
+        override fun onPageCommitVisible(view: WebView, url: String?) {
+            if (view.visibility == View.INVISIBLE && _tabs.value.firstOrNull { it.id == tabId }?.url == url) {
+                view.visibility = View.VISIBLE
+            }
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
@@ -1257,7 +1275,7 @@ class BrowserTabManager(
         val width = webView.width
         val height = webView.height
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
-        if (tab.isHome || width <= 0 || height <= 0) return
+        if (tab.isHome || webView.visibility == View.INVISIBLE || width <= 0 || height <= 0) return
         if (!fromWindow && tab.thumbnail != null) return
         val scale = minOf(360f / width, 720f / height)
         val targetW = (width * scale).toInt().coerceAtLeast(1)
