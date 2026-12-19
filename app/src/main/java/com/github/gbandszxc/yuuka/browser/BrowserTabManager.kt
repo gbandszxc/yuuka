@@ -74,7 +74,12 @@ class BrowserTabManager(
         val webView: WebView,
         val isIncognito: Boolean,
         val scriptHandlers: MutableList<ScriptHandler> = mutableListOf(),
-    )
+    ) {
+        fun saveState(): Bundle? {
+            if (isIncognito || webView.visibility == View.INVISIBLE) return null
+            return Bundle().takeIf { webView.saveState(it) != null }
+        }
+    }
 
     private data class ClosedTabEntry(
         val state: BrowserTabState,
@@ -378,8 +383,8 @@ class BrowserTabManager(
         if (tab.isHome) {
             val previousUrl = view.url
             // Fragment-only navigation does not trigger onPageCommitVisible.
-            val sameDocument = previousUrl?.substringBefore('#') == targetUrl.substringBefore('#')
-            view.visibility = if (previousUrl.isNullOrBlank() || sameDocument) View.VISIBLE else View.INVISIBLE
+            val fragmentOnly = '#' in targetUrl && previousUrl?.substringBefore('#') == targetUrl.substringBefore('#')
+            view.visibility = if (previousUrl.isNullOrBlank() || fragmentOnly) View.VISIBLE else View.INVISIBLE
         }
         applySite(tabId, view, targetUrl)
         view.loadUrl(targetUrl)
@@ -403,6 +408,8 @@ class BrowserTabManager(
                 canGoForward = false,
                 url = "",
                 title = "",
+                favicon = null,
+                thumbnail = null,
                 isHome = true,
                 isLoading = false,
                 progress = 0,
@@ -488,11 +495,7 @@ class BrowserTabManager(
         val targetTab = currentList[index]
 
         val pooled = liveWebViews.remove(tabId)
-        val bundle = if (!targetTab.isIncognito && pooled != null) {
-            Bundle().also { pooled.webView.saveState(it) }
-        } else {
-            savedWebViewBundles.remove(tabId)
-        }
+        val bundle = pooled?.saveState() ?: savedWebViewBundles.remove(tabId)
         if (pooled != null) {
             if (_activeTabId.value == tabId) {
                 callbacks.onDetachWebViewFromTab(tabId, pooled.webView)
@@ -648,11 +651,7 @@ class BrowserTabManager(
         }
 
         liveWebViews.values.toList().forEach { pooled ->
-            if (!pooled.isIncognito) {
-                val bundle = Bundle()
-                pooled.webView.saveState(bundle)
-                savedWebViewBundles[pooled.tabId] = bundle
-            }
+            pooled.saveState()?.let { savedWebViewBundles[pooled.tabId] = it }
             destroyPooledWebView(pooled)
         }
         liveWebViews.clear()
@@ -1212,11 +1211,7 @@ class BrowserTabManager(
             } ?: break
             liveWebViews.remove(lruEntry.key)
             val pooled = lruEntry.value
-            if (!pooled.isIncognito) {
-                val bundle = Bundle()
-                pooled.webView.saveState(bundle)
-                savedWebViewBundles[pooled.tabId] = bundle
-            }
+            pooled.saveState()?.let { savedWebViewBundles[pooled.tabId] = it }
             destroyPooledWebView(pooled)
         }
     }
