@@ -170,12 +170,17 @@ internal fun BackupControls(
     val canSync = config != null && !working
     GlassCard {
         CardHeading(stringResource(R.string.backup_heading), Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp))
-        SettingActionRow(
-            YuukaIcons.Sliders, stringResource(R.string.sync_server_config), onConfigure,
-            modifier = Modifier.padding(horizontal = YuukaSpacing.sm).clip(YuukaShapes.control).background(colors.accentSoft),
-            valueBadge = stringResource(config?.let { AppLocale.webDavPresetNameRes(it.presetId) } ?: R.string.sync_not_configured),
-            enabled = !working,
-        )
+        Box {
+            Spacer(
+                Modifier.matchParentSize().padding(horizontal = YuukaSpacing.sm)
+                    .background(colors.accentSoft, YuukaShapes.control),
+            )
+            SettingActionRow(
+                YuukaIcons.Sliders, stringResource(R.string.sync_server_config), onConfigure,
+                valueBadge = stringResource(config?.let { AppLocale.webDavPresetNameRes(it.presetId) } ?: R.string.sync_not_configured),
+                enabled = !working,
+            )
+        }
         SettingActionRow(
             YuukaIcons.CloudSync, stringResource(R.string.backup_cloud), ::listCloud,
             valueBadge = cloud?.let { "${it.size}/3" }, enabled = canSync,
