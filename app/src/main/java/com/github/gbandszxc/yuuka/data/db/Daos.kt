@@ -222,11 +222,13 @@ interface QuickDialDao {
     suspend fun clearAll()
 
     @Transaction
-    suspend fun replaceAll(entities: List<QuickDialEntity>) {
+    suspend fun applySync(previous: List<QuickDialEntity>, synced: List<QuickDialEntity>) {
+        if (previous == synced) return
+        val before = previous.associateBy { it.id }
+        val edits = getAll().filter { it != before[it.id] }
         clearAll()
-        if (entities.isNotEmpty()) {
-            upsertAll(entities)
-        }
+        if (synced.isNotEmpty()) upsertAll(synced)
+        if (edits.isNotEmpty()) upsertAll(edits)
     }
 }
 

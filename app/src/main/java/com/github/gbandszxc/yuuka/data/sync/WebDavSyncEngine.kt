@@ -202,7 +202,7 @@ class WebDavSyncEngine(
                     local.profile
                 }
                 if (nextProfile.avatarFileName != null) {
-                    val remoteWon = remoteProfile != null && remoteProfile.updatedAt > local.profile.updatedAt
+                    val remoteWon = nextProfile != local.profile
                     if (remoteWon || local.avatarBytes == null) {
                         val fetchedAvatar = client.getBytes(credentials, avatarFile(nextProfile)).getOrThrow()
                         if (fetchedAvatar != null) {
@@ -727,7 +727,7 @@ class WebDavSyncEngine(
                 val winner = when {
                     l == null -> r!!
                     r == null -> l
-                    r.updatedAt > l.updatedAt -> r
+                    l.updatedAt == 0L || r.updatedAt > l.updatedAt -> r
                     else -> l
                 }
                 merged[key] = winner
@@ -739,7 +739,7 @@ class WebDavSyncEngine(
             local: UserProfileSyncPayload,
             remote: UserProfileSyncPayload,
         ): UserProfileSyncPayload {
-            return if (remote.updatedAt > local.updatedAt) remote else local
+            return if (local.updatedAt == 0L || remote.updatedAt > local.updatedAt) remote else local
         }
 
         private fun isInitialDial(dial: QuickDialEntity): Boolean {
@@ -831,6 +831,7 @@ class WebDavSyncEngine(
                     r.updatedAt > l.updatedAt -> r
                     l.updatedAt > r.updatedAt -> l
                     r.deletedAt != null && l.deletedAt == null -> r
+                    id == DEFAULT_ACCOUNT_ID && l.updatedAt == 0L -> r
                     else -> l
                 }
                 merged.add(if (winner.id == DEFAULT_ACCOUNT_ID) winner.copy(deletedAt = null) else winner)

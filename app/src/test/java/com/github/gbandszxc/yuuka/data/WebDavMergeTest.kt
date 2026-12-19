@@ -166,18 +166,21 @@ class WebDavMergeTest {
     @Test
     fun mergeSettingsAndProfileUseLastWriteWins() {
         val localSettings = mapOf(
+            "language" to SyncedSetting("Auto", updatedAt = 0L),
             "theme" to SyncedSetting("Dark", updatedAt = 200L),
             "zoom" to SyncedSetting("100", updatedAt = 100L),
             "local_only" to SyncedSetting("true", updatedAt = 50L),
         )
         val remoteSettings = mapOf(
+            "language" to SyncedSetting("Chinese", updatedAt = 0L),
             "theme" to SyncedSetting("Light", updatedAt = 150L),
             "zoom" to SyncedSetting("125", updatedAt = 300L),
             "remote_only" to SyncedSetting("Bing", updatedAt = 90L),
         )
 
         val mergedSettings = WebDavSyncEngine.mergeSettings(localSettings, remoteSettings)
-        assertEquals(4, mergedSettings.size)
+        assertEquals(5, mergedSettings.size)
+        assertEquals("Chinese", mergedSettings.getValue("language").value)
         assertEquals("Dark", mergedSettings.getValue("theme").value)
         assertEquals("125", mergedSettings.getValue("zoom").value)
         assertEquals("true", mergedSettings.getValue("local_only").value)
@@ -197,6 +200,8 @@ class WebDavMergeTest {
         )
         assertEquals(remoteProfile, WebDavSyncEngine.mergeProfile(localProfile, remoteProfile))
         assertEquals(remoteProfile, WebDavSyncEngine.mergeProfile(remoteProfile, localProfile))
+        val legacy = remoteProfile.copy(updatedAt = 0)
+        assertEquals(legacy, WebDavSyncEngine.mergeProfile(empty.profile, legacy))
     }
 
     @Test
@@ -309,6 +314,9 @@ class WebDavMergeTest {
         assertEquals("Work Local", mergedAccounts.getValue("acc_work").nickname)
         assertEquals(400L, mergedAccounts.getValue("acc_old").deletedAt)
         assertEquals("Alt", mergedAccounts.getValue("acc_alt").nickname)
+        val fresh = localAccounts.first().copy(updatedAt = 0, deletedAt = null)
+        val original = remoteAccounts.first().copy(updatedAt = 0, createdAt = 1, deletedAt = null)
+        assertEquals(listOf(original), WebDavSyncEngine.mergeAccounts(listOf(fresh), listOf(original)))
 
         val roundTrippedAccounts = WebDavSyncEngine.parseAccountsJson(
             WebDavSyncEngine.serializeAccountsJson(mergedAccounts.values.toList()),

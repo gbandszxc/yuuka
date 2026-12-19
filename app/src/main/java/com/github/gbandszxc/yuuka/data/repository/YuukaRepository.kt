@@ -1052,7 +1052,7 @@ class YuukaRepository(context: Context) {
                 val outcome = try {
                     val local = buildLocalSnapshot(account.id, syncScope.syncHome)
                     val result = accountOp(accountCreds, syncScope, local).getOrThrow()
-                    applySyncedSnapshot(account.id, result.snapshot, syncScope, local.wallpapers)
+                    applySyncedSnapshot(account.id, result.snapshot, syncScope, local)
                     result
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -1187,14 +1187,15 @@ class YuukaRepository(context: Context) {
         accountId: String,
         snapshot: WebDavSyncSnapshot,
         syncScope: WebDavSyncScope,
-        previousWallpapers: Map<WallpaperSlot, SyncedWallpaper>,
+        previous: WebDavSyncSnapshot,
     ) {
         val db = dbFor(accountId)
         if (syncScope.syncSettings) {
             settingsMutex.withLock {
+                val current = mapEntitiesToSyncedSettings(db.settingDao().getAll())
                 val upserts = mutableListOf<SettingEntity>()
                 for ((key, entry) in snapshot.settings) {
-                    if (key !in SETTING_KEYS) continue
+                    if (key !in SETTING_KEYS || current[key] != previous.settings[key] || current[key] == entry) continue
                     upserts.add(SettingEntity(key, entry.value))
                     upserts.add(SettingEntity("$SETTING_TS_PREFIX$key", entry.updatedAt.toString()))
                 }
@@ -1252,7 +1253,7 @@ class YuukaRepository(context: Context) {
             db.userscriptDao().replaceAll(snapshot.userscripts)
         }
         if (syncScope.syncHome) {
-            db.quickDialDao().replaceAll(snapshot.quickDials)
+            db.quickDialDao().applySync(previous.quickDials, snapshot.quickDials)
             db.settingDao().upsert(SettingEntity(KEY_QUICK_DIAL_SEEDED, "true"))
 
             withContext(Dispatchers.IO) {
@@ -1260,7 +1261,7 @@ class YuukaRepository(context: Context) {
                     val current = getCurrentSettings(accountId)
                     val updated = current.wallpapers.toMutableMap()
                     val changed = snapshot.wallpapers.filter { (slot, image) ->
-                        val before = previousWallpapers[slot]
+                        val before = previous.wallpapers[slot]
                         image != before && current.wallpapers[slot]?.updatedAt == before?.meta?.updatedAt
                     }
                     if (changed.isEmpty()) return@withLock
@@ -1406,16 +1407,11 @@ class YuukaRepository(context: Context) {
         val dao = dbFor(accountId).settingDao()
         val prevValues = settingsToValueMap(previous)
         val nextValues = settingsToValueMap(next)
-        val existingRaw = dao.getAll().associate { it.key to it.value }
         val toUpsert = mutableListOf<SettingEntity>()
         for ((key, value) in nextValues) {
-            if (existingRaw[key] != value || prevValues[key] != value || !existingRaw.containsKey(key)) {
-                toUpsert.add(SettingEntity(key, value))
-                val tsKey = "$SETTING_TS_PREFIX$key"
-                if (prevValues[key] != value || !existingRaw.containsKey(tsKey)) {
-                    toUpsert.add(SettingEntity(tsKey, timestamp.toString()))
-                }
-            }
+            if (prevValues[key] == value) continue
+            toUpsert.add(SettingEntity(key, value))
+            toUpsert.add(SettingEntity("$SETTING_TS_PREFIX$key", timestamp.toString()))
         }
         if (toUpsert.isNotEmpty()) {
             dao.upsertAll(toUpsert)
