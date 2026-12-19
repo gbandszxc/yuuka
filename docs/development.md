@@ -12,7 +12,7 @@
 
 - **系统 WebView**　通过 AndroidX WebKit 使用系统内核。内核管理页展示包名、版本、ABI、签名和能力检测结果，支持从本地 APK、APKS、APKM、XAPK 检查升级包。切换实现仍由系统开发者选项完成。
 - **插件**　广告拦截、沉浸阅读、调试控制台、媒体嗅探、网页深色、解除复制与缩放限制、外链唤醒拦截均可独立启用。广告规则按域名匹配，放行名单优先，不处理元素隐藏规则。见[内置插件](../app/src/main/java/com/github/gbandszxc/yuuka/plugin/BuiltinPlugins.kt)。
-- **数据与同步**　业务数据通过 `YuukaRepository` 存入 Room / SQLite，WebDAV 凭证经 Android Keystore 加密后保存。书签导入导出使用 Netscape HTML 格式。双向同步按记录时间戳合并，并保留删除标记。见[同步实现](../app/src/main/java/com/github/gbandszxc/yuuka/data/sync/WebDavSyncEngine.kt)。
+- **数据与同步**　业务数据通过 `YuukaRepository` 存入 Room / SQLite，WebDAV 凭证经 Android Keystore 加密后保存。书签导入导出使用 Netscape HTML 格式。[备份管理](../app/src/main/java/com/github/gbandszxc/yuuka/data/repository/BackupManager.kt)负责合并与恢复，[云端清单](../app/src/main/java/com/github/gbandszxc/yuuka/data/sync/CloudBackups.kt)在 ZIP 校验通过后切换当前版本。每个远程目录的 `manifest.json` 最多引用 `backups/` 中三份快照。覆盖云端或发布历史恢复结果会更换代次，其他已同步设备需先确认。密码库独立存放在 `vaults/`，本机密钥不导出。
 
 ### 油猴脚本
 
