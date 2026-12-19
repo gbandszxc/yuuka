@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -565,7 +566,14 @@ private fun AppearanceMotionCard(
         label = "motion-test-scale",
     )
 
-    GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
+    GlassCard(
+        contentPadding = PaddingValues(
+            start = YuukaSpacing.lg,
+            top = YuukaSpacing.sm,
+            end = YuukaSpacing.lg,
+            bottom = YuukaSpacing.lg,
+        ),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -577,7 +585,10 @@ private fun AppearanceMotionCard(
                         scaleX = chipScale
                         scaleY = chipScale
                     }
-                    .clickable { motionTestPulse++ }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { motionTestPulse++ }
                     .heightIn(min = 48.dp)
                     .padding(vertical = YuukaSpacing.sm)
                     .clip(YuukaShapes.pill)
@@ -610,7 +621,7 @@ private fun AppearanceMotionCard(
             }
         }
 
-        Spacer(Modifier.height(YuukaSpacing.md))
+        Spacer(Modifier.height(YuukaSpacing.sm))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
