@@ -63,7 +63,6 @@ import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
 import com.github.gbandszxc.yuuka.ui.components.SettingActionRow
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.EmptyListCard
-import com.github.gbandszxc.yuuka.ui.components.GlassCard
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
@@ -109,6 +108,7 @@ fun BookmarksScreen(
     val byId = remember(bookmarks) { bookmarks.associateBy { it.id } }
     val childCounts = remember(bookmarks) { bookmarks.groupingBy { it.parentId }.eachCount() }
     val selecting = selectedIds.isNotEmpty()
+    val showPath = !selecting && currentFolderId != null && searchQuery.isBlank()
 
     LaunchedEffect(byId) {
         if (currentFolderId != null && byId[currentFolderId]?.isFolder != true) currentFolderId = null
@@ -263,13 +263,14 @@ fun BookmarksScreen(
         )
 
         if (!selecting) {
-            GlassCard(Modifier.fillMaxWidth().padding(horizontal = YuukaSpacing.lg)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = YuukaSpacing.lg)) {
                 GlassTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     placeholder = stringResource(R.string.bookmark_search_placeholder),
                     leadingIcon = YuukaIcons.Search,
-                    modifier = Modifier.fillMaxWidth().padding(YuukaSpacing.sm),
+                    modifier = Modifier.fillMaxWidth(),
+                    floating = true,
                     trailing = if (searchQuery.isNotEmpty()) {
                         {
                             Icon(
@@ -282,14 +283,14 @@ fun BookmarksScreen(
                         }
                     } else null,
                 )
-                if (searchQuery.isBlank()) {
-                    FolderPath(currentFolderId, byId, Modifier.padding(horizontal = YuukaSpacing.sm)) {
+                if (showPath) {
+                    FolderPath(currentFolderId, byId, Modifier.padding(top = YuukaSpacing.xs)) {
                         currentFolderId = it
                     }
                 }
             }
         }
-        Spacer(Modifier.height(YuukaSpacing.md))
+        Spacer(Modifier.height(if (showPath) YuukaSpacing.xs else YuukaSpacing.md))
 
         if (visibleItems.isEmpty()) {
             EmptyListCard(
@@ -739,10 +740,11 @@ private fun FolderPath(
             Text(
                 text = folder?.title ?: stringResource(R.string.bookmark_all),
                 color = if (folderId == folder?.id) colors.accent else colors.textSecondary,
-                style = YuukaType.bodyMedium,
+                style = YuukaType.label,
                 maxLines = 1,
-                modifier = Modifier.clip(YuukaShapes.control)
-                    .clickable { onSelect(folder?.id) }.padding(YuukaSpacing.sm, YuukaSpacing.md),
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 210.dp).clip(YuukaShapes.pill)
+                    .clickable { onSelect(folder?.id) }.padding(YuukaSpacing.sm, 10.dp),
             )
         }
     }

@@ -620,15 +620,21 @@ fun GlassTextField(
     textStyle: TextStyle = YuukaType.body,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    floating: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalYuukaColors.current
     Row(
         modifier = modifier
             .defaultMinSize(minHeight = 46.dp)
-            .clip(YuukaShapes.control)
-            .background(colors.surfaceSunken)
-            .border(0.75.dp, colors.divider, YuukaShapes.control)
+            .then(
+                if (floating) Modifier.yuukaLiquidGlass(
+                    YuukaShapes.pill, colors.glassStrong, shadowElevation = 6.dp, opticalSheen = true,
+                ).clip(YuukaShapes.pill)
+                else Modifier.clip(YuukaShapes.control)
+                    .background(colors.surfaceSunken)
+                    .border(0.75.dp, colors.divider, YuukaShapes.control),
+            )
             .padding(horizontal = YuukaSpacing.md, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
