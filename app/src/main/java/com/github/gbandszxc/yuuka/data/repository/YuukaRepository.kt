@@ -1,6 +1,7 @@
 package com.github.gbandszxc.yuuka.data.repository
 
 import android.content.Context
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.bookmark.BookmarkHtmlCodec
 import com.github.gbandszxc.yuuka.data.crypto.SecretCrypto
 import com.github.gbandszxc.yuuka.data.db.AccountEntity
@@ -59,8 +60,8 @@ class YuukaRepository(context: Context) {
     private val legacyAvatarDir = File(appContext.filesDir, AVATARS_DIR).apply { mkdirs() }
     private val legacyWallpaperDir = File(appContext.filesDir, WALLPAPERS_DIR).apply { mkdirs() }
     private val accountsRootDir = File(appContext.filesDir, ACCOUNTS_DIR).apply { mkdirs() }
-    private val webDavClient = WebDavClient()
-    private val webDavSyncEngine = WebDavSyncEngine(webDavClient)
+    private val webDavClient = WebDavClient(context = appContext)
+    private val webDavSyncEngine = WebDavSyncEngine(webDavClient, context = appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val initMutex = Mutex()
@@ -76,11 +77,13 @@ class YuukaRepository(context: Context) {
     private val _activeAccountId = MutableStateFlow(AccountIds.DEFAULT)
     val activeAccountId: StateFlow<String> = _activeAccountId.asStateFlow()
     val passwords = PasswordStore(
-        activeAccountId, { dbFor(it).settingDao() }, ::getResolvedWebDavCredentials, webDavClient, syncMutex,
+        appContext, activeAccountId, { dbFor(it).settingDao() }, ::getResolvedWebDavCredentials, webDavClient, syncMutex,
     ) { config, id ->
-        val account = registryDb.accountDao().getById(id) ?: error("账号不存在")
+        val account = registryDb.accountDao().getById(id) ?: error(appContext.getString(R.string.repo_account_not_found))
         val manifest = webDavSyncEngine.syncAccountsManifest(config, listOf(account.syncRecord())).getOrThrow()
-        check(manifest.accounts.any { it.id == id && it.deletedAt == null }) { "云端账号已删除，请先同步" }
+        check(manifest.accounts.any { it.id == id && it.deletedAt == null }) {
+            appContext.getString(R.string.repo_cloud_account_deleted)
+        }
     }
 
     val settings: StateFlow<BrowserSettings> = observeSettings()
@@ -134,7 +137,7 @@ class YuukaRepository(context: Context) {
         val accountId = "acc_${UUID.randomUUID().toString().replace("-", "").take(10)}"
         val existing = registryDb.accountDao().getActive()
         val nextPos = (existing.maxOfOrNull { it.position } ?: 0) + 1
-        val cleanName = nickname.trim().ifEmpty { "账号 ${existing.size + 1}" }
+        val cleanName = nickname.trim().ifEmpty { appContext.getString(R.string.repo_default_account_name, existing.size + 1) }
         val cleanBio = bio.trim()
         val avatarName = if (avatarBytes != null) {
             withContext(Dispatchers.IO) {
@@ -275,7 +278,7 @@ class YuukaRepository(context: Context) {
         val entity = BookmarkEntity(
             id = UUID.randomUUID().toString(),
             parentId = parentId,
-            title = title.trim().ifEmpty { "新建文件夹" },
+            title = title.trim().ifEmpty { appContext.getString(R.string.repo_new_folder) },
             url = null,
             isFolder = true,
             position = nextPos,
@@ -929,11 +932,16 @@ class YuukaRepository(context: Context) {
 
     suspend fun testWebDav(credentials: ResolvedWebDavCredentials? = null): SyncResult {
         val resolved = credentials ?: getResolvedWebDavCredentials()
-            ?: return SyncResult(success = false, message = "请先配置 WebDAV 服务器")
+            ?: return SyncResult(success = false, message = appContext.getString(R.string.webdav_error_not_configured))
         val result = webDavClient.testConnection(resolved)
         return result.fold(
             onSuccess = { msg -> SyncResult(success = true, message = msg) },
-            onFailure = { err -> SyncResult(success = false, message = err.message ?: "WebDAV 连接失败") },
+            onFailure = { err ->
+                SyncResult(
+                    success = false,
+                    message = err.message ?: appContext.getString(R.string.webdav_error_connection_failed),
+                )
+            },
         )
     }
 
@@ -985,9 +993,15 @@ class YuukaRepository(context: Context) {
         return syncMutex.withLock {
             val configDao = globalDb().webDavConfigDao()
             val config = configDao.get()
-                ?: return@withLock SyncResult(success = false, message = "请先配置 WebDAV 服务器")
+                ?: return@withLock SyncResult(
+                    success = false,
+                    message = appContext.getString(R.string.webdav_error_not_configured),
+                )
             if (config.serverUrl.isBlank()) {
-                return@withLock SyncResult(success = false, message = "WebDAV 服务器地址为空")
+                return@withLock SyncResult(
+                    success = false,
+                    message = appContext.getString(R.string.webdav_error_empty_url),
+                )
             }
 
             val rootCredentials = ResolvedWebDavCredentials(
@@ -1007,7 +1021,7 @@ class YuukaRepository(context: Context) {
 
             val localAccounts = registryDb.accountDao().getAll().map { it.syncRecord() }
             val manifestResult = manifestOp(rootCredentials, localAccounts).getOrElse { error ->
-                val message = error.message ?: "WebDAV 同步失败"
+                val message = error.message ?: appContext.getString(R.string.webdav_error_sync_failed)
                 configDao.upsert(config.copy(lastSyncStatus = message))
                 return@withLock SyncResult(success = false, message = message)
             }
@@ -1024,7 +1038,7 @@ class YuukaRepository(context: Context) {
                 val accountCreds = rootCredentials.forAccount(account.id)
                 val localSnapshot = buildLocalSnapshot(account.id)
                 val outcome = accountOp(accountCreds, syncScope, localSnapshot).getOrElse { error ->
-                    val message = error.message ?: "WebDAV 同步失败"
+                    val message = error.message ?: appContext.getString(R.string.webdav_error_sync_failed)
                     configDao.upsert(config.copy(lastSyncStatus = message))
                     return@withLock SyncResult(success = false, message = message)
                 }
@@ -1034,7 +1048,8 @@ class YuukaRepository(context: Context) {
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    val message = if (e is IllegalStateException) e.message.orEmpty() else "密码库同步失败，请检查网络与云端文件"
+                    val message = if (e is IllegalStateException) e.message.orEmpty()
+                        else appContext.getString(R.string.webdav_error_vault_sync_failed)
                     configDao.upsert(config.copy(lastSyncStatus = message))
                     return@withLock SyncResult(false, message)
                 }
@@ -1044,9 +1059,18 @@ class YuukaRepository(context: Context) {
             }
 
             val summary = if (activeAccounts.size > 1) {
-                "同步完成 (${activeAccounts.size} 个账号，上传 $totalUploaded 项，下载 $totalDownloaded 项)"
+                appContext.getString(
+                    R.string.webdav_sync_summary_multi,
+                    activeAccounts.size,
+                    totalUploaded,
+                    totalDownloaded,
+                )
             } else {
-                "同步完成 (上传 $totalUploaded 项，下载 $totalDownloaded 项)"
+                appContext.getString(
+                    R.string.webdav_sync_summary_single,
+                    totalUploaded,
+                    totalDownloaded,
+                )
             }
             configDao.upsert(
                 config.copy(
@@ -1299,7 +1323,7 @@ class YuukaRepository(context: Context) {
             val marker = db.settingDao().getByKey(KEY_QUICK_DIAL_SEEDED)
             if (marker == null) {
                 if (db.quickDialDao().count() == 0) {
-                    db.quickDialDao().upsertAll(DEFAULT_QUICK_DIALS)
+                    db.quickDialDao().upsertAll(defaultQuickDials(appContext))
                 }
                 db.settingDao().upsert(SettingEntity(KEY_QUICK_DIAL_SEEDED, "true"))
             }
@@ -1636,9 +1660,19 @@ class YuukaRepository(context: Context) {
             KEY_MENU_ACTIONS,
         )
 
-        private val DEFAULT_QUICK_DIALS = listOf(
-            QuickDialEntity("qd_bookmarks", "书签", HomeQuickDialPresets.URL_BOOKMARKS, 0),
-            QuickDialEntity("qd_history", "历史记录", HomeQuickDialPresets.URL_HISTORY, 1),
+        private fun defaultQuickDials(context: Context) = listOf(
+            QuickDialEntity(
+                "qd_bookmarks",
+                context.getString(R.string.quick_dial_bookmarks),
+                HomeQuickDialPresets.URL_BOOKMARKS,
+                0,
+            ),
+            QuickDialEntity(
+                "qd_history",
+                context.getString(R.string.quick_dial_history),
+                HomeQuickDialPresets.URL_HISTORY,
+                1,
+            ),
         )
 
         @Volatile

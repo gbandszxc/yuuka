@@ -1,5 +1,8 @@
 package com.github.gbandszxc.yuuka.data.sync
 
+import android.content.Context
+import androidx.annotation.StringRes
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.db.BookmarkEntity
 import com.github.gbandszxc.yuuka.data.db.HistoryEntity
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
@@ -100,7 +103,10 @@ data class WebDavSyncOutcome(
 
 class WebDavSyncEngine(
     private val client: WebDavClient,
+    private val context: Context? = null,
 ) {
+    private fun msg(@StringRes id: Int, fallback: String, vararg args: Any): String =
+        context?.getString(id, *args) ?: fallback
     suspend fun syncBidirectional(
         credentials: ResolvedWebDavCredentials,
         scope: WebDavSyncScope,
@@ -355,7 +361,12 @@ class WebDavSyncEngine(
                 uploadedCount = uploaded,
                 downloadedCount = downloaded,
                 syncedAt = nowMillis,
-                summary = "同步完成 (上传 $uploaded 项，下载 $downloaded 项)",
+                summary = msg(
+                    R.string.webdav_sync_summary_single,
+                    "Sync complete ($uploaded uploaded, $downloaded downloaded)",
+                    uploaded,
+                    downloaded,
+                ),
             )
         }
     }
@@ -455,7 +466,11 @@ class WebDavSyncEngine(
                 uploadedCount = uploaded,
                 downloadedCount = 0,
                 syncedAt = nowMillis,
-                summary = "已上传备份 ($uploaded 项)",
+                summary = msg(
+                    R.string.webdav_upload_summary,
+                    "Backup uploaded ($uploaded items)",
+                    uploaded,
+                ),
             )
         }
     }
@@ -559,7 +574,11 @@ class WebDavSyncEngine(
                 uploadedCount = 0,
                 downloadedCount = downloaded,
                 syncedAt = nowMillis,
-                summary = "已从云端恢复 ($downloaded 项)",
+                summary = msg(
+                    R.string.webdav_restore_summary,
+                    "Restored from cloud ($downloaded items)",
+                    downloaded,
+                ),
             )
         }
     }

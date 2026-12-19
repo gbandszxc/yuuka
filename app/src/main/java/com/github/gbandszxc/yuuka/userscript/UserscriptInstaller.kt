@@ -18,6 +18,18 @@ internal val greasyForkPageRegex = Regex(
     RegexOption.IGNORE_CASE,
 )
 
+enum class UserscriptError {
+    EmptyUrl,
+    MissingHeader,
+    StateChanged,
+    IdMismatch,
+    MissingUpdateUrl,
+    VersionChanged,
+    ContentMismatch,
+}
+
+class UserscriptException(val error: UserscriptError) : IllegalStateException(error.name)
+
 class UserscriptInstaller(
     private val store: UserscriptStore,
     private val okHttpClient: OkHttpClient = OkHttpClient(),
@@ -28,11 +40,11 @@ class UserscriptInstaller(
 
     suspend fun previewFromUrl(url: String): Result<UserscriptPreview> = runCatching {
         val trimmed = url.trim()
-        require(trimmed.isNotEmpty()) { "Userscript URL must not be empty" }
+        if (trimmed.isEmpty()) throw UserscriptException(UserscriptError.EmptyUrl)
 
         val (resolvedUrl, sourceCode) = resolveAndFetchScript(trimmed)
         val metadata = UserscriptMetadataParser.parse(sourceCode)
-            ?: throw IllegalArgumentException("Missing ==UserScript== metadata header")
+            ?: throw UserscriptException(UserscriptError.MissingHeader)
 
         UserscriptPreview(
             metadata = metadata.copy(downloadUrl = metadata.downloadUrl ?: resolvedUrl),
@@ -52,7 +64,7 @@ class UserscriptInstaller(
         replacing: InstalledUserscript? = null,
     ): Result<InstalledUserscript> = runCatching {
         val parsed = UserscriptMetadataParser.parse(sourceCode)
-            ?: throw IllegalArgumentException("Missing ==UserScript== metadata header")
+            ?: throw UserscriptException(UserscriptError.MissingHeader)
 
         val metadata = if (parsed.downloadUrl.isNullOrBlank() && !downloadUrl.isNullOrBlank()) {
             parsed.copy(downloadUrl = downloadUrl.trim())
@@ -62,7 +74,9 @@ class UserscriptInstaller(
 
         val cachedResources = fetchAllResources(metadata)
         val existing = store.getScript(metadata.id)
-        if (replacing != null) check(existing == replacing) { "脚本状态已变更，请重新检查" }
+        if (replacing != null && existing != replacing) {
+            throw UserscriptException(UserscriptError.StateChanged)
+        }
         val now = System.currentTimeMillis()
         val installed = InstalledUserscript(
             id = metadata.id,
@@ -81,20 +95,22 @@ class UserscriptInstaller(
     suspend fun checkUpdate(script: InstalledUserscript): String? {
         val url = script.metadata.checkUrl ?: return null
         val meta = previewFromUrl(url).getOrThrow().metadata
-        require(meta.id == script.id) { "更新源的脚本标识不匹配" }
+        if (meta.id != script.id) throw UserscriptException(UserscriptError.IdMismatch)
         return meta.version.takeIf { UserscriptMetadataParser.compareVersions(it, script.metadata.version) > 0 }
     }
 
     suspend fun applyUpdate(script: InstalledUserscript, version: String): Result<InstalledUserscript> = runCatching {
-        val checkUrl = requireNotNull(script.metadata.checkUrl) { "脚本缺少更新地址" }
+        val checkUrl = script.metadata.checkUrl ?: throw UserscriptException(UserscriptError.MissingUpdateUrl)
 
         val (resolvedCheckUrl, checkPayload) = resolveAndFetchScript(checkUrl)
         val remoteMeta = UserscriptMetadataParser.parse(checkPayload)
-            ?: throw IllegalArgumentException("Remote script missing ==UserScript== metadata header")
+            ?: throw UserscriptException(UserscriptError.MissingHeader)
 
-        require(remoteMeta.id == script.id && version == remoteMeta.version &&
-            UserscriptMetadataParser.compareVersions(version, script.metadata.version) > 0
-        ) { "版本已变化，请重新检查" }
+        if (remoteMeta.id != script.id || version != remoteMeta.version ||
+            UserscriptMetadataParser.compareVersions(version, script.metadata.version) <= 0
+        ) {
+            throw UserscriptException(UserscriptError.VersionChanged)
+        }
 
         val codeUrl = remoteMeta.downloadUrl?.takeIf { it.isNotBlank() }
             ?: script.metadata.downloadUrl?.takeIf { it.isNotBlank() }
@@ -111,8 +127,8 @@ class UserscriptInstaller(
         }
 
         val meta = UserscriptMetadataParser.parse(finalSource)
-        require(meta?.id == script.id && meta.version == version && stripHeaderBlock(finalSource).isNotBlank()) {
-            "更新内容与确认的脚本不一致"
+        if (meta?.id != script.id || meta.version != version || stripHeaderBlock(finalSource).isBlank()) {
+            throw UserscriptException(UserscriptError.ContentMismatch)
         }
         installFromSource(finalSource, finalDownloadUrl, replacing = script).getOrThrow()
     }

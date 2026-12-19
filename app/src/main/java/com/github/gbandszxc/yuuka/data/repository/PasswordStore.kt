@@ -1,9 +1,13 @@
 package com.github.gbandszxc.yuuka.data.repository
 
+import android.content.Context
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.crypto.PasswordVault
 import com.github.gbandszxc.yuuka.data.crypto.SealedVault
 import com.github.gbandszxc.yuuka.data.crypto.SecretCrypto
 import com.github.gbandszxc.yuuka.data.crypto.SiteLogin
+import com.github.gbandszxc.yuuka.data.crypto.VaultError
+import com.github.gbandszxc.yuuka.data.crypto.VaultException
 import com.github.gbandszxc.yuuka.data.crypto.displayLoginOrigin
 import com.github.gbandszxc.yuuka.data.crypto.lanPermission
 import com.github.gbandszxc.yuuka.data.crypto.loginOrigin
@@ -62,6 +66,7 @@ private fun readVault(value: String?): LocalVault? {
 }
 
 class PasswordStore internal constructor(
+    private val context: Context,
     private val account: StateFlow<String>,
     private val dao: (String) -> SettingDao,
     private val credentials: suspend () -> ResolvedWebDavCredentials?,
@@ -98,20 +103,33 @@ class PasswordStore internal constructor(
 
     private suspend fun local(id: String) = readVault(dao(id).getByKey(VAULT)?.value)
 
+    private fun vaultErrorMessage(error: VaultError): String = when (error) {
+        VaultError.DuplicateLogin -> context.getString(R.string.vault_error_duplicate_login)
+        VaultError.StaleLogin -> context.getString(R.string.vault_error_stale_login)
+        VaultError.VaultTooLarge -> context.getString(R.string.vault_error_too_large)
+    }
+
     private suspend fun run(id: String, block: suspend () -> SyncResult): SyncResult = withContext(Dispatchers.IO) {
         mutex.withLock {
             try {
-                check(account.value == id) { "当前账号已切换" }
+                check(account.value == id) { context.getString(R.string.pw_error_account_switched) }
                 block()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: VaultException) {
+                SyncResult(false, vaultErrorMessage(e.error))
             } catch (e: Exception) {
-                SyncResult(false, if (e is IllegalStateException) e.message.orEmpty() else "密码库操作失败，请检查 WebDAV 配置和网络")
+                SyncResult(
+                    false,
+                    if (e is IllegalStateException) e.message.orEmpty()
+                    else context.getString(R.string.pw_error_operation_failed),
+                )
             }
         }
     }
 
-    private suspend fun server(id: String) = credentials()?.forAccount(id) ?: error("请先保存 WebDAV 配置")
+    private suspend fun server(id: String) =
+        credentials()?.forAccount(id) ?: error(context.getString(R.string.pw_error_save_webdav_first))
 
     suspend fun prepare(id: String) = run(id) {
         val config = server(id)
@@ -122,88 +140,95 @@ class PasswordStore internal constructor(
     private fun SealedVault.authenticate(id: String, key: ByteArray): PasswordVault = try {
         open(id, key)
     } catch (_: Exception) {
-        error("主密码错误或密码库已损坏")
+        error(context.getString(R.string.pw_error_auth_or_corrupt))
     }
 
     suspend fun verifyMaster(id: String, master: String, login: SiteLogin) = run(id) {
-        val file = local(id)?.file ?: error("找不到密码库")
+        val file = local(id)?.file ?: error(context.getString(R.string.pw_error_vault_not_found))
         val vault = file.authenticate(id, SealedVault.derive(master, file.salt))
         check(vault.enabled && vault.logins.any { it.id == login.id && it.updatedAt == login.updatedAt }) {
-            "密码已变化，请重新打开"
+            context.getString(R.string.pw_error_password_changed)
         }
         SyncResult(true, "")
     }
 
     suspend fun unlock(id: String, master: String, create: Boolean) = run(id) {
         val local = local(id)
-        check(create == (local == null)) { "密码库已变化，请重新打开" }
-        if (create) check(master.length >= 12 && master.isNotBlank()) { "主密码至少需要 12 位" }
+        check(create == (local == null)) { context.getString(R.string.pw_error_vault_changed) }
+        if (create) check(master.length >= 12 && master.isNotBlank()) {
+            context.getString(R.string.pw_error_master_too_short)
+        }
         val salt = local?.file?.salt ?: SealedVault.newSalt()
         val key = SealedVault.derive(master, salt)
         val vault = local?.file?.authenticate(id, key) ?: PasswordVault()
         val wrapped = SecretCrypto.vault.encrypt(Base64.getEncoder().encodeToString(key))
-        check(wrapped.isNotBlank()) { "无法使用设备密钥，请稍后再试" }
+        check(wrapped.isNotBlank()) { context.getString(R.string.pw_error_keystore_unavailable) }
         if (create) {
-            val root = credentials() ?: error("请先保存 WebDAV 配置")
+            val root = credentials() ?: error(context.getString(R.string.pw_error_save_webdav_first))
             val config = root.forAccount(id)
             check(client.getBytes(config, FILE, SealedVault.MAX_BYTES).getOrThrow() == null) {
-                "云端已有密码库，请重新同步并解锁"
+                context.getString(R.string.pw_error_cloud_vault_exists)
             }
             if (id != AccountIds.DEFAULT) registerAccount(root, id)
             val file = SealedVault.seal(id, salt, key, vault)
             client.putBytes(config, FILE, file.encode().encodeToByteArray(), "application/json", "If-None-Match" to "*").getOrThrow()
             dao(id).upsert(LocalVault(file, wrapped).entity())
-            SyncResult(true, "已开启 Yuuka 密码管理器并同步")
+            SyncResult(true, context.getString(R.string.pw_enabled_and_synced))
         } else {
             dao(id).upsert(LocalVault(local!!.file, wrapped, local.pending).entity())
-            SyncResult(true, "密码库已解锁")
+            SyncResult(true, context.getString(R.string.pw_unlocked))
         }
     }
 
     suspend fun select(id: String, enabled: Boolean) = change(id) { it.select(enabled) }
 
     suspend fun setLanPermission(id: String, address: String, allow: Boolean) = run(id) {
-        val grant = lanPermission(address) ?: error("请输入局域网 IPv4 地址")
+        val grant = lanPermission(address) ?: error(context.getString(R.string.pw_error_invalid_lan_address))
         val settings = dao(id)
         val current = permissions(id, settings.getByKey(LAN_PERMISSIONS)?.value)
         val next = when {
             !allow -> current - grant
             ':' !in grant -> current.filterNot { privateLanIp(it) == grant }.toSet() + grant
-            privateLanIp(grant) in current -> error("此 IP 的全部端口已授权")
+            privateLanIp(grant) in current -> error(context.getString(R.string.pw_error_all_ports_allowed))
             else -> current + grant
         }
         if (next.isEmpty()) {
             settings.deleteByKey(LAN_PERMISSIONS)
         } else {
             val wrapped = SecretCrypto.vault.encrypt(id + "\n" + next.joinToString("\n", transform = ::displayLoginOrigin))
-            check(wrapped.isNotBlank()) { "无法保存本机授权" }
+            check(wrapped.isNotBlank()) { context.getString(R.string.pw_error_lan_save_failed) }
             settings.upsert(SettingEntity(LAN_PERMISSIONS, wrapped))
         }
-        SyncResult(true, if (allow) "本机已允许该地址" else "已撤销该地址的授权")
+        SyncResult(
+            true,
+            context.getString(if (allow) R.string.pw_lan_allowed else R.string.pw_lan_revoked),
+        )
     }
 
     suspend fun save(id: String, login: SiteLogin) = change(id) {
-        check(it.enabled) { "请先开启 Yuuka 密码管理器" }
+        check(it.enabled) { context.getString(R.string.pw_error_enable_first) }
         if (login.origin.startsWith("http://")) {
             val allowed = permissions(id, dao(id).getByKey(LAN_PERMISSIONS)?.value)
-            check(loginOrigin(login.origin, allowed) != null) { "请先授权该局域网地址" }
+            check(loginOrigin(login.origin, allowed) != null) {
+                context.getString(R.string.pw_error_authorize_lan_first)
+            }
         }
         it.update(login)
     }
 
     private suspend fun change(id: String, edit: suspend (PasswordVault) -> PasswordVault) = run(id) {
-        val local = local(id) ?: error("找不到密码库")
-        val key = local.key() ?: error("请先解锁密码库")
+        val local = local(id) ?: error(context.getString(R.string.pw_error_vault_not_found))
+        val key = local.key() ?: error(context.getString(R.string.pw_error_unlock_first))
         val changed = edit(local.file.open(id, key))
         val file = SealedVault.seal(id, local.file.salt, key, changed)
         dao(id).upsert(LocalVault(file, local.wrapped, pending = true).entity())
         try {
             sync(id, server(id))
-            SyncResult(true, "密码库已同步")
+            SyncResult(true, context.getString(R.string.pw_synced))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            SyncResult(true, "已保存在本机，WebDAV 同步失败，请稍后重新同步")
+            SyncResult(true, context.getString(R.string.pw_saved_locally_sync_failed))
         }
     }
 
@@ -221,12 +246,16 @@ class PasswordStore internal constructor(
         if (local == null) {
             if (remote != null) dao(id).upsert(LocalVault(remote).entity())
         } else if (remote != null || !restoreOnly) {
-            check(remote == null || remote.salt == local.file.salt) { "云端是另一个密码库，已停止覆盖" }
+            check(remote == null || remote.salt == local.file.salt) {
+                context.getString(R.string.pw_error_different_cloud_vault)
+            }
             val key = local.key()
             if (key == null) {
-                check(!local.pending) { "请先解锁本机密码库再同步" }
+                check(!local.pending) { context.getString(R.string.pw_error_unlock_before_sync) }
                 if (remote != null && local.wrapped.isEmpty()) dao(id).upsert(LocalVault(remote).entity())
-                else check(remote?.encode() == local.file.encode()) { "请先解锁本机密码库再同步" }
+                else check(remote?.encode() == local.file.encode()) {
+                    context.getString(R.string.pw_error_unlock_before_sync)
+                }
             } else {
                 val current = local.file.open(id, key)
                 val cloud = remote?.open(id, key)

@@ -49,7 +49,8 @@ data class UserscriptMetadata(
     val checkUrl: String?
         get() = (updateUrl?.takeIf { it.isNotBlank() } ?: downloadUrl)?.toHttpUrlOrNull()?.toString()
 
-    fun introductionUrl(): String? {
+    fun introductionUrl(preferredLocaleTag: String = "zh-CN"): String? {
+        val gfLocale = if (preferredLocaleTag.startsWith("zh", ignoreCase = true)) "zh-CN" else "en"
         val sources = listOfNotNull(downloadUrl, updateUrl, homepageUrl)
             .mapNotNull { it.toHttpUrlOrNull() }
             .filter { it.username.isEmpty() && it.password.isEmpty() }
@@ -57,7 +58,7 @@ data class UserscriptMetadata(
             val domain = url.host.removePrefix("update.").removePrefix("www.")
             if (domain == "greasyfork.org" || domain == "sleazyfork.org") {
                 val id = Regex("/scripts/([0-9]+)(?:[-/]|$)").find(url.encodedPath)?.groupValues?.get(1)
-                if (id != null) return "https://$domain/zh-CN/scripts/$id"
+                if (id != null) return "https://$domain/$gfLocale/scripts/$id"
             }
             val repo = url.encodedPathSegments.take(2)
             if (repo.size != 2 || repo.any { it.isEmpty() }) continue

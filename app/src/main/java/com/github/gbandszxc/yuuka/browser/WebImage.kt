@@ -8,6 +8,7 @@ import android.graphics.BitmapFactory
 import android.webkit.MimeTypeMap
 import android.webkit.WebView
 import androidx.core.content.FileProvider
+import com.github.gbandszxc.yuuka.R
 import java.io.File
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
@@ -115,7 +116,7 @@ internal suspend fun transferImage(context: Context, view: WebView, source: Stri
         }
     }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-    val clip = ClipData.newUri(context.contentResolver, "图片", uri)
+    val clip = ClipData.newUri(context.contentResolver, context.getString(R.string.image_clip_label), uri)
     if (share) {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = context.contentResolver.getType(uri) ?: "image/*"
@@ -123,7 +124,7 @@ internal suspend fun transferImage(context: Context, view: WebView, source: Stri
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "分享图片"))
+        context.startActivity(Intent.createChooser(intent, context.getString(R.string.image_share_chooser)))
     } else {
         checkNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
     }

@@ -5,6 +5,14 @@ import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+internal enum class AdRuleError { Http, FileTooLarge, EmptyDomains }
+
+internal class AdRuleException(
+    val source: AdRuleSource,
+    val error: AdRuleError,
+    val httpCode: Int = 0,
+) : IOException("${source.name}:${error.name}" + if (httpCode > 0) ":$httpCode" else "")
+
 internal enum class AdRuleSource(val label: String, val url: String) {
     China("EasyList China", "https://easylist-downloads.adblockplus.org/easylistchina.txt"),
     AdAway("AdAway", "https://adaway.org/hosts.txt"),
@@ -13,11 +21,11 @@ internal enum class AdRuleSource(val label: String, val url: String) {
     fun download(): Set<String> {
         val request = Request.Builder().url(url).build()
         return client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("$label HTTP ${response.code}")
+            if (!response.isSuccessful) throw AdRuleException(this, AdRuleError.Http, response.code)
             val raw = response.peekBody(4_000_001).bytes()
-            if (raw.size > 4_000_000) throw IOException("$label 规则文件过大")
+            if (raw.size > 4_000_000) throw AdRuleException(this, AdRuleError.FileTooLarge)
             val domains = raw.decodeToString().lineSequence().mapNotNull(::domain).toSet()
-            if (domains.isEmpty()) throw IOException("$label 无可用域名")
+            if (domains.isEmpty()) throw AdRuleException(this, AdRuleError.EmptyDomains)
             domains
         }
     }

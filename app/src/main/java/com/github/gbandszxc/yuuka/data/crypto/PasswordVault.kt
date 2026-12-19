@@ -57,6 +57,10 @@ fun manualLoginOrigin(website: String, allowedLan: Set<String> = emptySet()): St
     return loginOrigin(if ("://" in value) value else "https://$value", allowedLan)
 }
 
+enum class VaultError { DuplicateLogin, StaleLogin, VaultTooLarge }
+
+class VaultException(val error: VaultError) : IllegalStateException(error.name)
+
 class SiteLogin(
     val origin: String,
     val username: String,
@@ -88,10 +92,12 @@ class PasswordVault(
     fun select(enabled: Boolean) = PasswordVault(enabled, nextTimestamp(changedAt), records)
 
     fun update(login: SiteLogin): PasswordVault {
-        check(loginsForOrigin(login.origin).none {
-            it.id != login.id && it.username == login.username
-        }) { "该网站已保存此账号，请在已保存的密码中编辑" }
-        require(records.none { it.id == login.id && it.updatedAt >= login.updatedAt }) { "密码已更新，请重新打开" }
+        if (loginsForOrigin(login.origin).any { it.id != login.id && it.username == login.username }) {
+            throw VaultException(VaultError.DuplicateLogin)
+        }
+        if (records.any { it.id == login.id && it.updatedAt >= login.updatedAt }) {
+            throw VaultException(VaultError.StaleLogin)
+        }
         return PasswordVault(enabled, changedAt, records.filterNot { it.id == login.id } + login)
     }
 
@@ -126,7 +132,7 @@ class PasswordVault(
 class SealedVault private constructor(val salt: String, val enabled: Boolean, private val payload: String) {
     fun encode(): String = JSONObject().put("v", 1).put("salt", salt)
         .put("enabled", enabled).put("data", payload).toString().also {
-            check(it.length <= MAX_BYTES) { "加密密码库超过 1 MiB，无法保存" }
+            if (it.length > MAX_BYTES) throw VaultException(VaultError.VaultTooLarge)
         }
 
     fun open(account: String, key: ByteArray): PasswordVault {

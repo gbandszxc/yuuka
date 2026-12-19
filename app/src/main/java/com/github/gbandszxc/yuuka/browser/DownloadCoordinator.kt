@@ -8,6 +8,7 @@ import android.provider.MediaStore
 import android.content.Intent
 import android.net.Uri
 import android.webkit.URLUtil
+import com.github.gbandszxc.yuuka.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +62,7 @@ class DownloadCoordinator(
             if (record.status == DownloadStatus.Running || record.status == DownloadStatus.Pending) {
                 record.copy(
                     status = DownloadStatus.Failed,
-                    errorMessage = record.errorMessage ?: "Interrupted",
+                    errorMessage = record.errorMessage ?: context.getString(R.string.download_error_interrupted),
                     updatedAtMs = System.currentTimeMillis(),
                 ).also { reconciled ->
                     persistenceSink?.upsertDownload(reconciled)
@@ -81,7 +82,7 @@ class DownloadCoordinator(
             if (record.status == DownloadStatus.Running || record.status == DownloadStatus.Pending) {
                 record.copy(
                     status = DownloadStatus.Failed,
-                    errorMessage = record.errorMessage ?: "Interrupted",
+                    errorMessage = record.errorMessage ?: context.getString(R.string.download_error_interrupted),
                     updatedAtMs = System.currentTimeMillis(),
                 )
             } else {
@@ -175,7 +176,7 @@ class DownloadCoordinator(
                 totalBytes = 0L,
                 downloadedBytes = 0L,
                 status = DownloadStatus.Failed,
-                errorMessage = err.message ?: "Failed to save blob",
+                errorMessage = err.message ?: context.getString(R.string.download_error_save_blob),
                 createdAtMs = now,
                 updatedAtMs = System.currentTimeMillis(),
             )
@@ -437,7 +438,7 @@ class DownloadCoordinator(
             val status = if (id in cancelledIds) DownloadStatus.Cancelled else DownloadStatus.Failed
             val failed = record.copy(
                 status = status,
-                errorMessage = if (status == DownloadStatus.Cancelled) null else (t.message ?: "Download failed"),
+                errorMessage = if (status == DownloadStatus.Cancelled) null else (t.message ?: context.getString(R.string.download_error_failed)),
                 updatedAtMs = System.currentTimeMillis(),
             )
             withContext(NonCancellable) {
@@ -460,7 +461,7 @@ class DownloadCoordinator(
     ): Result<DownloadRecord> {
         val decoded = MediaStoreSaver.decodeBase64OrDataUri(dataUri, mimeTypeHint.ifBlank { null })
         if (decoded == null) {
-            val error = IllegalArgumentException("Invalid data URI")
+            val error = IllegalArgumentException(context.getString(R.string.download_error_invalid_data_uri))
             val failed = DownloadRecord(
                 id = id,
                 url = dataUri.take(128),

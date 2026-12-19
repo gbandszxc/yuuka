@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -53,6 +54,7 @@ import com.github.gbandszxc.yuuka.data.repository.ThemeMode
 import com.github.gbandszxc.yuuka.data.repository.QuickDialSite
 import com.github.gbandszxc.yuuka.data.repository.UserAccount
 import com.github.gbandszxc.yuuka.data.repository.UserProfile
+import com.github.gbandszxc.yuuka.i18n.currentUserscriptLocaleTag
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
@@ -115,7 +117,7 @@ class MainActivity : ComponentActivity() {
             }
             if (callback !== pendingFileChooserCallback) return@launch
             pendingFileChooserCallback = null
-            if (files.size != selected.size) app.showToast("已跳过网页不支持的图片格式")
+            if (files.size != selected.size) app.showToast(getString(R.string.toast_unsupported_image_skipped))
             callback.onReceiveValue(files.takeIf { it.isNotEmpty() }?.toTypedArray())
         }
     }
@@ -124,7 +126,7 @@ class MainActivity : ComponentActivity() {
         showImageChooser = false
         if (intent != null) {
             if (runCatching { fileChooserLauncher.launch(intent) }.isSuccess) return
-            app.showToast("无法打开文件选择器")
+            app.showToast(getString(R.string.toast_file_picker_failed))
         }
         pendingFileChooserCallback?.onReceiveValue(null)
         pendingFileChooserCallback = null
@@ -198,7 +200,7 @@ class MainActivity : ComponentActivity() {
                         putExtra(Intent.EXTRA_TEXT, url)
                     }
                     runCatching {
-                        startActivity(Intent.createChooser(shareIntent, "分享网页"))
+                        startActivity(Intent.createChooser(shareIntent, getString(R.string.share_page_chooser)))
                     }
                 },
             )
@@ -519,7 +521,7 @@ private fun YuukaRootHost(
                     },
                     onOpenInBackground = { url, isIncognito ->
                         app.tabManager.createTab(url, isIncognito = isIncognito, switchTo = false)
-                        app.showToast("已在后台打开")
+                        app.showToast(app.getString(R.string.toast_opened_in_background))
                     },
                     onSelectTab = { tabId -> app.tabManager.selectTab(tabId) },
                     onCloseTab = { tabId -> app.tabManager.closeTab(tabId) },
@@ -533,10 +535,13 @@ private fun YuukaRootHost(
                             val accountId = activeAccount.id
                             scope.launch {
                                 val removed = app.repository.removePageBookmark(accountId, pageBookmark.id)
-                                app.showToast("已取消收藏") {
+                                app.showToast(app.getString(R.string.toast_bookmark_removed)) {
                                     scope.launch {
                                         val ok = app.repository.undoBookmarkRemoval(accountId, pageBookmark.id, removed)
-                                        app.showToast(if (ok) "已恢复收藏" else "书签或目录已变更，无法撤回")
+                                        app.showToast(
+                                            if (ok) app.getString(R.string.toast_bookmark_restored)
+                                            else app.getString(R.string.toast_bookmark_undo_failed),
+                                        )
                                     }
                                 }
                             }
@@ -619,7 +624,7 @@ private fun YuukaRootHost(
                             url = url,
                             suggestedFilename = title.takeIf { it.isNotBlank() },
                         )
-                        app.showToast("已加入下载队列")
+                        app.showToast(app.getString(R.string.toast_added_to_downloads))
                     },
                     onShareUrl = onShareUrl,
                     onDismissLinkContext = { app.dismissLinkContext() },
@@ -892,7 +897,7 @@ private fun YuukaRootHost(
 
             if (showBookmarkEditor && activeTab != null && !activeTab.isHome && activeTab.url.isNotBlank()) {
                 BookmarkEditor(
-                    heading = "收藏网页",
+                    heading = stringResource(R.string.bookmark_page_title),
                     bookmarks = bookmarks,
                     initialTitle = activeTab.title.ifBlank { activeTab.url },
                     initialUrl = activeTab.url,
@@ -903,7 +908,7 @@ private fun YuukaRootHost(
                         showBookmarkEditor = false
                         if (url != null) scope.launch {
                             app.repository.addBookmark(title, url, parentId)
-                            app.showToast("已加入书签")
+                            app.showToast(app.getString(R.string.toast_bookmark_added))
                         }
                     },
                     onAddHome = { title, url ->
@@ -912,7 +917,10 @@ private fun YuukaRootHost(
                         scope.launch {
                             if (shortcut == null) app.repository.addQuickDial(title, url)
                             else app.repository.updateQuickDial(shortcut.id, title, url, shortcut.favicon?.takeIf(QuickDialSite::isCustom))
-                            app.showToast(if (shortcut == null) "已添加到主页" else "已更新主页图标")
+                            app.showToast(
+                                if (shortcut == null) app.getString(R.string.toast_added_to_home)
+                                else app.getString(R.string.toast_home_icon_updated),
+                            )
                         }
                     },
                 )
@@ -920,9 +928,9 @@ private fun YuukaRootHost(
 
             if (confirmExit) {
                 DeleteConfirmDialog(
-                    title = "停止下载并退出？",
-                    name = "退出会中断正在进行的下载。",
-                    confirmLabel = "停止并退出",
+                    title = stringResource(R.string.exit_download_confirm_title),
+                    name = stringResource(R.string.exit_download_confirm_body),
+                    confirmLabel = stringResource(R.string.exit_download_confirm_action),
                     onDismiss = { confirmExit = false },
                     onConfirm = {
                         confirmExit = false
@@ -931,20 +939,21 @@ private fun YuukaRootHost(
                 )
             }
 
+            val localeTag = currentUserscriptLocaleTag()
             UserscriptInstallDialog(
                 url = pendingUserscriptInstallUrl,
                 installer = app.userscriptInstaller,
                 onDismiss = { app.dismissUserscriptInstall() },
                 onInstalled = { installed ->
                     app.dismissUserscriptInstall()
-                    app.showToast("已安装 ${installed.metadata.displayName()}")
+                    app.showToast(app.getString(R.string.toast_userscript_installed, installed.metadata.displayName(localeTag)))
                 },
                 onShowToast = { app.showToast(it) },
             )
 
             GlassToastPill(
                 message = toastMessage?.text,
-                actionLabel = "撤回",
+                actionLabel = stringResource(R.string.common_undo),
                 onAction = toastMessage?.takeIf { it.undo != null }?.let { notice -> { app.undoNotice(notice) } },
                 modifier = Modifier
                     .align(Alignment.TopCenter)

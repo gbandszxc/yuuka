@@ -19,6 +19,8 @@ import java.util.UUID
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import com.github.gbandszxc.yuuka.i18n.AppLocale
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -293,7 +295,7 @@ class UserscriptRuntimeBridge(
                 JSONObject().apply {
                     put("id", script.id)
                     put("name", meta.name)
-                    put("displayName", meta.displayName())
+                    put("displayName", meta.displayName(AppLocale.userscriptLocaleTag(Locale.getDefault())))
                     put("namespace", meta.namespace)
                     put("version", meta.version)
                     put("description", meta.description)

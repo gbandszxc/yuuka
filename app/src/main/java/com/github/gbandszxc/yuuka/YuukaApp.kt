@@ -270,13 +270,18 @@ class YuukaApp : Application() {
             override fun copyToClipboard(text: String) {
                 val cm = getSystemService(ClipboardManager::class.java)
                 cm?.setPrimaryClip(ClipData.newPlainText("Yuuka", text))
-                showToast("已复制到剪贴板")
+                showToast(getString(R.string.toast_copied_clipboard))
             }
 
             override fun showNotification(title: String, text: String) {
-                val message = listOf(title.trim(), text.trim())
-                    .filter { it.isNotEmpty() }
-                    .joinToString("：")
+                val cleanTitle = title.trim()
+                val cleanText = text.trim()
+                val message = when {
+                    cleanTitle.isNotEmpty() && cleanText.isNotEmpty() ->
+                        getString(R.string.notification_title_text_sep, cleanTitle, cleanText)
+                    cleanTitle.isNotEmpty() -> cleanTitle
+                    else -> cleanText
+                }
                 if (message.isNotEmpty()) {
                     showToast(message)
                 }
@@ -330,7 +335,7 @@ class YuukaApp : Application() {
                     referer = referer,
                     mimeTypeHint = mimeType,
                 )
-                showToast("已开始下载")
+                showToast(getString(R.string.toast_download_started))
             }
 
             override fun onUserscriptInstallUrlDetected(url: String) {
@@ -372,7 +377,10 @@ class YuukaApp : Application() {
 
             override fun onBlockedAppLink(url: String) {
                 val scheme = url.substringBefore(':', "")
-                showToast(if (scheme.isNotBlank()) "已拦截应用唤醒：$scheme://" else "已拦截外部应用唤醒")
+                showToast(
+                    if (scheme.isNotBlank()) getString(R.string.toast_applink_blocked_scheme, scheme)
+                    else getString(R.string.toast_applink_blocked),
+                )
             }
 
         }
@@ -514,7 +522,7 @@ class YuukaApp : Application() {
         if (tab == null || activeWebView.value !== view || view.url?.toHttpUrlOrNull() != page ||
             tab.url.toHttpUrlOrNull() != page || tab.isIncognito && (selection.clearHistory || selection.clearDownloadRecords)
         ) {
-            showToast("网页已变更，请重新打开网站设置")
+            showToast(getString(R.string.toast_site_changed))
             return
         }
         val accountId = repository.activeAccountId.value
@@ -530,11 +538,14 @@ class YuukaApp : Application() {
                 if (selection.clearCookies && !selection.clearHistory &&
                     activeWebView.value === view && view.url?.toHttpUrlOrNull() == page
                 ) view.reload()
-                showToast(if (cleared) "已清除所选网站数据" else "部分网站数据未能清除")
+                showToast(
+                    if (cleared) getString(R.string.toast_site_data_cleared)
+                    else getString(R.string.toast_site_data_partial),
+                )
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                showToast("未能完成网站数据清理")
+                showToast(getString(R.string.toast_site_data_failed))
             }
         }
     }
@@ -612,7 +623,7 @@ class YuukaApp : Application() {
         if (currentId == accountId) return
         if (!repository.switchAccount(accountId)) return
         val account = repository.getActiveAccount()
-        showToast("已切换至 ${account.nickname}")
+        showToast(getString(R.string.toast_account_switched, account.nickname))
     }
 
     suspend fun createAndSwitchAccount(
@@ -622,7 +633,7 @@ class YuukaApp : Application() {
     ): UserAccount {
         val created = repository.createAccount(nickname = nickname, bio = bio, avatarBytes = avatarBytes)
         repository.switchAccount(created.id)
-        showToast("已创建并切换至 ${created.nickname}")
+        showToast(getString(R.string.toast_account_created, created.nickname))
         return created
     }
 
@@ -641,7 +652,7 @@ class YuukaApp : Application() {
         val deleted = repository.deleteAccount(accountId)
         if (deleted) {
             downloadCoordinator.reloadFromPersistence()
-            showToast("已删除账号数据")
+            showToast(getString(R.string.toast_account_deleted))
         }
         return deleted
     }
