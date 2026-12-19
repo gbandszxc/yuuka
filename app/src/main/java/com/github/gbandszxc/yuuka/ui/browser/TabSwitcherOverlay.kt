@@ -83,6 +83,8 @@ private enum class TabFilterMode {
     Incognito,
 }
 
+private enum class CloseScope { Group, Mode, All }
+
 @Composable
 fun TabSwitcherOverlay(
     visible: Boolean,
@@ -143,30 +145,44 @@ fun TabSwitcherOverlay(
         )
     }
     var chooseClose by remember(visible, state.activeAccount.id, group) { mutableStateOf(false) }
-    var closeGroup by remember(chooseClose) { mutableStateOf<Boolean?>(null) }
+    var closeScope by remember(chooseClose) { mutableStateOf<CloseScope?>(null) }
     val allTitle = if (incognito) R.string.tabs_close_all_incognito_desc else R.string.tabs_close_all_normal
-    if (chooseClose && closeGroup == null) {
+    if (chooseClose && closeScope == null) {
         GlassDialog(true, { chooseClose = false }) {
             SettingActionRow(
-                YuukaIcons.Folder, stringResource(R.string.tabs_close_group), { closeGroup = true },
+                YuukaIcons.Folder, stringResource(R.string.tabs_close_group), { closeScope = CloseScope.Group },
                 valueBadge = displayedTabs.size.toString(),
             )
             SettingActionRow(
-                YuukaIcons.Trash, stringResource(allTitle), { closeGroup = false },
+                if (incognito) YuukaIcons.Incognito else YuukaIcons.Globe,
+                stringResource(allTitle), { closeScope = CloseScope.Mode },
                 valueBadge = modeTabs.size.toString(), iconTint = colors.danger,
             )
+            if (normalTabs.isNotEmpty() && incognitoTabs.isNotEmpty()) {
+                SettingActionRow(
+                    YuukaIcons.Trash, stringResource(R.string.tabs_close_both), { closeScope = CloseScope.All },
+                    valueBadge = state.tabs.size.toString(), iconTint = colors.danger,
+                )
+            }
         }
     }
-    closeGroup?.let { onlyGroup ->
-        val targets = if (onlyGroup) displayedTabs else modeTabs
+    closeScope?.let { scope ->
+        val targets = when (scope) {
+            CloseScope.Group -> displayedTabs
+            CloseScope.Mode -> modeTabs
+            CloseScope.All -> state.tabs
+        }
         val title = when {
-            onlyGroup -> stringResource(R.string.tabs_close_group_title, group.name.ifEmpty { stringResource(R.string.tabs_ungrouped) })
+            scope == CloseScope.All -> stringResource(R.string.tabs_close_both_title)
+            scope == CloseScope.Group -> stringResource(R.string.tabs_close_group_title, group.name.ifEmpty { stringResource(R.string.tabs_ungrouped) })
             incognito -> stringResource(R.string.tabs_close_all_incognito_title)
             else -> stringResource(R.string.tabs_close_normal_title)
         }
         DeleteConfirmDialog(
             title = title,
-            name = pluralStringResource(
+            name = if (scope == CloseScope.All) {
+                stringResource(R.string.tabs_close_both_body, normalTabs.size, incognitoTabs.size)
+            } else pluralStringResource(
                 if (incognito) R.plurals.tabs_close_all_incognito_body else R.plurals.tabs_close_body,
                 targets.size, targets.size,
             ),

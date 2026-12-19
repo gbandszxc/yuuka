@@ -376,6 +376,9 @@
     <string name="tabs_close_group">Close tabs in this group</string>
     <string name="tabs_close_group_title">Close all tabs in “%1$s”?</string>
     <string name="tabs_close_all_normal">Close all regular tabs</string>
+    <string name="tabs_close_both">Close all tabs including incognito</string>
+    <string name="tabs_close_both_title">Close all regular and incognito tabs?</string>
+    <string name="tabs_close_both_body">Regular tabs: %1$d. Incognito tabs: %2$d. Closed incognito tabs cannot be restored.</string>
     <string name="tabs_close_normal_title">Close all regular tabs?</string>
     <plurals name="tabs_close_body">
         <item quantity="one">%1$d tab will be closed</item>
@@ -398,7 +401,7 @@
     <string name="tabs_move_group">Move to group</string>
     <string name="tabs_ungroup">Ungroup and keep tabs</string>
     <string name="help_faq_tab_groups_question">How do I group and move tabs?</string>
-    <string name="help_faq_tab_groups_answer">Tap the tab count, choose regular or incognito mode and tap the folder with a plus sign to create a group. Tap a group to view its tabs or the bottom plus sign to add a tab.\nPress and hold a tab to move it. Tap the pencil to rename a group or ungroup its tabs. The red trash button closes the group or all tabs in that mode.\nGroups in the same mode share website logins. Regular tabs, groups and the selected page are restored locally per account by default. Incognito tabs are never saved.\nUnder Settings → Browsing &amp; Groups → On startup, you can start fresh with the built-in homepage or open a custom URL. The Home button uses your homepage URL when set.</string>
+    <string name="help_faq_tab_groups_answer">Tap the tab count, choose regular or incognito mode and tap the folder with a plus sign to create a group. Tap a group to view its tabs or the bottom plus sign to add a tab.\nPress and hold a tab to move it. Tap the pencil to rename a group or ungroup its tabs. Tap the red trash button to close tabs in the current group, the current mode or both modes.\nGroups in the same mode share website logins. Regular tabs, groups and the selected page are restored locally per account by default. Incognito tabs are never saved.\nUnder Settings → Browsing &amp; Groups → On startup, you can start fresh with the built-in homepage or open a custom URL. The Home button uses your homepage URL when set.</string>
 
     <string name="crop_avatar_title">Crop Avatar</string>
     <string name="crop_save_failed">Save failed. Try again.</string>
