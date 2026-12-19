@@ -3,12 +3,14 @@ package com.github.gbandszxc.yuuka.data
 import com.github.gbandszxc.yuuka.data.db.BookmarkEntity
 import com.github.gbandszxc.yuuka.data.db.HistoryEntity
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
+import com.github.gbandszxc.yuuka.data.db.SessionTabEntity
 import com.github.gbandszxc.yuuka.data.repository.HomeQuickDialPresets
 import com.github.gbandszxc.yuuka.data.repository.WallpaperSlot
 import com.github.gbandszxc.yuuka.data.sync.BackupAccount
 import com.github.gbandszxc.yuuka.data.sync.BackupPart
 import com.github.gbandszxc.yuuka.data.sync.syncAccounts
 import com.github.gbandszxc.yuuka.data.sync.select
+import com.github.gbandszxc.yuuka.data.sync.receive
 import com.github.gbandszxc.yuuka.data.sync.SyncedWallpaper
 
 import com.github.gbandszxc.yuuka.data.sync.WebDavSyncSnapshot
@@ -31,6 +33,29 @@ class WebDavMergeTest {
         QuickDialEntity("qd_bookmarks", "书签", HomeQuickDialPresets.URL_BOOKMARKS, 0),
         QuickDialEntity("qd_history", "History", HomeQuickDialPresets.URL_HISTORY, 1),
     )
+
+    @Test
+    fun disabledPartsAndOtherAccountsSurviveForcePushAndSelectiveRollback() {
+        val history = listOf(HistoryEntity(0, "https://example.test", "Page", 123L))
+        val tab = SessionTabEntity("one", 0, "News", "", "", false, null, true)
+        val cloud = BackupAccount(
+            record, setOf(BackupPart.History, BackupPart.Home, BackupPart.Tabs),
+            empty.copy(quickDials = defaults, history = history), listOf(tab),
+        )
+        val second = cloud.copy(record = record.copy(id = "second", position = 1))
+        val result = syncAccounts(listOf(home(empty)), listOf(cloud, second), overwrite = true)
+        assertEquals(emptyList(), result.first().data.quickDials)
+        assertEquals(history, result.first().data.history)
+        assertEquals(listOf(tab), result.first().tabs)
+        assertEquals(second, result.last())
+        val rollback = result.first().receive(cloud.select(setOf(BackupPart.Home)), replace = true)
+        assertEquals(cloud, rollback)
+        val update = cloud.copy(tabs = listOf(tab.copy(id = "two")))
+        val merged = cloud.receive(update.select(setOf(BackupPart.Tabs)), replace = false)
+        assertEquals(listOf("one", "two"), merged.tabs.map { it.id })
+        assertEquals(1, merged.tabs.count { it.selected })
+        assertEquals(update, syncAccounts(listOf(update), listOf(cloud), overwrite = false).single())
+    }
 
     @Test
     fun freshHomeAdoptsExistingCloudLayoutWithoutWritingDefaultsBack() {

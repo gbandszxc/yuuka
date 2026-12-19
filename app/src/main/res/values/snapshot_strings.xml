@@ -1,4 +1,5 @@
 <resources>
+    <string name="snapshot_local_restore">Local backup restored</string>
     <string name="snapshot_failed">Backup failed. Check the file format, integrity and free space.</string>
     <string name="snapshot_vault_pending">Browser data synced. Check your password vault and network connection, then retry password sync.</string>
     <string name="snapshot_overwritten">Cloud data replaced</string>

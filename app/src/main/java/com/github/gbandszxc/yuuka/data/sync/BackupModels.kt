@@ -62,4 +62,8 @@ data class BackupPreview(val summary: BackupSummary, val accounts: List<BackupAc
 
 class BackupPasswordException : Exception()
 class BackupConflictException : Exception()
-class GenerationChangedException(val current: BackupSummary, val localCounts: Map<BackupPart, Int>) : Exception()
+class GenerationChangedException(
+    val current: BackupSummary,
+    val localCounts: Map<BackupPart, Int>,
+    val restoredLocally: Boolean,
+) : Exception()

@@ -2,6 +2,7 @@ package com.github.gbandszxc.yuuka.data.repository
 
 import android.content.Context
 import androidx.annotation.StringRes
+import androidx.room.withTransaction
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.bookmark.BookmarkHtmlCodec
 import com.github.gbandszxc.yuuka.data.crypto.SecretCrypto
@@ -24,6 +25,7 @@ import com.github.gbandszxc.yuuka.data.db.WebDavConfigEntity
 import com.github.gbandszxc.yuuka.data.db.YuukaDatabase
 import com.github.gbandszxc.yuuka.data.sync.AccountSyncRecord
 import com.github.gbandszxc.yuuka.data.sync.BackupAccount
+import com.github.gbandszxc.yuuka.data.sync.BackupConflictException
 import com.github.gbandszxc.yuuka.data.sync.BackupPart
 import com.github.gbandszxc.yuuka.data.sync.BackupPart.*
 import com.github.gbandszxc.yuuka.data.sync.CloudBackups
@@ -35,7 +37,6 @@ import com.github.gbandszxc.yuuka.data.sync.SyncedSetting
 import com.github.gbandszxc.yuuka.data.sync.UserProfileSyncPayload
 import com.github.gbandszxc.yuuka.data.sync.WebDavClient
 import com.github.gbandszxc.yuuka.data.sync.WebDavClientException
-
 import com.github.gbandszxc.yuuka.data.sync.WebDavSyncSnapshot
 import com.github.gbandszxc.yuuka.i18n.AppLocale
 import java.io.File
@@ -810,12 +811,12 @@ class YuukaRepository(context: Context) {
     fun wallpaperSource(accountId: String, slot: WallpaperSlot): File =
         File(wallpaperDirFor(accountId), "source/home${slot.suffix}.jpg")
 
-    private fun writeWallpaper(file: File, bytes: ByteArray) {
+    private fun writeImage(file: File, bytes: ByteArray) {
         file.parentFile?.mkdirs()
         val temp = File(file.parentFile, "${file.name}.tmp")
         try {
             temp.writeBytes(bytes)
-            check(temp.renameTo(file)) { "Wallpaper write failed" }
+            check(temp.renameTo(file)) { "Image write failed" }
         } finally {
             temp.delete()
         }
@@ -831,8 +832,8 @@ class YuukaRepository(context: Context) {
                 val nextWall = when {
                     remove -> HomeWallpaper(updatedAt = now)
                     image != null -> {
-                        writeWallpaper(resolveSafeWallpaperFile(slot.fileName, accountId), image.cropped)
-                        image.source?.let { writeWallpaper(wallpaperSource(accountId, slot), it) }
+                        writeImage(resolveSafeWallpaperFile(slot.fileName, accountId), image.cropped)
+                        image.source?.let { writeImage(wallpaperSource(accountId, slot), it) }
                         HomeWallpaper(slot.fileName, now, draft.wallpaper.opacity, image.frame)
                     }
                     draft.wallpaper.opacity != old.opacity && old.fileName != null ->
@@ -1006,13 +1007,16 @@ class YuukaRepository(context: Context) {
             reconcileSyncedAccounts(listOf(record))
             if (record.deletedAt != null) continue
             val baseline = old?.takeIf { it.record.deletedAt == null }?.data ?: buildLocalSnapshot(id, account.parts)
-            applySyncedSnapshot(id, account.data, account.parts, baseline)
-            account.vault?.let { passwords.importSealed(id, it) }
-            if (Tabs in account.parts) {
-                settingsMutex.withLock {
-                    if (getCurrentSettings(id).startupMode == StartupMode.Restore) dbFor(id).sessionTabDao().replace(account.tabs)
-                    backups.restoreTabs?.invoke(id, account.tabs)
+            settingsMutex.withLock {
+                val db = dbFor(id)
+                db.withTransaction {
+                    applySyncedSnapshot(id, account.data, account.parts, baseline)
+                    account.vault?.let { passwords.importSealed(id, it) }
+                    if (Tabs in account.parts && getCurrentSettings(id).startupMode == StartupMode.Restore) {
+                        db.sessionTabDao().replace(account.tabs)
+                    }
                 }
+                if (Tabs in account.parts) backups.restoreTabs?.invoke(id, account.tabs)
             }
         }
     }
@@ -1097,96 +1101,63 @@ class YuukaRepository(context: Context) {
     ) {
         val db = dbFor(accountId)
         if (Settings in parts) {
-            settingsMutex.withLock {
-                val current = mapEntitiesToSyncedSettings(db.settingDao().getAll())
-                val upserts = mutableListOf<SettingEntity>()
-                for ((key, entry) in snapshot.settings) {
-                    if (key !in SETTING_KEYS || current[key] != previous.settings[key] || current[key] == entry) continue
-                    upserts.add(SettingEntity(key, entry.value))
-                    upserts.add(SettingEntity("$SETTING_TS_PREFIX$key", entry.updatedAt.toString()))
-                }
-                if (upserts.isNotEmpty()) {
-                    db.settingDao().upsertAll(upserts)
-                }
+            val current = mapEntitiesToSyncedSettings(db.settingDao().getAll())
+            val upserts = mutableListOf<SettingEntity>()
+            for ((key, entry) in snapshot.settings) {
+                if (key !in SETTING_KEYS || current[key] != previous.settings[key] || current[key] == entry) continue
+                upserts.add(SettingEntity(key, entry.value))
+                upserts.add(SettingEntity("$SETTING_TS_PREFIX$key", entry.updatedAt.toString()))
             }
+            if (upserts.isNotEmpty()) db.settingDao().upsertAll(upserts)
         }
         if (Bookmarks in parts && snapshot.bookmarks != previous.bookmarks) {
+            val current = db.bookmarkDao().getAll()
+            if (current != previous.bookmarks) throw BackupConflictException()
             db.bookmarkDao().replaceAll(snapshot.bookmarks)
         }
         if (Profile in parts && (snapshot.profile != previous.profile || !snapshot.avatarBytes.contentEquals(previous.avatarBytes))) {
-            val safeAvatarName = if (snapshot.profile.avatarFileName != null && snapshot.avatarBytes != null) {
-                val name = sanitizeFileName(snapshot.profile.avatarFileName, DEFAULT_AVATAR_NAME)
-                withContext(Dispatchers.IO) {
-                    resolveSafeAvatarFile(name, accountId).writeBytes(snapshot.avatarBytes)
-                }
-                name
-            } else if (snapshot.profile.avatarFileName == null) {
-                val existing = db.userProfileDao().get()
-                if (existing?.avatarFileName != null) {
-                    withContext(Dispatchers.IO) {
-                        runCatching { resolveSafeAvatarFile(existing.avatarFileName, accountId).delete() }
-                    }
-                }
-                null
+            val name = snapshot.profile.avatarFileName
+            if (name != null) {
+                writeImage(resolveSafeAvatarFile(name, accountId), requireNotNull(snapshot.avatarBytes))
             } else {
-                sanitizeFileName(snapshot.profile.avatarFileName, DEFAULT_AVATAR_NAME)
+                previous.profile.avatarFileName?.let { getAvatarFile(it, accountId)?.delete() }
             }
-            val cleanNickname = snapshot.profile.nickname.ifBlank { "Yuuka" }
             db.userProfileDao().upsert(
                 UserProfileEntity(
                     id = 1,
-                    nickname = cleanNickname,
+                    nickname = snapshot.profile.nickname.ifBlank { "Yuuka" },
                     bio = snapshot.profile.bio,
-                    avatarFileName = safeAvatarName,
+                    avatarFileName = name,
                     updatedAt = snapshot.profile.updatedAt,
-                ),
-            )
-            val regAcc = registryDb.accountDao().getById(accountId)
-            registryDb.accountDao().upsert(
-                AccountEntity(
-                    id = accountId,
-                    nickname = cleanNickname,
-                    bio = snapshot.profile.bio,
-                    avatarFileName = safeAvatarName,
-                    position = regAcc?.position ?: 0,
-                    createdAt = regAcc?.createdAt ?: snapshot.profile.updatedAt,
-                    updatedAt = snapshot.profile.updatedAt,
-                    deletedAt = null,
                 ),
             )
         }
         if (Userscripts in parts && snapshot.userscripts != previous.userscripts) {
+            if (db.userscriptDao().getAll() != previous.userscripts) throw BackupConflictException()
             db.userscriptDao().replaceAll(snapshot.userscripts)
         }
         if (Home in parts) {
             db.quickDialDao().applySync(previous.quickDials, snapshot.quickDials)
             db.settingDao().upsert(SettingEntity(KEY_QUICK_DIAL_SEEDED, "true"))
-
-            withContext(Dispatchers.IO) {
-                settingsMutex.withLock {
-                    val current = getCurrentSettings(accountId)
-                    val updated = current.wallpapers.toMutableMap()
-                    val changed = (snapshot.wallpapers.keys + previous.wallpapers.keys).mapNotNull { slot ->
-                        val before = previous.wallpapers[slot]
-                        val image = snapshot.wallpapers[slot]
-                        if (image == before || current.wallpapers[slot]?.updatedAt != before?.meta?.updatedAt) null
-                        else slot to (image ?: SyncedWallpaper(HomeWallpaperSyncPayload(null, 0, slot), null))
-                    }
-                    if (changed.isEmpty()) return@withLock
-                    for ((slot, image) in changed) {
-                        val meta = image.meta
-                        image.bytes?.let { writeWallpaper(resolveSafeWallpaperFile(slot.fileName, accountId), it) }
-                        updated[slot] = HomeWallpaper(meta.fileName, meta.updatedAt, meta.opacity)
-                    }
-                    persistSettingsDiff(accountId, current, current.copy(wallpapers = updated), System.currentTimeMillis())
-                    for ((slot, image) in changed) {
-                        wallpaperSource(accountId, slot).delete()
-                        if (image.meta.fileName == null) getWallpaperFile(current.wallpapers[slot]?.fileName, accountId)?.delete()
-                    }
-                }
+            val current = getCurrentSettings(accountId)
+            val updated = current.wallpapers.toMutableMap()
+            for (slot in snapshot.wallpapers.keys + previous.wallpapers.keys) {
+                val before = previous.wallpapers[slot]
+                val image = snapshot.wallpapers[slot]
+                if (image == before || current.wallpapers[slot]?.updatedAt != before?.meta?.updatedAt) continue
+                val meta = image?.meta ?: HomeWallpaperSyncPayload(null, 0, slot)
+                image?.bytes?.let { writeImage(resolveSafeWallpaperFile(slot.fileName, accountId), it) }
+                updated[slot] = HomeWallpaper(meta.fileName, meta.updatedAt, meta.opacity)
+                wallpaperSource(accountId, slot).delete()
+                if (meta.fileName == null) getWallpaperFile(current.wallpapers[slot]?.fileName, accountId)?.delete()
+            }
+            if (updated != current.wallpapers) {
+                persistSettingsDiff(accountId, current, current.copy(wallpapers = updated), System.currentTimeMillis())
             }
         }
         if (History in parts && snapshot.history != previous.history) {
+            val current = db.historyDao().getAll().map { it.copy(id = 0L) }
+            if (current != previous.history) throw BackupConflictException()
             db.historyDao().replaceAll(snapshot.history)
         }
     }

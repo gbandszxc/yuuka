@@ -100,22 +100,11 @@
     <string name="pw_error_unlock_before_sync">请先解锁本机密码库再同步</string>
 
     <string name="repo_account_not_found">账号不存在</string>
-    <string name="repo_cloud_account_deleted">云端账号已删除，请先同步</string>
     <string name="repo_default_account_name">账号 %1$d</string>
     <string name="repo_new_folder">新建文件夹</string>
     <string name="webdav_error_not_configured">请先配置 WebDAV 服务器</string>
     <string name="webdav_error_empty_url">WebDAV 服务器地址为空</string>
     <string name="webdav_error_connection_failed">WebDAV 连接失败</string>
-    <string name="webdav_error_sync_failed">WebDAV 同步失败</string>
-    <string name="webdav_error_vault_sync_failed">密码库同步失败，请检查网络与云端文件</string>
-    <string name="webdav_sync_summary_multi">同步完成 (%1$d 个账号，上传 %2$d 项，下载 %3$d 项)</string>
-    <string name="webdav_sync_summary_single">同步完成 (上传 %1$d 项，下载 %2$d 项)</string>
-    <plurals name="webdav_upload_summary">
-        <item quantity="other">已上传备份 (%1$d 项)</item>
-    </plurals>
-    <plurals name="webdav_restore_summary">
-        <item quantity="other">已从云端恢复 (%1$d 项)</item>
-    </plurals>
 
     <string name="webdav_conn_success_http">连接成功 (HTTP %1$d)</string>
     <string name="webdav_conn_success_create_dir">连接成功，同步目录将在首次同步时自动创建</string>

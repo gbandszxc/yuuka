@@ -833,7 +833,7 @@ internal fun PasswordGlassField(
 }
 
 internal fun formatSyncTime(millis: Long, locale: Locale): String {
-    val pattern = DateFormat.getBestDateTimePattern(locale, "yMMMdHHmm")
+    val pattern = DateFormat.getBestDateTimePattern(locale, "yMMMdHHmmss")
     val formatter = DateTimeFormatter.ofPattern(pattern, locale)
     return Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(formatter)
 }

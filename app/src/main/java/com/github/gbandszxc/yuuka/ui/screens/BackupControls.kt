@@ -74,7 +74,9 @@ private sealed class BackupPanel(val title: Int) {
     data object Overwrite : BackupPanel(R.string.backup_overwrite)
     data object Export : BackupPanel(R.string.backup_export)
     class Restore(val data: BackupPreview, val cloud: Boolean, val conflict: Boolean = false) : BackupPanel(R.string.backup_preview)
-    class Conflict(val change: GenerationChangedException) : BackupPanel(R.string.backup_changed)
+    class Conflict(val change: GenerationChangedException) : BackupPanel(
+        if (change.restoredLocally) R.string.snapshot_local_restore else R.string.backup_changed,
+    )
 }
 
 private class ExportOptions(val tabs: Boolean, val vault: Boolean, val password: String?)
@@ -273,6 +275,14 @@ internal fun BackupControls(
                         GlassButton(stringResource(R.string.backup_keep_merge), {
                             perform { finish(backups.sync(it, acceptGeneration = remote.id)) }
                         }, Modifier.fillMaxWidth(), GlassButtonTone.Tonal)
+                        if (current.change.restoredLocally) {
+                            GlassButton(stringResource(R.string.backup_overwrite), {
+                                perform {
+                                    cloud = backups.list()
+                                    panel = BackupPanel.Overwrite
+                                }
+                            }, Modifier.fillMaxWidth(), GlassButtonTone.Danger)
+                        }
                     }
                     current is BackupPanel.Restore -> RestoreForm(current) { ids, parts, replace, publish ->
                         perform { password ->

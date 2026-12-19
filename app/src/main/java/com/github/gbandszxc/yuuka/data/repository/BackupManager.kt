@@ -146,18 +146,19 @@ class BackupManager internal constructor(
         val parts = settings.syncParts() + if (includeTabs) setOf(Tabs) else emptySet()
         val index = cloud.list(config)
         val head = index.backups.firstOrNull()
-        val local = BackupBundle(System.currentTimeMillis(), device, repo.backupAccounts(parts))
         val generation = meta.getValue(config.endpoint())
         if (!overwrite && head != null && generation != null && generation != index.generation && accepted != head.id) {
-            throw GenerationChangedException(head, local.counts())
+            val local = BackupBundle(System.currentTimeMillis(), device, repo.backupAccounts(head.counts.keys))
+            throw GenerationChangedException(head, local.counts(), generation == LOCAL_RESTORE)
         }
+        val local = BackupBundle(System.currentTimeMillis(), device, repo.backupAccounts(parts))
         val remote = head?.let { remote(config, it, password) }
         val combined = local.copy(accounts = syncAccounts(local.accounts, remote?.accounts.orEmpty(), overwrite))
         val changed = manual || combined.accounts != remote?.accounts
         val next = if (changed) {
             publish(config, index, combined, newPassword ?: password.takeIf { head?.encrypted == true }, manual, overwrite)
         } else index
-        if (!overwrite) repo.applyBackup(combined.accounts, local.accounts, parts - Tabs)
+        if (!manual) repo.applyBackup(combined.accounts, local.accounts, parts - Tabs)
         meta.upsert(RegistryMetaEntity(config.endpoint(), next.generation))
         var vaultPending = false
         if (!manual) for (account in combined.active) {
@@ -285,13 +286,27 @@ class BackupManager internal constructor(
                 publish(config, index, bundle, currentPassword.takeIf { head.encrypted }, manual = true, reset = true)
             } else index
             repo.applyBackup(updates, local, parts)
-            if (publish || head.id == id && preview.bundle.active.all { it.record.id in accountIds && (it.parts intersect standardParts).all(parts::contains) }) {
+            val complete = preview.bundle.active.all {
+                it.record.id in accountIds && (it.parts intersect standardParts).all(parts::contains)
+            }
+            if (publish || head.id == id && complete) {
                 meta.upsert(RegistryMetaEntity(config.endpoint(), next.generation))
+            } else if (replace && head.id != id && parts.any { it in standardParts }) {
+                meta.upsert(RegistryMetaEntity(config.endpoint(), LOCAL_RESTORE))
             }
             result(requireNotNull(repo.backupConfig().get()), R.string.snapshot_restored)
         } else {
             repo.applyBackup(updates, local, parts)
+            if (replace && parts.any { it in standardParts }) {
+                repo.getResolvedWebDavCredentials()?.let {
+                    meta.upsert(RegistryMetaEntity(it.endpoint(), LOCAL_RESTORE))
+                }
+            }
             SyncResult(true, context.getString(R.string.snapshot_restored))
         }.also { discardPreview(id) }
+    }
+
+    private companion object {
+        const val LOCAL_RESTORE = "local-restore"
     }
 }

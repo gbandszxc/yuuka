@@ -188,13 +188,6 @@ object WebDavSyncEngine {
         return merged.values.sortedWith(compareBy<QuickDialEntity>({ it.position }, { it.id }))
     }
 
-    fun mergeWallpaper(
-        local: HomeWallpaperSyncPayload,
-        remote: HomeWallpaperSyncPayload,
-    ): HomeWallpaperSyncPayload {
-        return if (remote.updatedAt > local.updatedAt) remote else local
-    }
-
     fun mergeHistory(
         local: List<HistoryEntity>,
         remote: List<HistoryEntity>,

@@ -100,24 +100,11 @@
     <string name="pw_error_unlock_before_sync">Unlock the local vault before syncing</string>
 
     <string name="repo_account_not_found">Account not found</string>
-    <string name="repo_cloud_account_deleted">This account was deleted in the cloud. Sync first.</string>
     <string name="repo_default_account_name">Account %1$d</string>
     <string name="repo_new_folder">New Folder</string>
     <string name="webdav_error_not_configured">Configure a WebDAV server first</string>
     <string name="webdav_error_empty_url">WebDAV server URL is empty</string>
     <string name="webdav_error_connection_failed">WebDAV connection failed</string>
-    <string name="webdav_error_sync_failed">WebDAV sync failed</string>
-    <string name="webdav_error_vault_sync_failed">Password vault sync failed. Check your network and cloud files.</string>
-    <string name="webdav_sync_summary_multi">Sync complete (%1$d accounts, %2$d uploaded, %3$d downloaded)</string>
-    <string name="webdav_sync_summary_single">Sync complete (%1$d uploaded, %2$d downloaded)</string>
-    <plurals name="webdav_upload_summary">
-        <item quantity="one">Backup uploaded (%1$d item)</item>
-        <item quantity="other">Backup uploaded (%1$d items)</item>
-    </plurals>
-    <plurals name="webdav_restore_summary">
-        <item quantity="one">Restored from cloud (%1$d item)</item>
-        <item quantity="other">Restored from cloud (%1$d items)</item>
-    </plurals>
 
     <string name="webdav_conn_success_http">Connected (HTTP %1$d)</string>
     <string name="webdav_conn_success_create_dir">Connected; sync folder will be created on first sync</string>
