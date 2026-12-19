@@ -2,6 +2,7 @@ package com.github.gbandszxc.yuuka.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,17 +87,17 @@ private typealias Operation = suspend (String?) -> Unit
 internal fun BackupControls(
     backups: BackupManager,
     config: WebDavConfigSummary?,
-    unsaved: Boolean,
-    busy: Boolean,
-    onResult: (SyncResult) -> Unit,
+    onConfigure: () -> Unit,
     onShowToast: (String) -> Unit,
-    syncHeader: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
     var cloud by remember(config?.serverUrl, config?.username, config?.remotePath) {
         mutableStateOf<List<BackupSummary>?>(null)
+    }
+    var liveResult by remember(config?.serverUrl, config?.username, config?.remotePath) {
+        mutableStateOf<SyncResult?>(null)
     }
     var panel by remember { mutableStateOf<BackupPanel?>(null) }
     var working by remember { mutableStateOf(false) }
@@ -109,7 +110,7 @@ internal fun BackupControls(
     }
 
     fun perform(password: String? = null, operation: Operation) {
-        if (working || busy) return
+        if (working) return
         working = true
         error = null
         retry = null
@@ -132,20 +133,13 @@ internal fun BackupControls(
     }
 
     fun finish(result: SyncResult, remote: Boolean = true) {
-        if (remote) onResult(result)
+        if (remote) liveResult = result
         if (result.success) {
             if (remote) cloud = null
             panel = null
             onShowToast(result.message)
         } else {
             error = result.message
-        }
-    }
-
-    fun useCloud(action: () -> Unit) {
-        when {
-            config == null || unsaved -> onShowToast(context.getString(R.string.sync_error_save_config_first))
-            !busy -> action()
         }
     }
 
@@ -173,32 +167,45 @@ internal fun BackupControls(
             }
         }
     }
-    if (config != null) {
-        GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
-            syncHeader()
-            Spacer(Modifier.height(YuukaSpacing.md))
-            GlassButton(
-                stringResource(if (working) R.string.sync_in_progress else R.string.sync_now),
-                { useCloud { perform { finish(backups.sync(it)) } } },
-                Modifier.fillMaxWidth(), enabled = !busy && !working,
-            )
-        }
-    }
+    val canSync = config != null && !working
     GlassCard {
-        CardHeading(stringResource(R.string.backup_heading), Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
+        CardHeading(stringResource(R.string.backup_heading), Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp))
         SettingActionRow(
-            YuukaIcons.CloudSync, stringResource(R.string.backup_cloud), { useCloud(::listCloud) },
-            valueBadge = if (config == null) stringResource(R.string.sync_not_configured) else cloud?.let { "${it.size}/3" },
+            YuukaIcons.Sliders, stringResource(R.string.sync_server_config), onConfigure,
+            modifier = Modifier.padding(horizontal = YuukaSpacing.sm).clip(YuukaShapes.control).background(colors.accentSoft),
+            valueBadge = stringResource(config?.let { AppLocale.webDavPresetNameRes(it.presetId) } ?: R.string.sync_not_configured),
+            enabled = !working,
+        )
+        SettingActionRow(
+            YuukaIcons.CloudSync, stringResource(R.string.backup_cloud), ::listCloud,
+            valueBadge = cloud?.let { "${it.size}/3" }, enabled = canSync,
         )
         HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
-        SettingActionRow(YuukaIcons.Download, stringResource(R.string.backup_export), {
-            if (!busy) panel = BackupPanel.Export
-        })
+        SettingActionRow(YuukaIcons.Download, stringResource(R.string.backup_export), { panel = BackupPanel.Export })
         HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
         SettingActionRow(YuukaIcons.Archive, stringResource(R.string.backup_import), {
-            if (!busy) runCatching { pick.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }
+            runCatching { pick.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }
                 .onFailure { onShowToast(context.getString(R.string.toast_file_picker_failed)) }
         })
+        HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
+        Column(Modifier.padding(YuukaSpacing.lg), verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+            config?.lastSyncAt?.let { time ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(stringResource(R.string.sync_last_sync), color = colors.textSecondary, style = YuukaType.label)
+                    Text(formatSyncTime(time, AppLocale.activeLocale(context)), color = colors.textSecondary, style = YuukaType.label)
+                }
+            }
+            val message = liveResult?.message ?: config?.lastSyncStatus
+            if (!message.isNullOrBlank()) {
+                Text(message, color = if (liveResult?.success == false) colors.danger else colors.textPrimary, style = YuukaType.body)
+            }
+            GlassButton(
+                stringResource(if (working) R.string.sync_in_progress else R.string.sync_now),
+                { perform { finish(backups.sync(it)) } },
+                Modifier.fillMaxWidth(), enabled = canSync, leadingIcon = YuukaIcons.Refresh,
+                tone = if (canSync) GlassButtonTone.Primary else GlassButtonTone.Tonal,
+            )
+        }
     }
 
     val current = panel

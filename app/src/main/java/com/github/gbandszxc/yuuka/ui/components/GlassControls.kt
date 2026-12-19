@@ -718,13 +718,15 @@ fun SettingActionRow(
     valueBadge: String? = null,
     iconTint: Color = LocalYuukaColors.current.accent,
     showChevron: Boolean = true,
+    enabled: Boolean = true,
 ) {
     val colors = LocalYuukaColors.current
+    val tint = if (enabled) iconTint else colors.textMuted
     Row(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -732,20 +734,20 @@ fun SettingActionRow(
             modifier = Modifier
                 .size(34.dp)
                 .clip(YuukaShapes.chip)
-                .background(iconTint.copy(alpha = 0.14f)),
+                .background(tint.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = iconTint,
+                tint = tint,
                 modifier = Modifier.size(18.dp),
             )
         }
         Spacer(Modifier.width(YuukaSpacing.md))
         Text(
             text = title,
-            color = colors.textPrimary,
+            color = if (enabled) colors.textPrimary else colors.textMuted,
             style = YuukaType.bodyMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

@@ -12,7 +12,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -71,6 +70,7 @@ import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCard
+import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
@@ -191,73 +191,7 @@ fun ProfileSyncContent(
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
 
     var editing by remember(activeAccount.id) { mutableStateOf(false) }
-    val defaultPreset = WebDavPresets.all.first()
-    val draftUrlsByPreset = remember { mutableStateMapOf<String, String>() }
-    val configured = webDavSummary != null
-    val savedSnapshot = remember(webDavSummary) {
-        webDavSummary?.copy(presetId = WebDavPresets.byId(webDavSummary.presetId).id)
-    }
-    var presetId by remember(configured) { mutableStateOf(savedSnapshot?.presetId ?: defaultPreset.id) }
-    var serverUrl by remember(configured) { mutableStateOf(savedSnapshot?.serverUrl ?: defaultPreset.defaultUrl) }
-    var remotePath by remember(configured) { mutableStateOf(savedSnapshot?.remotePath ?: defaultPreset.defaultRemotePath) }
-    var username by remember(configured) { mutableStateOf(savedSnapshot?.username.orEmpty()) }
-    var password by remember(configured) { mutableStateOf("") }
-    var showPassword by remember(password.isEmpty()) { mutableStateOf(false) }
-    var syncSettings by remember(configured) { mutableStateOf(savedSnapshot?.syncSettings ?: true) }
-    var syncBookmarks by remember(configured) { mutableStateOf(savedSnapshot?.syncBookmarks ?: true) }
-    var syncProfile by remember(configured) { mutableStateOf(savedSnapshot?.syncProfile ?: true) }
-    var syncUserscripts by remember(configured) { mutableStateOf(savedSnapshot?.syncUserscripts ?: true) }
-    var syncHome by remember(configured) { mutableStateOf(savedSnapshot?.syncHome ?: true) }
-    var syncHistory by remember(configured) { mutableStateOf(savedSnapshot?.syncHistory ?: true) }
-    var isBusy by remember { mutableStateOf(false) }
-    var liveResult by remember { mutableStateOf<SyncResult?>(null) }
-
-    val hasSavedPassword = savedSnapshot?.hasPassword == true &&
-        savedSnapshot.serverUrl == serverUrl.trim() && savedSnapshot.username == username.trim()
-
-    val selectedPreset = remember(presetId) { WebDavPresets.byId(presetId) }
-    val normalizedRemotePath = remotePath.trim().ifEmpty { "Yuuka" }
-    val hasUnsavedWebDav = remember(
-        savedSnapshot,
-        presetId,
-        serverUrl,
-        normalizedRemotePath,
-        username,
-        password,
-        syncSettings,
-        syncBookmarks,
-        syncProfile,
-        syncUserscripts,
-        syncHome,
-        syncHistory,
-    ) {
-        val base = savedSnapshot
-        if (base == null) {
-            presetId != defaultPreset.id ||
-                serverUrl.trim() != defaultPreset.defaultUrl ||
-                normalizedRemotePath != defaultPreset.defaultRemotePath ||
-                username.trim().isNotEmpty() ||
-                password.isNotEmpty() ||
-                !syncSettings ||
-                !syncBookmarks ||
-                !syncProfile ||
-                !syncUserscripts ||
-                !syncHome ||
-                !syncHistory
-        } else {
-            base.presetId != presetId ||
-                base.serverUrl.trim() != serverUrl.trim() ||
-                base.remotePath.trim().ifEmpty { "Yuuka" } != normalizedRemotePath ||
-                base.username.trim() != username.trim() ||
-                password.isNotEmpty() ||
-                base.syncSettings != syncSettings ||
-                base.syncBookmarks != syncBookmarks ||
-                base.syncProfile != syncProfile ||
-                base.syncUserscripts != syncUserscripts ||
-                base.syncHome != syncHome ||
-                base.syncHistory != syncHistory
-        }
-    }
+    var configuring by remember { mutableStateOf(false) }
 
     val avatarPicker = rememberAvatarPicker { bytes ->
         onSaveAvatarBytes(bytes, "avatar.webp")
@@ -343,7 +277,7 @@ fun ProfileSyncContent(
             androidx.compose.runtime.key(activeAccount.id) {
                 PasswordManagerSetting(
                     account = activeAccount.id,
-                    configured = webDavSummary != null && !hasUnsavedWebDav,
+                    configured = webDavSummary != null,
                     onShowToast = onShowToast,
                 )
             }
@@ -408,63 +342,149 @@ fun ProfileSyncContent(
             }
         }
 
-        val syncTitle: @Composable () -> Unit = {
-            val error = liveResult?.success == false
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-            ) {
-                CardHeading(
-                    stringResource(R.string.sync_webdav_heading),
-                    Modifier.align(Alignment.CenterVertically).padding(end = YuukaSpacing.sm),
-                )
-                ValueChip(
-                    text = when {
-                        hasUnsavedWebDav -> stringResource(R.string.sync_unsaved)
-                        error -> stringResource(R.string.sync_error)
-                        webDavSummary == null -> stringResource(R.string.sync_not_configured)
-                        else -> stringResource(AppLocale.webDavPresetNameRes(selectedPreset.id))
-                    },
-                    tint = if (error) colors.dangerSoft else colors.accentSoft,
-                    textColor = if (error) colors.danger else colors.accent,
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                )
-            }
-        }
-
         BackupControls(
             backups = backups,
             config = webDavSummary,
-            unsaved = hasUnsavedWebDav,
-            busy = isBusy,
-            onResult = { liveResult = it },
+            onConfigure = { configuring = true },
             onShowToast = onShowToast,
-        ) {
-            syncTitle()
-            webDavSummary?.lastSyncAt?.let { time ->
-                Spacer(Modifier.height(YuukaSpacing.sm))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(stringResource(R.string.sync_last_sync), color = colors.textSecondary, style = YuukaType.label)
-                    Text(formatSyncTime(time, AppLocale.activeLocale(context)), color = colors.textSecondary, style = YuukaType.label)
-                }
-            }
-            val message = liveResult?.message ?: webDavSummary?.lastSyncStatus
-            if (!message.isNullOrBlank()) {
-                Spacer(Modifier.height(YuukaSpacing.xs))
-                Text(
-                    text = message,
-                    color = if (liveResult?.success == false) colors.danger else colors.textPrimary,
-                    style = YuukaType.body,
-                )
-            }
+        )
+        if (configuring) {
+            WebDavConfigDialog(
+                webDavSummary, onSaveWebDavConfig, onClearWebDavConfig, onTestWebDav, onShowToast,
+                onDismiss = { configuring = false },
+            )
         }
 
-        GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
-            if (webDavSummary == null) syncTitle() else CardHeading(stringResource(R.string.sync_server_config))
-            Spacer(Modifier.height(YuukaSpacing.md))
+        Spacer(Modifier.navigationBarsPadding())
+    }
+
+    if (switchingAccount) {
+        AccountSwitcherDialog(
+            accounts = accounts,
+            activeAccount = activeAccount,
+            onSelectAccount = onSwitchAccount,
+            onCreateAccount = { showCreateAccountDialog = true },
+            onDismiss = { switchingAccount = false },
+        )
+    }
+
+    CreateAccountDialog(
+        visible = showCreateAccountDialog,
+        onDismiss = { showCreateAccountDialog = false },
+        onCreate = { newName, avatar ->
+            showCreateAccountDialog = false
+            scope.launch {
+                onCreateAccount(newName, avatar)
+            }
+        },
+    )
+
+    GlassDialog(
+        visible = showDeleteAccountDialog,
+        onDismissRequest = { showDeleteAccountDialog = false },
+    ) {
+        Text(
+            stringResource(R.string.profile_delete_account_title),
+            color = colors.textPrimary,
+            style = YuukaType.headline,
+        )
+        Spacer(Modifier.height(YuukaSpacing.md))
+        Text(
+            text = stringResource(R.string.profile_delete_account_body, activeAccount.nickname),
+            color = colors.textSecondary,
+            style = YuukaType.body,
+        )
+        Spacer(Modifier.height(YuukaSpacing.xl))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+        ) {
+            GlassButton(
+                text = stringResource(R.string.common_cancel),
+                tone = GlassButtonTone.Tonal,
+                onClick = { showDeleteAccountDialog = false },
+                modifier = Modifier.weight(1f),
+            )
+            GlassButton(
+                text = stringResource(R.string.common_delete),
+                tone = GlassButtonTone.Danger,
+                onClick = {
+                    val targetId = activeAccount.id
+                    showDeleteAccountDialog = false
+                    scope.launch {
+                        onDeleteAccount(targetId)
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WebDavConfigDialog(
+    webDavSummary: WebDavConfigSummary?,
+    onSaveWebDavConfig: suspend (
+        presetId: String,
+        serverUrl: String,
+        remotePath: String,
+        username: String,
+        password: String?,
+        syncSettings: Boolean,
+        syncBookmarks: Boolean,
+        syncProfile: Boolean,
+        syncUserscripts: Boolean,
+        syncHome: Boolean,
+        syncHistory: Boolean,
+    ) -> Unit,
+    onClearWebDavConfig: suspend () -> Unit,
+    onTestWebDav: suspend (ResolvedWebDavCredentials) -> SyncResult,
+    onShowToast: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val colors = LocalYuukaColors.current
+    val scope = rememberCoroutineScope()
+    val defaultPreset = WebDavPresets.all.first()
+    val draftUrlsByPreset = remember { mutableStateMapOf<String, String>() }
+    val savedSnapshot = remember(webDavSummary) {
+        webDavSummary?.copy(presetId = WebDavPresets.byId(webDavSummary.presetId).id)
+    }
+    var presetId by remember { mutableStateOf(savedSnapshot?.presetId ?: defaultPreset.id) }
+    var serverUrl by remember { mutableStateOf(savedSnapshot?.serverUrl ?: defaultPreset.defaultUrl) }
+    var remotePath by remember { mutableStateOf(savedSnapshot?.remotePath ?: defaultPreset.defaultRemotePath) }
+    var username by remember { mutableStateOf(savedSnapshot?.username.orEmpty()) }
+    var password by remember { mutableStateOf("") }
+    var showPassword by remember(password.isEmpty()) { mutableStateOf(false) }
+    var syncSettings by remember { mutableStateOf(savedSnapshot?.syncSettings ?: true) }
+    var syncBookmarks by remember { mutableStateOf(savedSnapshot?.syncBookmarks ?: true) }
+    var syncProfile by remember { mutableStateOf(savedSnapshot?.syncProfile ?: true) }
+    var syncUserscripts by remember { mutableStateOf(savedSnapshot?.syncUserscripts ?: true) }
+    var syncHome by remember { mutableStateOf(savedSnapshot?.syncHome ?: true) }
+    var syncHistory by remember { mutableStateOf(savedSnapshot?.syncHistory ?: true) }
+    var isBusy by remember { mutableStateOf(false) }
+    var testResult by remember(serverUrl, remotePath, username, password) { mutableStateOf<SyncResult?>(null) }
+
+    val hasSavedPassword = savedSnapshot?.hasPassword == true &&
+        savedSnapshot.serverUrl == serverUrl.trim() && savedSnapshot.username == username.trim()
+
+    val selectedPreset = remember(presetId) { WebDavPresets.byId(presetId) }
+    val normalizedRemotePath = remotePath.trim().ifEmpty { "Yuuka" }
+
+    GlassDialog(true, { if (!isBusy) onDismiss() }, secure = true) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            CardHeading(stringResource(R.string.sync_server_config), Modifier.weight(1f))
+            if (isBusy) {
+                CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+            } else {
+                GlassCircleButton(YuukaIcons.Close, stringResource(R.string.common_close), onDismiss, size = 36.dp)
+            }
+        }
+        Spacer(Modifier.height(YuukaSpacing.sm))
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val columns = if (maxWidth >= 440.dp) 4 else 2
+                val columns = if (maxWidth >= 400.dp) 4 else 2
                 FlowRow(maxItemsInEachRow = columns) {
                     WebDavPresets.all.forEach { preset ->
                         val selected = preset.id == presetId
@@ -538,99 +558,6 @@ fun ProfileSyncContent(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            if (isBusy) {
-                Spacer(Modifier.height(YuukaSpacing.sm))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = YuukaSpacing.xs),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircularProgressIndicator(
-                        color = colors.accent,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(YuukaSpacing.sm))
-                    Text(
-                        text = stringResource(R.string.sync_communicating),
-                        color = colors.textSecondary,
-                        style = YuukaType.label,
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(YuukaSpacing.md))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-            ) {
-                GlassButton(
-                    text = stringResource(R.string.sync_test_connection),
-                    tone = GlassButtonTone.Tonal,
-                    enabled = !isBusy,
-                    onClick = {
-                        if (serverUrl.trim().isEmpty()) {
-                            onShowToast(context.getString(R.string.sync_error_server_url_required))
-                            return@GlassButton
-                        }
-                        scope.launch {
-                            isBusy = true
-                            val result = onTestWebDav(
-                                ResolvedWebDavCredentials(
-                                    serverUrl = serverUrl.trim(),
-                                    remotePath = normalizedRemotePath,
-                                    username = username.trim(),
-                                    password = password,
-                                ),
-                            )
-                            liveResult = result
-                            isBusy = false
-                            onShowToast(result.message)
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                GlassButton(
-                    text = stringResource(R.string.sync_save_config),
-                    tone = if (hasUnsavedWebDav || webDavSummary == null) {
-                        GlassButtonTone.Primary
-                    } else {
-                        GlassButtonTone.Tonal
-                    },
-                    enabled = !isBusy,
-                    onClick = {
-                        if (serverUrl.trim().isEmpty()) {
-                            onShowToast(context.getString(R.string.sync_error_server_url_required))
-                            return@GlassButton
-                        }
-                        scope.launch {
-                            onSaveWebDavConfig(
-                                presetId,
-                                serverUrl.trim(),
-                                normalizedRemotePath,
-                                username.trim(),
-                                password.ifEmpty { null },
-                                syncSettings,
-                                syncBookmarks,
-                                syncProfile,
-                                syncUserscripts,
-                                syncHome,
-                                syncHistory,
-                            )
-                            password = ""
-                            draftUrlsByPreset.clear()
-                            onShowToast(context.getString(R.string.sync_config_saved))
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
-        GlassCard {
             CardHeading(
                 stringResource(R.string.sync_content_heading),
                 Modifier.padding(start = YuukaSpacing.lg, top = YuukaSpacing.lg, bottom = YuukaSpacing.xs),
@@ -676,98 +603,79 @@ fun ProfileSyncContent(
                 checked = syncUserscripts,
                 onCheckedChange = { syncUserscripts = it },
             )
-        }
-
-        if (webDavSummary != null) {
-            var confirmingClear by remember(activeAccount.id) { mutableStateOf(false) }
-            GlassButton(
-                text = stringResource(R.string.sync_clear_config),
-                tone = GlassButtonTone.Danger,
-                enabled = !isBusy,
-                onClick = { confirmingClear = true },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (confirmingClear) {
-                DeleteConfirmDialog(
-                    title = stringResource(R.string.sync_clear_config_title),
-                    name = webDavSummary.serverUrl,
-                    confirmLabel = stringResource(R.string.common_clear),
-                    onDismiss = { confirmingClear = false },
-                    onConfirm = {
-                        confirmingClear = false
-                        scope.launch {
-                            onClearWebDavConfig()
-                            draftUrlsByPreset.clear()
-                            password = ""
-                            liveResult = null
-                            onShowToast(context.getString(R.string.sync_config_cleared))
-                        }
-                    },
+            if (webDavSummary != null) {
+                var confirmingClear by remember { mutableStateOf(false) }
+                GlassButton(
+                    text = stringResource(R.string.sync_clear_config),
+                    tone = GlassButtonTone.Danger,
+                    enabled = !isBusy,
+                    onClick = { confirmingClear = true },
+                    modifier = Modifier.fillMaxWidth(),
                 )
+                if (confirmingClear) {
+                    DeleteConfirmDialog(
+                        title = stringResource(R.string.sync_clear_config_title),
+                        name = webDavSummary.serverUrl,
+                        confirmLabel = stringResource(R.string.common_clear),
+                        onDismiss = { confirmingClear = false },
+                        onConfirm = {
+                            confirmingClear = false
+                            isBusy = true
+                            scope.launch {
+                                onClearWebDavConfig()
+                                onDismiss()
+                                onShowToast(context.getString(R.string.sync_config_cleared))
+                            }
+                        },
+                    )
+                }
             }
         }
-
-        Spacer(Modifier.navigationBarsPadding())
-    }
-
-    if (switchingAccount) {
-        AccountSwitcherDialog(
-            accounts = accounts,
-            activeAccount = activeAccount,
-            onSelectAccount = onSwitchAccount,
-            onCreateAccount = { showCreateAccountDialog = true },
-            onDismiss = { switchingAccount = false },
-        )
-    }
-
-    CreateAccountDialog(
-        visible = showCreateAccountDialog,
-        onDismiss = { showCreateAccountDialog = false },
-        onCreate = { newName, avatar ->
-            showCreateAccountDialog = false
-            scope.launch {
-                onCreateAccount(newName, avatar)
-            }
-        },
-    )
-
-    GlassDialog(
-        visible = showDeleteAccountDialog,
-        onDismissRequest = { showDeleteAccountDialog = false },
-    ) {
-        Text(
-            stringResource(R.string.profile_delete_account_title),
-            color = colors.textPrimary,
-            style = YuukaType.headline,
-        )
-        Spacer(Modifier.height(YuukaSpacing.md))
-        Text(
-            text = stringResource(R.string.profile_delete_account_body, activeAccount.nickname),
-            color = colors.textSecondary,
-            style = YuukaType.body,
-        )
-        Spacer(Modifier.height(YuukaSpacing.xl))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-        ) {
-            GlassButton(
-                text = stringResource(R.string.common_cancel),
-                tone = GlassButtonTone.Tonal,
-                onClick = { showDeleteAccountDialog = false },
-                modifier = Modifier.weight(1f),
+        testResult?.let {
+            Text(
+                it.message, Modifier.padding(top = YuukaSpacing.sm), style = YuukaType.label,
+                color = if (it.success) colors.accent else colors.danger,
             )
+        }
+        Spacer(Modifier.height(YuukaSpacing.md))
+        val ready = !isBusy && serverUrl.isNotBlank()
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
             GlassButton(
-                text = stringResource(R.string.common_delete),
-                tone = GlassButtonTone.Danger,
-                onClick = {
-                    val targetId = activeAccount.id
-                    showDeleteAccountDialog = false
+                stringResource(R.string.sync_test_connection),
+                {
+                    isBusy = true
                     scope.launch {
-                        onDeleteAccount(targetId)
+                        testResult = onTestWebDav(
+                            ResolvedWebDavCredentials(serverUrl.trim(), normalizedRemotePath, username.trim(), password),
+                        )
+                        isBusy = false
                     }
                 },
-                modifier = Modifier.weight(1f),
+                Modifier.weight(1f), tone = GlassButtonTone.Tonal, enabled = ready,
+            )
+            GlassButton(
+                stringResource(R.string.sync_save_config),
+                {
+                    isBusy = true
+                    scope.launch {
+                        onSaveWebDavConfig(
+                            presetId,
+                            serverUrl.trim(),
+                            normalizedRemotePath,
+                            username.trim(),
+                            password.ifEmpty { null },
+                            syncSettings,
+                            syncBookmarks,
+                            syncProfile,
+                            syncUserscripts,
+                            syncHome,
+                            syncHistory,
+                        )
+                        onShowToast(context.getString(R.string.sync_config_saved))
+                        onDismiss()
+                    }
+                },
+                Modifier.weight(1f), enabled = ready,
             )
         }
     }

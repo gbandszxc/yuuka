@@ -224,7 +224,6 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                                     requestedMode = true
                                     open(Panel.Unlock)
                                 }
-                                !configured -> error = context.getString(R.string.sync_error_save_config_first)
                                 !state.exists -> {
                                     requestedMode = true
                                     execute(preparing = true) { store.prepare(account) }
@@ -235,7 +234,7 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                         },
                         Modifier.fillMaxWidth(),
                         tone = if (state.enabled) GlassButtonTone.Primary else GlassButtonTone.Tonal,
-                        enabled = !busy,
+                        enabled = !busy && (configured || state.locked || state.enabled),
                     )
                 }
                 Panel.Saved -> {
