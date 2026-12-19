@@ -112,20 +112,38 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
                 catch { return false; }
               };
               const inputs = form => form ? [...form.elements] : [...document.querySelectorAll('input')];
-              const user = pw => {
-                const candidates = inputs(pw.form).filter(el => ['text','email','tel'].includes(el.type) &&
-                  el.autocomplete !== 'one-time-code' && (el.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING));
-                return candidates.find(el => el.autocomplete === 'username') ||
-                  candidates.filter(visible).reverse().find(el =>
-                    /email|user|account|phone|login|mobile/i.test([el.type,el.name,el.id].join(' '))) ||
-                  candidates.filter(visible).pop();
+              const hint = (el, name) => el.autocomplete?.split(/\s+/).includes(name);
+              const otp = el => hint(el, 'one-time-code') || /otp|captcha|verification.?code|验证码/i.test(
+                [el.name,el.id,el.placeholder].join(' '));
+              const account = el => hint(el,'username') || /email|user|account|phone|login|mobile/i.test(
+                [el.type,el.name,el.id].join(' '));
+              const user = (form, pw) => {
+                const fields = inputs(form).filter(el => ['text','email','tel'].includes(el.type) &&
+                  !otp(el) && (!pw || (el.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING)));
+                const shown = fields.filter(visible).reverse();
+                return shown.find(account) || fields.find(el => hint(el,'username') && el.value) ||
+                  (pw ? shown[0] : null);
               };
-              const save = (form, target) => {
+              let previous = '', until = 0;
+              const save = (form, target, button) => {
                 if (!safe(form)) return;
-                const fields = inputs(form).filter(el => el.type === 'password' && visible(el));
-                const pw = fields.length === 1 ? fields[0] : fields.find(el => el.autocomplete === 'current-password');
-                if (!pw?.value || !safe(pw.form) || (target && target !== pw)) return;
-                YuukaLogin.postMessage(JSON.stringify({user:user(pw)?.value || '', password:pw.value}));
+                const passwords = el => el.type === 'password' && visible(el) && !otp(el);
+                let fields = inputs(form).filter(passwords);
+                if (!fields.length && button && form) {
+                  fields = [...(button.closest('[role=dialog],dialog') || document).querySelectorAll('input')].filter(passwords);
+                }
+                const pw = fields.length === 1 ? fields[0] : fields.find(el => hint(el,'current-password'));
+                if (!pw) {
+                  const field = user(form);
+                  if (field?.value && !fields.length) {
+                    previous = field.value;
+                    until = performance.now() + 120000;
+                  }
+                  return;
+                }
+                if (!pw.value || !safe(pw.form) || (target && target !== pw)) return;
+                const username = user(pw.form, pw)?.value || (performance.now() < until ? previous : '');
+                YuukaLogin.postMessage(JSON.stringify({user:username, password:pw.value}));
               };
               const set = (el, value) => {
                 if (!el) return;
@@ -137,26 +155,29 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
                 const pw = event.target;
                 const button = pw.closest('button,input[type=submit],input[type=button],[role=button],a');
                 if (button) {
-                  const label = [button.innerText,button.value,button.getAttribute('aria-label'),button.id].join(' ');
-                  if (/登\s*[录錄入]|sign[\s_-]*in|log[\s_-]*in|ログイン|继续|continue/i.test(label)) {
-                    save(button.form || button.closest('form'));
+                  const label = [button.innerText,button.value,button.getAttribute('aria-label'),button.id,
+                    button.getAttribute('data-testid')].join(' ');
+                  if (/登\s*[录錄入]|sign[\s_-]*in|log[\s_-]*in|ログイン|继\s*续|下一步|\b(next|continue)\b/i.test(label)) {
+                    save(button.form || button.closest('form'), null, button);
                   }
                   return;
                 }
                 if (pw.type !== 'password' || pw.readOnly || !visible(pw) ||
-                    pw.autocomplete === 'new-password' || !safe(pw.form)) return;
+                    otp(pw) || hint(pw,'new-password') || !safe(pw.form)) return;
                 YuukaLogin.onmessage = event => {
                   if (controller.signal.aborted || !visible(pw) || pw.type !== 'password' || !safe(pw.form)) return;
                   const login = JSON.parse(event.data);
-                  const field = user(pw);
+                  const field = user(pw.form, pw);
                   if (visible(field) && !field.readOnly) set(field, login.user);
                   set(pw, login.password);
                 };
                 YuukaLogin.postMessage('fill');
               }, options);
               window.addEventListener('keydown', event => {
-                if (event.isTrusted && !event.isComposing && event.key === 'Enter' && event.target.type === 'password')
-                  save(event.target.form, event.target);
+                const field = event.target;
+                if (event.isTrusted && !event.isComposing && event.key === 'Enter' &&
+                    field instanceof HTMLInputElement && !otp(field) && (field.type === 'password' || account(field)))
+                  save(field.form, field);
               }, options);
               window.addEventListener('submit', event => {
                 if (event.isTrusted && event.target instanceof HTMLFormElement) save(event.target);
