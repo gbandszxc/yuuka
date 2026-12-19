@@ -568,7 +568,7 @@ private fun PhoneTopAddressBar(
 
 private fun BrowserWorkspaceState.hasBackTarget(): Boolean {
     val tab = activeTab ?: return false
-    return tab.canGoBack || (tab.openerTabId != null && tabs.any { it.id == tab.openerTabId })
+    return tab.canGoBack || tab.hasOpener(tabs)
 }
 
 @Composable
@@ -623,7 +623,7 @@ internal fun PhoneBottomDock(
                 modifier = button,
                 tint = if (isHome && state.homeWallpaperPath == null) colors.accent else iconTint,
             )
-            TabCountButton(state.tabs.size, isIncognito, onOpenTabSwitcher, button, iconTint)
+            TabCountButton(state.groupTabs.size, isIncognito, onOpenTabSwitcher, button, iconTint)
             Box(button) {
                 DockIconButton(YuukaIcons.MenuLines, stringResource(R.string.browser_menu), true, onOpenMenu, 22.dp, Modifier.fillMaxSize(), iconTint)
                 if (state.scriptUpdates > 0) {
@@ -677,7 +677,7 @@ private fun TabletTopChrome(
                 modifier = Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
             ) {
-                items(state.tabs, key = { it.id }) { tab ->
+                items(state.groupTabs, key = { it.id }) { tab ->
                     TabletTabPill(
                         tab = tab,
                         selected = tab.id == activeTab?.id,
@@ -817,7 +817,7 @@ private fun TabletTopChrome(
 
                     if (!isHome) DockIconButton(YuukaIcons.MenuDots, stringResource(R.string.browser_site_info_desc), true, onOpenSite)
                     TabCountButton(
-                        count = state.tabs.size,
+                        count = state.groupTabs.size,
                         isIncognito = isIncognito,
                         onClick = onOpenTabSwitcher,
                     )

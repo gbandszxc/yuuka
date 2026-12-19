@@ -381,6 +381,15 @@
     <string name="tabs_close_switcher">Close tab switcher</string>
     <string name="tabs_empty_incognito">No incognito tabs</string>
     <string name="tabs_empty_normal">No open tabs</string>
+    <string name="tabs_ungrouped">Ungrouped</string>
+    <string name="tabs_group_name">Group name</string>
+    <string name="tabs_group_exists">This name is already in use</string>
+    <string name="tabs_create_group">New group</string>
+    <string name="tabs_edit_group">Edit group</string>
+    <string name="tabs_move_group">Move to group</string>
+    <string name="tabs_ungroup">Ungroup and keep tabs</string>
+    <string name="help_faq_tab_groups_question">How do I group and move tabs?</string>
+    <string name="help_faq_tab_groups_answer">Tap the tab count, choose regular or incognito mode, then tap the folder with a plus sign to create a group. Tap a group to see its tabs. The plus button at the bottom opens a new tab in that group.\nIn either view, press and hold a tab to move it to an existing or new group. Tap the pencil on the selected group to rename it or move its tabs back to Ungrouped.\nRegular and incognito groups are separate. Groups in the same mode share website logins. Groups last for the current session and disappear when you close or move their last tab.</string>
 
     <string name="crop_avatar_title">Crop Avatar</string>
     <string name="crop_save_failed">Save failed. Try again.</string>

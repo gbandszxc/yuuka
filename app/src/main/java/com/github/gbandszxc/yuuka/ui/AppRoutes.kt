@@ -4,6 +4,7 @@ import android.view.View
 import android.webkit.WebView
 import com.github.gbandszxc.yuuka.browser.BrowserTabState
 import com.github.gbandszxc.yuuka.browser.SniffedMediaItem
+import com.github.gbandszxc.yuuka.browser.TabGroup
 import com.github.gbandszxc.yuuka.browser.WebJsDialogRequest
 import com.github.gbandszxc.yuuka.browser.WebLinkContextTarget
 import com.github.gbandszxc.yuuka.data.db.BookmarkEntity
@@ -54,7 +55,9 @@ data class BrowserWorkspaceState(
     val pendingLinkContext: WebLinkContextTarget?,
     val pendingJsDialog: WebJsDialogRequest?,
     val fullscreenVideoView: View?,
-)
+) {
+    val groupTabs = tabs.filter { it.group == activeTab?.group }
+}
 
 class BrowserWorkspaceActions(
     val onNavigateInput: (String) -> Unit,
@@ -64,6 +67,9 @@ class BrowserWorkspaceActions(
     val onStopLoading: () -> Unit,
     val onGoHome: () -> Unit,
     val onCreateTab: (url: String?, isIncognito: Boolean) -> Unit,
+    val onCreateTabInGroup: (TabGroup) -> Unit,
+    val onMoveTab: (String, TabGroup) -> Unit,
+    val onRenameGroup: (TabGroup, String) -> Unit,
     val onOpenInBackground: (String, Boolean) -> Unit,
     val onSelectTab: (String) -> Unit,
     val onCloseTab: (String) -> Unit,

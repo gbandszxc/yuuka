@@ -519,6 +519,11 @@ private fun YuukaRootHost(
                     onCreateTab = { url, isIncognito ->
                         app.tabManager.createTab(url = url, isIncognito = isIncognito, switchTo = true)
                     },
+                    onCreateTabInGroup = { group ->
+                        app.tabManager.createTab(isIncognito = group.isIncognito, groupName = group.name)
+                    },
+                    onMoveTab = app.tabManager::moveTab,
+                    onRenameGroup = app.tabManager::renameGroup,
                     onOpenInBackground = { url, isIncognito ->
                         app.tabManager.createTab(url, isIncognito = isIncognito, switchTo = false)
                         app.showToast(app.getString(R.string.toast_opened_in_background))

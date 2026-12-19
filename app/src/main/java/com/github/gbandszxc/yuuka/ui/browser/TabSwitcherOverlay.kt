@@ -19,6 +19,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.browser.BrowserTabState
+import com.github.gbandszxc.yuuka.browser.TabGroup
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
@@ -90,7 +92,7 @@ fun TabSwitcherOverlay(
     val motion = LocalYuukaMotion.current
     val listMode = state.settings.tabListMode
 
-    var filterMode by remember(visible) {
+    var filterMode by remember(visible, state.activeAccount.id) {
         mutableStateOf(
             if (state.activeTab?.isIncognito == true) {
                 TabFilterMode.Incognito
@@ -106,7 +108,38 @@ fun TabSwitcherOverlay(
 
     val normalTabs = remember(state.tabs) { state.tabs.filterNot { it.isIncognito } }
     val incognitoTabs = remember(state.tabs) { state.tabs.filter { it.isIncognito } }
-    val displayedTabs = (if (filterMode == TabFilterMode.Incognito) incognitoTabs else normalTabs).asReversed()
+    val incognito = filterMode == TabFilterMode.Incognito
+    val modeTabs = if (incognito) incognitoTabs else normalTabs
+    val groups = remember(modeTabs) { modeTabs.groupBy { it.group } }
+    val ungrouped = TabGroup(incognito)
+    var selected by remember(visible, state.activeAccount.id, filterMode) {
+        mutableStateOf(state.activeTab?.group)
+    }
+    val group = selected?.takeIf { it in groups }
+        ?: state.activeTab?.group?.takeIf { it in groups }
+        ?: modeTabs.firstOrNull()?.group ?: ungrouped
+    val displayedTabs = groups[group].orEmpty().asReversed()
+    var dialog by remember(visible, state.activeAccount.id, group) { mutableStateOf<GroupDialog?>(null) }
+    dialog?.let { request ->
+        TabGroupDialog(
+            request = request,
+            current = group,
+            groups = groups.keys,
+            onDismiss = { dialog = null },
+            onConfirm = { target ->
+                dialog = null
+                when (request) {
+                    GroupDialog.Create -> {
+                        actions.onCreateTabInGroup(target)
+                        onDismiss()
+                    }
+                    GroupDialog.Edit -> actions.onRenameGroup(group, target.name)
+                    is GroupDialog.Move -> actions.onMoveTab(request.tabId, target)
+                }
+                selected = target
+            },
+        )
+    }
     var confirmClose by remember(visible) { mutableStateOf(false) }
     if (confirmClose) {
         DeleteConfirmDialog(
@@ -154,7 +187,7 @@ fun TabSwitcherOverlay(
             BoxWithConstraints(
                 modifier = Modifier.fillMaxSize().yuukaSystemBarCutoutInsets(),
             ) {
-                val panelHeight = (maxHeight * 0.62f).coerceAtLeast(252.dp)
+                val panelHeight = (maxHeight * 0.62f + 52.dp).coerceAtLeast(320.dp).coerceAtMost(maxHeight)
                 Column(
                     modifier = Modifier.align(Alignment.BottomCenter)
                         .widthIn(max = 620.dp)
@@ -242,6 +275,13 @@ fun TabSwitcherOverlay(
                             size = 40.dp,
                         )
                     }
+                    TabGroupBar(
+                        groups = groups,
+                        current = group,
+                        onSelect = { selected = it },
+                        onCreate = { dialog = GroupDialog.Create },
+                        onEdit = { dialog = GroupDialog.Edit },
+                    )
                     if (displayedTabs.isEmpty()) {
                         Text(
                             text = stringResource(
@@ -263,10 +303,11 @@ fun TabSwitcherOverlay(
                                     onDismiss()
                                 },
                                 onClose = { actions.onCloseTab(tab.id) },
+                                onMove = { dialog = GroupDialog.Move(tab.id) },
                             )
                         }
                         val content = Modifier.weight(1f, fill = false).fillMaxWidth()
-                        androidx.compose.runtime.key(filterMode, listMode) {
+                        androidx.compose.runtime.key(group, listMode) {
                             if (listMode) {
                                 LazyColumn(
                                     state = rememberLazyListState(activeIndex),
@@ -277,7 +318,7 @@ fun TabSwitcherOverlay(
                                     items(displayedTabs, key = { it.id }) { cell(it) }
                                 }
                             } else {
-                                val rows = if (panelHeight >= 406.dp && displayedTabs.size > 1) 2 else 1
+                                val rows = if (panelHeight >= 456.dp && displayedTabs.size > 1) 2 else 1
                                 val columns = displayedTabs.chunked(rows)
                                 LazyRow(
                                     state = rememberLazyListState(activeIndex / rows),
@@ -302,7 +343,7 @@ fun TabSwitcherOverlay(
                         icon = YuukaIcons.Plus,
                         contentDescription = stringResource(R.string.common_new_tab),
                         onClick = {
-                            actions.onCreateTab(null, filterMode == TabFilterMode.Incognito)
+                            actions.onCreateTabInGroup(group)
                             onDismiss()
                         },
                         size = 48.dp,
@@ -327,6 +368,7 @@ private fun TabThumbnailCard(
     isActive: Boolean,
     onSelect: () -> Unit,
     onClose: () -> Unit,
+    onMove: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     val host = remember(tab.url) { extractDisplayHost(tab.url) }
@@ -395,7 +437,12 @@ private fun TabThumbnailCard(
                 color = if (isActive) activeAccent else colors.divider,
                 shape = cardShape,
             ))
-            .clickable(role = Role.Button, onClick = onSelect),
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onSelect,
+                onLongClickLabel = stringResource(R.string.tabs_move_group),
+                onLongClick = onMove,
+            ),
     ) {
         if (!listMode) Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
             val thumbBitmap = remember(tab.thumbnail) { tab.thumbnail?.asImageBitmap() }

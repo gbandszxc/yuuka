@@ -8,12 +8,14 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import com.github.gbandszxc.yuuka.data.repository.SiteSettings
 
+data class TabGroup(val isIncognito: Boolean, val name: String = "")
+
 data class BrowserTabState(
     val id: String,
     val url: String = "",
     val title: String = "",
     val isHome: Boolean = true,
-    val isIncognito: Boolean = false,
+    val group: TabGroup = TabGroup(false),
     val privateSites: Map<String, SiteSettings> = emptyMap(),
     val progress: Int = 0,
     val isLoading: Boolean = false,
@@ -27,7 +29,20 @@ data class BrowserTabState(
     val sniffedMediaCount: Int = 0,
     val findMatchIndex: Int = 0,
     val findMatchCount: Int = 0,
-)
+) {
+    val isIncognito get() = group.isIncognito
+
+    fun hasOpener(tabs: List<BrowserTabState>) =
+        openerTabId != null && tabs.any { it.id == openerTabId && it.group == group }
+}
+
+internal fun List<BrowserTabState>.nextTabAfterClosing(index: Int): BrowserTabState? {
+    val closed = this[index]
+    val candidates = drop(index + 1) + take(index).asReversed()
+    return candidates.firstOrNull { it.group == closed.group }
+        ?: candidates.firstOrNull { it.isIncognito == closed.isIncognito }
+        ?: candidates.firstOrNull { !it.isIncognito }
+}
 
 data class SniffedMediaItem(
     val url: String,

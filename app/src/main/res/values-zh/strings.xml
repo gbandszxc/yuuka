@@ -376,6 +376,15 @@
     <string name="tabs_close_switcher">关闭标签页切换器</string>
     <string name="tabs_empty_incognito">暂无无痕标签页</string>
     <string name="tabs_empty_normal">暂无标签页</string>
+    <string name="tabs_ungrouped">未分组</string>
+    <string name="tabs_group_name">分组名称</string>
+    <string name="tabs_group_exists">该名称已被使用</string>
+    <string name="tabs_create_group">新建分组</string>
+    <string name="tabs_edit_group">编辑分组</string>
+    <string name="tabs_move_group">移动到分组</string>
+    <string name="tabs_ungroup">解散分组并保留标签页</string>
+    <string name="help_faq_tab_groups_question">如何创建分组、移动标签页？</string>
+    <string name="help_faq_tab_groups_answer">点工具栏的标签页数量，选普通或无痕，再点文件夹加号新建分组。点组名查看组内标签，底部加号会在该组新建标签页。\n在卡片或列表中长按标签页，可以移入其他分组或新建分组。点选中组名旁的铅笔可改名或解散，解散后标签页会移到“未分组”。\n普通和无痕分组互相独立。同一模式下的分组共享网站登录状态。分组随当前会话保留，最后一个标签页移出或关闭后，分组自动消失。</string>
 
     <string name="crop_avatar_title">裁切头像</string>
     <string name="crop_save_failed">保存失败，请重试</string>

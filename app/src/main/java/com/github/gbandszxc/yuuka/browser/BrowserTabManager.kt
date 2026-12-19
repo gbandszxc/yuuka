@@ -276,6 +276,7 @@ class BrowserTabManager(
         url: String? = null,
         isIncognito: Boolean = false,
         switchTo: Boolean = true,
+        groupName: String = activeTab?.group?.takeIf { it.isIncognito == isIncognito }?.name.orEmpty(),
     ): String {
         val tabId = UUID.randomUUID().toString()
         val resolvedUrl = url?.trim()?.takeIf { it.isNotEmpty() }?.let {
@@ -293,7 +294,7 @@ class BrowserTabManager(
             url = effectiveUrl.orEmpty(),
             title = "",
             isHome = effectiveUrl == null,
-            isIncognito = isIncognito,
+            group = TabGroup(isIncognito, groupName.trim()),
             isLoading = effectiveUrl != null,
             isDesktopUa = defaultDesktopUa,
         )
@@ -304,6 +305,24 @@ class BrowserTabManager(
             getOrCreateWebView(tabId, isIncognito)
         }
         return tabId
+    }
+
+    fun moveTab(tabId: String, target: TabGroup) {
+        updateTab(tabId) { tab ->
+            if (tab.isIncognito == target.isIncognito) tab.copy(group = target) else tab
+        }
+    }
+
+    fun renameGroup(group: TabGroup, name: String) {
+        val target = group.copy(name = name.trim())
+        if (group.name.isEmpty() || target == group) return
+        if (target.name.isNotEmpty() && _tabs.value.any { it.group == target }) return
+        fun rename(tab: BrowserTabState) = if (tab.group == group) tab.copy(group = target) else tab
+        _tabs.update { it.map(::rename) }
+        closedTabStack.indices.forEach { index ->
+            val entry = closedTabStack[index]
+            if (entry.state.group == group) closedTabStack[index] = entry.copy(state = rename(entry.state))
+        }
     }
 
     fun selectTab(tabId: String) {
@@ -436,7 +455,7 @@ class BrowserTabManager(
             return true
         }
         val opener = tab.openerTabId ?: return false
-        if (_tabs.value.none { it.id == opener }) return false
+        if (!tab.hasOpener(_tabs.value)) return false
         selectTab(opener)
         return true
     }
@@ -500,15 +519,9 @@ class BrowserTabManager(
             cleanupIncognitoProfile()
         }
 
-        if (remaining.isEmpty()) {
-            _activeTabId.value = null
-            createTab(url = null, isIncognito = false, switchTo = true)
-            return
-        }
-
         if (_activeTabId.value == tabId) {
-            val nextIdx = index.coerceAtMost(remaining.lastIndex)
-            selectTab(remaining[nextIdx].id)
+            val next = currentList.nextTabAfterClosing(index)
+            if (next == null) createTab() else selectTab(next.id)
         }
     }
 
@@ -1029,14 +1042,15 @@ class BrowserTabManager(
             resultMsg: Message?,
         ): Boolean {
             val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-            val parentTab = _tabs.value.firstOrNull { it.id == tabId }
+            val parentTab = _tabs.value.firstOrNull { it.id == tabId } ?: return false
             val newTabId = createTab(
                 url = null,
-                isIncognito = parentTab?.isIncognito == true,
+                isIncognito = parentTab.isIncognito,
+                groupName = parentTab.group.name,
                 switchTo = true,
             )
             updateTab(newTabId) { it.copy(isHome = false, isLoading = true, openerTabId = tabId) }
-            val newWebView = getOrCreateWebView(newTabId, parentTab?.isIncognito == true)
+            val newWebView = getOrCreateWebView(newTabId, parentTab.isIncognito)
             transport.webView = newWebView
             resultMsg.sendToTarget()
             return true

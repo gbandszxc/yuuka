@@ -23,6 +23,7 @@ import com.composables.icons.lucide.FileText
 import com.composables.icons.lucide.Expand
 import com.composables.icons.lucide.Shrink
 import com.composables.icons.lucide.Folder
+import com.composables.icons.lucide.FolderPlus
 import com.composables.icons.lucide.Globe
 import com.composables.icons.lucide.GripVertical
 import com.composables.icons.lucide.HatGlasses
@@ -103,6 +104,7 @@ object YuukaIcons {
     }
 
     val Folder: ImageVector get() = Lucide.Folder
+    val NewGroup: ImageVector get() = Lucide.FolderPlus
     val History: ImageVector get() = Lucide.History
     val Download: ImageVector get() = Lucide.Download
     val Script: ImageVector get() = Lucide.CodeXml
