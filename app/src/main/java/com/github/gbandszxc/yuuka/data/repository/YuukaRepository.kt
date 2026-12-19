@@ -858,26 +858,11 @@ class YuukaRepository(context: Context) {
         }
     }
 
-    suspend fun getDecryptedWebDavConfig(): WebDavConfigEditable? {
-        val entity = globalDb().webDavConfigDao().get() ?: return null
-        return WebDavConfigEditable(
-            presetId = entity.presetId,
-            serverUrl = entity.serverUrl,
-            remotePath = entity.remotePath,
-            username = entity.username,
-            password = SecretCrypto.webDav.decrypt(entity.encryptedPassword),
-            syncSettings = entity.syncSettings,
-            syncBookmarks = entity.syncBookmarks,
-            syncProfile = entity.syncProfile,
-            syncUserscripts = entity.syncUserscripts,
-            syncHome = entity.syncHome,
-            syncHistory = entity.syncHistory,
-            lastSyncAt = entity.lastSyncAt,
-            lastSyncStatus = entity.lastSyncStatus,
-        )
-    }
+    private fun WebDavConfigEntity?.encryptedPasswordFor(serverUrl: String, username: String): String =
+        this?.takeIf { it.serverUrl == serverUrl.trim() && it.username == username.trim() }
+            ?.encryptedPassword.orEmpty()
 
-    suspend fun getResolvedWebDavCredentials(): ResolvedWebDavCredentials? {
+    private suspend fun getResolvedWebDavCredentials(): ResolvedWebDavCredentials? {
         val entity = globalDb().webDavConfigDao().get() ?: return null
         if (entity.serverUrl.isBlank()) return null
         return ResolvedWebDavCredentials(
@@ -904,7 +889,7 @@ class YuukaRepository(context: Context) {
         val dao = globalDb().webDavConfigDao()
         val existing = dao.get()
         val encryptedPassword = when {
-            password == null -> existing?.encryptedPassword.orEmpty()
+            password == null -> existing.encryptedPasswordFor(serverUrl, username)
             password.isEmpty() -> ""
             else -> SecretCrypto.webDav.encrypt(password)
         }
@@ -932,9 +917,12 @@ class YuukaRepository(context: Context) {
         globalDb().webDavConfigDao().clear()
     }
 
-    suspend fun testWebDav(credentials: ResolvedWebDavCredentials? = null): SyncResult {
-        val resolved = credentials ?: getResolvedWebDavCredentials()
-            ?: return SyncResult(success = false, message = appContext.getString(R.string.webdav_error_not_configured))
+    suspend fun testWebDav(credentials: ResolvedWebDavCredentials): SyncResult {
+        val resolved = if (credentials.password.isEmpty()) {
+            val saved = globalDb().webDavConfigDao().get()
+            val encrypted = saved.encryptedPasswordFor(credentials.serverUrl, credentials.username)
+            credentials.copy(password = SecretCrypto.webDav.decrypt(encrypted))
+        } else credentials
         val result = webDavClient.testConnection(resolved)
         return result.fold(
             onSuccess = { msg -> SyncResult(success = true, message = msg) },

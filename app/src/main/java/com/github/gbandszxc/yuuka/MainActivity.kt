@@ -805,7 +805,6 @@ private fun YuukaRootHost(
                                 onRefreshWebViewDiagnostics = {
                                     webViewDiagnostics = WebViewInspector.inspectSystemWebView(context)
                                 },
-                                onLoadEditableWebDav = { app.repository.getDecryptedWebDavConfig() },
                                 onSaveProfile = app.repository::updateUserProfile,
                                 onSaveAvatarBytes = { bytes, name ->
                                     app.repository.saveAvatarBytes(bytes, name)
@@ -846,7 +845,6 @@ private fun YuukaRootHost(
                                     app.createAndSwitchAccount(nick, avatarBytes = avatar)
                                 },
                                 onDeleteAccount = { accountId -> app.deleteAccount(accountId) },
-                                onLoadEditableConfig = { app.repository.getDecryptedWebDavConfig() },
                                 onSaveProfile = app.repository::updateUserProfile,
                                 onSaveAvatarBytes = { bytes, name ->
                                     app.repository.saveAvatarBytes(bytes, name)

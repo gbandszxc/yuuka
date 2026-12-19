@@ -34,7 +34,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +57,6 @@ import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.data.repository.SyncResult
 import com.github.gbandszxc.yuuka.data.repository.UserAccount
 import com.github.gbandszxc.yuuka.data.repository.UserProfile
-import com.github.gbandszxc.yuuka.data.repository.WebDavConfigEditable
 import com.github.gbandszxc.yuuka.data.repository.WebDavConfigSummary
 import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.data.sync.WebDavPresets
@@ -98,7 +96,6 @@ fun ProfileSyncScreen(
     onSwitchAccount: (String) -> Unit,
     onCreateAccount: suspend (nickname: String, avatarBytes: ByteArray?) -> Unit,
     onDeleteAccount: suspend (String) -> Unit,
-    onLoadEditableConfig: suspend () -> WebDavConfigEditable?,
     onSaveProfile: suspend (nickname: String) -> Unit,
     onSaveAvatarBytes: suspend (ByteArray, String) -> Unit,
     onClearAvatar: suspend () -> Unit,
@@ -116,7 +113,7 @@ fun ProfileSyncScreen(
         syncHistory: Boolean,
     ) -> Unit,
     onClearWebDavConfig: suspend () -> Unit,
-    onTestWebDav: suspend (ResolvedWebDavCredentials?) -> SyncResult,
+    onTestWebDav: suspend (ResolvedWebDavCredentials) -> SyncResult,
     onSyncBidirectional: suspend () -> SyncResult,
     onUploadBackup: suspend () -> SyncResult,
     onRestoreBackup: suspend () -> SyncResult,
@@ -141,7 +138,6 @@ fun ProfileSyncScreen(
             onSwitchAccount = onSwitchAccount,
             onCreateAccount = onCreateAccount,
             onDeleteAccount = onDeleteAccount,
-            onLoadEditableConfig = onLoadEditableConfig,
             onSaveProfile = onSaveProfile,
             onSaveAvatarBytes = onSaveAvatarBytes,
             onClearAvatar = onClearAvatar,
@@ -167,7 +163,6 @@ fun ProfileSyncContent(
     onSwitchAccount: (String) -> Unit,
     onCreateAccount: suspend (nickname: String, avatarBytes: ByteArray?) -> Unit,
     onDeleteAccount: suspend (String) -> Unit,
-    onLoadEditableConfig: suspend () -> WebDavConfigEditable?,
     onSaveProfile: suspend (nickname: String) -> Unit,
     onSaveAvatarBytes: suspend (ByteArray, String) -> Unit,
     onClearAvatar: suspend () -> Unit,
@@ -185,7 +180,7 @@ fun ProfileSyncContent(
         syncHistory: Boolean,
     ) -> Unit,
     onClearWebDavConfig: suspend () -> Unit,
-    onTestWebDav: suspend (ResolvedWebDavCredentials?) -> SyncResult,
+    onTestWebDav: suspend (ResolvedWebDavCredentials) -> SyncResult,
     onSyncBidirectional: suspend () -> SyncResult,
     onUploadBackup: suspend () -> SyncResult,
     onRestoreBackup: suspend () -> SyncResult,
@@ -203,39 +198,27 @@ fun ProfileSyncContent(
     var editing by remember(activeAccount.id) { mutableStateOf(false) }
     val defaultPreset = WebDavPresets.all.first()
     val draftUrlsByPreset = remember { mutableStateMapOf<String, String>() }
-    var savedSnapshot by remember { mutableStateOf<WebDavConfigEditable?>(null) }
-    var presetId by remember { mutableStateOf(defaultPreset.id) }
-    var serverUrl by remember { mutableStateOf(defaultPreset.defaultUrl) }
-    var remotePath by remember { mutableStateOf(defaultPreset.defaultRemotePath) }
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var showPassword by remember { mutableStateOf(false) }
-    var syncSettings by remember { mutableStateOf(true) }
-    var syncBookmarks by remember { mutableStateOf(true) }
-    var syncProfile by remember { mutableStateOf(true) }
-    var syncUserscripts by remember { mutableStateOf(true) }
-    var syncHome by remember { mutableStateOf(true) }
-    var syncHistory by remember { mutableStateOf(true) }
+    val configured = webDavSummary != null
+    val savedSnapshot = remember(webDavSummary) {
+        webDavSummary?.copy(presetId = WebDavPresets.byId(webDavSummary.presetId).id)
+    }
+    var presetId by remember(configured) { mutableStateOf(savedSnapshot?.presetId ?: defaultPreset.id) }
+    var serverUrl by remember(configured) { mutableStateOf(savedSnapshot?.serverUrl ?: defaultPreset.defaultUrl) }
+    var remotePath by remember(configured) { mutableStateOf(savedSnapshot?.remotePath ?: defaultPreset.defaultRemotePath) }
+    var username by remember(configured) { mutableStateOf(savedSnapshot?.username.orEmpty()) }
+    var password by remember(configured) { mutableStateOf("") }
+    var showPassword by remember(password.isEmpty()) { mutableStateOf(false) }
+    var syncSettings by remember(configured) { mutableStateOf(savedSnapshot?.syncSettings ?: true) }
+    var syncBookmarks by remember(configured) { mutableStateOf(savedSnapshot?.syncBookmarks ?: true) }
+    var syncProfile by remember(configured) { mutableStateOf(savedSnapshot?.syncProfile ?: true) }
+    var syncUserscripts by remember(configured) { mutableStateOf(savedSnapshot?.syncUserscripts ?: true) }
+    var syncHome by remember(configured) { mutableStateOf(savedSnapshot?.syncHome ?: true) }
+    var syncHistory by remember(configured) { mutableStateOf(savedSnapshot?.syncHistory ?: true) }
     var isBusy by remember { mutableStateOf(false) }
     var liveResult by remember { mutableStateOf<SyncResult?>(null) }
 
-    LaunchedEffect(Unit) {
-        val editable = onLoadEditableConfig()?.let { it.copy(presetId = WebDavPresets.byId(it.presetId).id) }
-        savedSnapshot = editable
-        if (editable != null) {
-            presetId = editable.presetId
-            serverUrl = editable.serverUrl
-            remotePath = editable.remotePath
-            username = editable.username
-            password = editable.password
-            syncSettings = editable.syncSettings
-            syncBookmarks = editable.syncBookmarks
-            syncProfile = editable.syncProfile
-            syncUserscripts = editable.syncUserscripts
-            syncHome = editable.syncHome
-            syncHistory = editable.syncHistory
-        }
-    }
+    val hasSavedPassword = savedSnapshot?.hasPassword == true &&
+        savedSnapshot.serverUrl == serverUrl.trim() && savedSnapshot.username == username.trim()
 
     val selectedPreset = remember(presetId) { WebDavPresets.byId(presetId) }
     val normalizedRemotePath = remotePath.trim().ifEmpty { "Yuuka" }
@@ -271,7 +254,7 @@ fun ProfileSyncContent(
                 base.serverUrl.trim() != serverUrl.trim() ||
                 base.remotePath.trim().ifEmpty { "Yuuka" } != normalizedRemotePath ||
                 base.username.trim() != username.trim() ||
-                base.password != password ||
+                password.isNotEmpty() ||
                 base.syncSettings != syncSettings ||
                 base.syncBookmarks != syncBookmarks ||
                 base.syncProfile != syncProfile ||
@@ -623,9 +606,11 @@ fun ProfileSyncContent(
             PasswordGlassField(
                 value = password,
                 onValueChange = { password = it },
-                placeholder = stringResource(R.string.sync_password_placeholder),
+                placeholder = stringResource(
+                    if (hasSavedPassword) R.string.sync_password_saved else R.string.sync_password_placeholder,
+                ),
                 showPassword = showPassword,
-                onToggleVisible = { showPassword = !showPassword },
+                onToggleVisible = if (password.isEmpty()) null else ({ showPassword = !showPassword }),
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -703,7 +688,7 @@ fun ProfileSyncContent(
                                 serverUrl.trim(),
                                 normalizedRemotePath,
                                 username.trim(),
-                                password,
+                                password.ifEmpty { null },
                                 syncSettings,
                                 syncBookmarks,
                                 syncProfile,
@@ -711,7 +696,7 @@ fun ProfileSyncContent(
                                 syncHome,
                                 syncHistory,
                             )
-                            savedSnapshot = onLoadEditableConfig()
+                            password = ""
                             draftUrlsByPreset.clear()
                             onShowToast(context.getString(R.string.sync_config_saved))
                         }
@@ -788,19 +773,8 @@ fun ProfileSyncContent(
                         confirmingClear = false
                         scope.launch {
                             onClearWebDavConfig()
-                            savedSnapshot = null
                             draftUrlsByPreset.clear()
-                            presetId = defaultPreset.id
-                            serverUrl = defaultPreset.defaultUrl
-                            remotePath = defaultPreset.defaultRemotePath
-                            username = ""
                             password = ""
-                            syncSettings = true
-                            syncBookmarks = true
-                            syncProfile = true
-                            syncUserscripts = true
-                            syncHome = true
-                            syncHistory = true
                             liveResult = null
                             onShowToast(context.getString(R.string.sync_config_cleared))
                         }
@@ -881,7 +855,7 @@ internal fun PasswordGlassField(
     onValueChange: (String) -> Unit,
     placeholder: String,
     showPassword: Boolean,
-    onToggleVisible: () -> Unit,
+    onToggleVisible: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalYuukaColors.current
@@ -922,17 +896,15 @@ internal fun PasswordGlassField(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        Spacer(Modifier.width(YuukaSpacing.xs))
-        ValueChip(
-            text = if (showPassword) {
-                stringResource(R.string.common_hide)
-            } else {
-                stringResource(R.string.common_show)
-            },
-            modifier = Modifier
-                .clip(YuukaShapes.pill)
-                .clickable(onClick = onToggleVisible),
-        )
+        if (onToggleVisible != null) {
+            Spacer(Modifier.width(YuukaSpacing.xs))
+            ValueChip(
+                text = stringResource(if (showPassword) R.string.common_hide else R.string.common_show),
+                modifier = Modifier
+                    .clip(YuukaShapes.pill)
+                    .clickable(onClick = onToggleVisible),
+            )
+        }
     }
 }
 

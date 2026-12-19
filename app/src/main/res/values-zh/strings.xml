@@ -664,6 +664,7 @@
     <string name="sync_remote_path_placeholder">远程目录 (例如 Yuuka)</string>
     <string name="sync_username_placeholder">用户名</string>
     <string name="sync_password_placeholder">应用密码 / 登录密码</string>
+    <string name="sync_password_saved">密码已保存，留空保留原密码</string>
     <string name="sync_communicating">正在通信...</string>
     <string name="sync_test_connection">测试连接</string>
     <string name="sync_error_server_url_required">请填写 WebDAV 服务器地址</string>

@@ -70,7 +70,6 @@ import com.github.gbandszxc.yuuka.data.repository.ThemeMode
 import com.github.gbandszxc.yuuka.data.repository.UserAccount
 import com.github.gbandszxc.yuuka.data.repository.UserAgentMode
 import com.github.gbandszxc.yuuka.data.repository.UserProfile
-import com.github.gbandszxc.yuuka.data.repository.WebDavConfigEditable
 import com.github.gbandszxc.yuuka.data.repository.WebDavConfigSummary
 import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.ui.AppRoute
@@ -132,7 +131,6 @@ fun SettingsHubScreen(
     onOpenRoute: (AppRoute) -> Unit,
     onOpenUrl: (String) -> Unit,
     onRefreshWebViewDiagnostics: () -> Unit,
-    onLoadEditableWebDav: suspend () -> WebDavConfigEditable?,
     onSaveProfile: suspend (String) -> Unit,
     onSaveAvatarBytes: suspend (ByteArray, String) -> Unit,
     onClearAvatar: suspend () -> Unit,
@@ -150,7 +148,7 @@ fun SettingsHubScreen(
         Boolean,
     ) -> Unit,
     onClearWebDavConfig: suspend () -> Unit,
-    onTestWebDav: suspend (ResolvedWebDavCredentials?) -> SyncResult,
+    onTestWebDav: suspend (ResolvedWebDavCredentials) -> SyncResult,
     onSyncBidirectional: suspend () -> SyncResult,
     onUploadBackup: suspend () -> SyncResult,
     onRestoreBackup: suspend () -> SyncResult,
@@ -251,7 +249,6 @@ fun SettingsHubScreen(
                     onSwitchAccount = onSwitchAccount,
                     onCreateAccount = onCreateAccount,
                     onDeleteAccount = onDeleteAccount,
-                    onLoadEditableConfig = onLoadEditableWebDav,
                     onSaveProfile = onSaveProfile,
                     onSaveAvatarBytes = onSaveAvatarBytes,
                     onClearAvatar = onClearAvatar,

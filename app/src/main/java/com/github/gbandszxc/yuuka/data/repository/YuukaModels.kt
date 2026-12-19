@@ -269,19 +269,3 @@ data class WebDavConfigSummary(
     val lastSyncAt: Long?,
     val lastSyncStatus: String?,
 )
-
-data class WebDavConfigEditable(
-    val presetId: String,
-    val serverUrl: String,
-    val remotePath: String,
-    val username: String,
-    val password: String,
-    val syncSettings: Boolean,
-    val syncBookmarks: Boolean,
-    val syncProfile: Boolean,
-    val syncUserscripts: Boolean,
-    val syncHome: Boolean = true,
-    val syncHistory: Boolean = true,
-    val lastSyncAt: Long?,
-    val lastSyncStatus: String?,
-)

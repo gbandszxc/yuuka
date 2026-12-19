@@ -677,6 +677,7 @@
     <string name="sync_remote_path_placeholder">Remote folder (e.g. Yuuka)</string>
     <string name="sync_username_placeholder">Username</string>
     <string name="sync_password_placeholder">App password / account password</string>
+    <string name="sync_password_saved">Password saved. Leave blank to keep it.</string>
     <string name="sync_communicating">Connecting…</string>
     <string name="sync_test_connection">Test connection</string>
     <string name="sync_error_server_url_required">Enter a WebDAV server URL</string>
