@@ -15,6 +15,7 @@ import com.github.gbandszxc.yuuka.data.db.PluginStateEntity
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.db.RegistryMetaEntity
 import com.github.gbandszxc.yuuka.data.db.SettingEntity
+import com.github.gbandszxc.yuuka.data.db.SessionTabEntity
 import com.github.gbandszxc.yuuka.data.db.UserProfileEntity
 import com.github.gbandszxc.yuuka.data.db.UserscriptEntity
 import com.github.gbandszxc.yuuka.data.db.UserscriptResourceEntity
@@ -207,12 +208,33 @@ class YuukaRepository(context: Context) {
         return mapEntitiesToSettings(dbFor(accountId).settingDao().getAll())
     }
 
+    suspend fun loadSession(accountId: String, mode: StartupMode): List<SessionTabEntity> {
+        val dao = dbFor(accountId).sessionTabDao()
+        if (mode == StartupMode.Restore) return dao.load()
+        dao.clear()
+        return emptyList()
+    }
+
+    suspend fun saveSession(accountId: String, tabs: List<SessionTabEntity>) {
+        settingsMutex.withLock {
+            if (accountId != _activeAccountId.value) return
+            val db = dbFor(accountId)
+            val mode = db.settingDao().getByKey(KEY_STARTUP_MODE)?.value
+            if (enumOrDefault(mode, StartupMode.Restore) == StartupMode.Restore) {
+                db.sessionTabDao().replace(tabs)
+            }
+        }
+    }
+
     suspend fun updateSettings(transform: (BrowserSettings) -> BrowserSettings) {
         val accountId = _activeAccountId.value
         settingsMutex.withLock {
             val current = getCurrentSettings(accountId)
             val updated = transform(current)
             persistSettingsDiff(accountId, current, updated, System.currentTimeMillis())
+            if (updated.startupMode != StartupMode.Restore && current.startupMode != updated.startupMode) {
+                dbFor(accountId).sessionTabDao().clear()
+            }
         }
     }
 
@@ -1432,6 +1454,8 @@ class YuukaRepository(context: Context) {
             KEY_SCRIPT_INTERVAL to settings.scriptCheckInterval.name,
             KEY_SEARCH_PREVIEW to settings.searchPreview.name,
             KEY_TAB_LIST_MODE to settings.tabListMode.toString(),
+            KEY_STARTUP_MODE to settings.startupMode.name,
+            KEY_HOME_URL to settings.homeUrl,
             KEY_HOME_WALLPAPER_OPACITY to settings.homeWallpaperOpacity.coerceIn(0, 100).toString(),
             KEY_HOME_TEXT_COLOR to settings.homeTextColor.name,
             KEY_LOCAL_WALLPAPER_FRAME to settings.homeWallpaperFrame?.encode(settings.homeWallpaperUpdatedAt).orEmpty(),
@@ -1491,6 +1515,8 @@ class YuukaRepository(context: Context) {
             scriptCheckInterval = enumOrDefault(map[KEY_SCRIPT_INTERVAL], defaults.scriptCheckInterval),
             searchPreview = enumOrDefault(map[KEY_SEARCH_PREVIEW], defaults.searchPreview),
             tabListMode = map[KEY_TAB_LIST_MODE]?.toBooleanStrictOrNull() ?: defaults.tabListMode,
+            startupMode = enumOrDefault(map[KEY_STARTUP_MODE], StartupMode.Restore),
+            homeUrl = map[KEY_HOME_URL]?.takeIf { it.isNotBlank() }?.let { QuickDialSite.address(it)?.toString() }.orEmpty(),
             homeWallpaperOpacity = map[KEY_HOME_WALLPAPER_OPACITY]?.toIntOrNull()?.coerceIn(0, 100) ?: defaults.homeWallpaperOpacity,
             homeTextColor = enumOrDefault(map[KEY_HOME_TEXT_COLOR], defaults.homeTextColor),
             homeWallpaperFileName = map[KEY_HOME_WALLPAPER_FILE]?.takeIf { it.isNotBlank() },
@@ -1615,6 +1641,8 @@ class YuukaRepository(context: Context) {
         private const val SITE_PREFIX = "local.site."
         private const val KEY_SEARCH_PREVIEW = "settings.search_preview"
         private const val KEY_TAB_LIST_MODE = "settings.tab_list_mode"
+        private const val KEY_STARTUP_MODE = "local.startup_mode"
+        private const val KEY_HOME_URL = "local.home_url"
         private const val KEY_HOME_WALLPAPER_OPACITY = "settings.home_wallpaper_opacity"
         private const val KEY_HOME_TEXT_COLOR = "settings.home_text_color"
         private const val KEY_LOCAL_WALLPAPER_FRAME = "local.wallpaper_frame"

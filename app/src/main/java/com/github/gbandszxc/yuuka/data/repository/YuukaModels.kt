@@ -197,7 +197,11 @@ data class HomeStyle(
     val labelSize: Int = 11,
 )
 
+enum class StartupMode { Restore, Clear, Homepage }
+
 data class BrowserSettings(
+    val startupMode: StartupMode = StartupMode.Restore,
+    val homeUrl: String = "",
     val scriptCheckInterval: ScriptCheckInterval = ScriptCheckInterval.Daily,
     val searchPreview: SearchPreview = SearchPreview.None,
     val sites: Map<String, SiteSettings> = emptyMap(),

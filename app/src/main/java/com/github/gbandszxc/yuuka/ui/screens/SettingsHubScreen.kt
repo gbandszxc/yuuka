@@ -64,6 +64,8 @@ import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
 import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
 import com.github.gbandszxc.yuuka.data.repository.MotionSpeedPreset
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
+import com.github.gbandszxc.yuuka.data.repository.StartupMode
+import com.github.gbandszxc.yuuka.data.repository.QuickDialSite
 import com.github.gbandszxc.yuuka.data.repository.SearchPreview
 import com.github.gbandszxc.yuuka.data.repository.SyncResult
 import com.github.gbandszxc.yuuka.data.repository.ThemeMode
@@ -292,6 +294,9 @@ fun SettingsHubScreen(
                 }
                 SettingsCategory.Browsing -> BrowsingSettingsCard(
                     settings = settings,
+                    onStartupChange = { mode, url ->
+                        scope.launch { onUpdateSettings { it.copy(startupMode = mode, homeUrl = url) } }
+                    },
                     onSearchPreview = { change -> scope.launch { onUpdateSettings { it.copy(searchPreview = change(it.searchPreview)) } } },
                     onOpenSearchEngineDialog = { showSearchEngineDialog = true },
                     onSelectUaMode = { mode ->
@@ -778,6 +783,7 @@ private fun AppearanceMotionCard(
 @Composable
 private fun BrowsingSettingsCard(
     settings: BrowserSettings,
+    onStartupChange: (StartupMode, String) -> Unit,
     onSearchPreview: ((SearchPreview) -> SearchPreview) -> Unit,
     onOpenSearchEngineDialog: () -> Unit,
     onSelectUaMode: (UserAgentMode) -> Unit,
@@ -792,6 +798,8 @@ private fun BrowsingSettingsCard(
     val customUaPlaceholder = stringResource(R.string.settings_custom_ua_placeholder)
     val textZoomLabel = stringResource(R.string.settings_text_zoom)
     GlassCard {
+        StartupSettings(settings, onStartupChange)
+        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
         SettingActionRow(
             icon = YuukaIcons.Search,
             title = stringResource(R.string.settings_search_engine),
@@ -916,6 +924,73 @@ private fun BrowsingSettingsCard(
                 valueRange = 50f..200f,
                 onValueChangeFinished = { onTextZoomChange(zoom) },
             )
+        }
+    }
+}
+
+@Composable
+private fun StartupSettings(settings: BrowserSettings, onSave: (StartupMode, String) -> Unit) {
+    val colors = LocalYuukaColors.current
+    var open by remember { mutableStateOf(false) }
+    val labels = mapOf(
+        StartupMode.Restore to stringResource(R.string.settings_restore_tabs),
+        StartupMode.Clear to stringResource(R.string.settings_clear_tabs),
+        StartupMode.Homepage to stringResource(R.string.settings_open_home),
+    )
+    SettingActionRow(
+        YuukaIcons.ReopenTab, stringResource(R.string.settings_startup), { open = true },
+        valueBadge = labels.getValue(settings.startupMode),
+    )
+    HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+    SettingActionRow(
+        YuukaIcons.Home, stringResource(R.string.common_home), { open = true },
+        valueBadge = QuickDialSite.address(settings.homeUrl)?.host?.take(24) ?: stringResource(R.string.settings_builtin_home),
+    )
+    if (!open) return
+    var mode by remember { mutableStateOf(settings.startupMode) }
+    var input by remember { mutableStateOf(settings.homeUrl) }
+    val address = QuickDialSite.address(input)
+    val valid = address != null || input.isBlank() && mode != StartupMode.Homepage
+    GlassDialog(true, { open = false }) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+            Text(stringResource(R.string.settings_startup), color = colors.textPrimary, style = YuukaType.title)
+            labels.forEach { (option, label) ->
+                val selected = option == mode
+                Row(
+                    Modifier.fillMaxWidth().clip(YuukaShapes.control)
+                        .background(if (selected) colors.accentSoft else colors.surfaceSunken)
+                        .selectable(selected, role = Role.RadioButton) { mode = option }
+                        .heightIn(min = 48.dp).padding(horizontal = YuukaSpacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(label, Modifier.weight(1f), color = if (selected) colors.accent else colors.textPrimary, style = YuukaType.bodyMedium)
+                    if (selected) Icon(YuukaIcons.Check, null, Modifier.size(18.dp), colors.accent)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.common_home), Modifier.weight(1f), color = colors.textPrimary, style = YuukaType.title)
+                Text(
+                    stringResource(R.string.common_reset_default), color = colors.accent, style = YuukaType.label,
+                    modifier = Modifier.clickable {
+                        input = ""
+                        if (mode == StartupMode.Homepage) mode = StartupMode.Clear
+                    }.padding(YuukaSpacing.sm),
+                )
+            }
+            GlassTextField(
+                input, { input = it }, if (mode == StartupMode.Homepage) "https://example.com" else stringResource(R.string.settings_builtin_home),
+                leadingIcon = YuukaIcons.Globe,
+            )
+            if (!valid && input.isNotBlank()) {
+                Text(stringResource(R.string.settings_invalid_home), color = colors.danger, style = YuukaType.label)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+                GlassButton(stringResource(R.string.common_cancel), { open = false }, Modifier.weight(1f), GlassButtonTone.Tonal)
+                GlassButton(stringResource(R.string.common_save), {
+                    onSave(mode, address?.toString().orEmpty())
+                    open = false
+                }, Modifier.weight(1f), enabled = valid)
+            }
         }
     }
 }

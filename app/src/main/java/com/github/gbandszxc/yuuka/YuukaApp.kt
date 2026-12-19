@@ -26,10 +26,12 @@ import com.github.gbandszxc.yuuka.browser.WebLinkContextTarget
 import com.github.gbandszxc.yuuka.browser.clearSiteData
 import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.data.db.DownloadEntity
+import com.github.gbandszxc.yuuka.data.db.SessionTabEntity
 import com.github.gbandszxc.yuuka.data.db.UserscriptEntity
 import com.github.gbandszxc.yuuka.data.db.UserscriptResourceEntity
 import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
+import com.github.gbandszxc.yuuka.data.repository.StartupMode
 import com.github.gbandszxc.yuuka.data.repository.ThemeMode
 import com.github.gbandszxc.yuuka.data.repository.UserAccount
 import com.github.gbandszxc.yuuka.data.repository.UserAgentMode
@@ -59,6 +61,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -66,6 +69,8 @@ import kotlinx.coroutines.flow.map
 import com.github.gbandszxc.yuuka.userscript.ScriptUpdateWorker
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -77,6 +82,7 @@ class AppNotice(val text: String, val undo: (() -> Unit)?)
 class YuukaApp : Application() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val browserMutex = Mutex()
 
     lateinit var repository: YuukaRepository
         private set
@@ -420,7 +426,7 @@ class YuukaApp : Application() {
             repository.passwords.states.collect { state ->
                 withContext(Dispatchers.Main) {
                     if (state.account == repository.activeAccountId.value) {
-                        tabManager.switchAccount(state.account)
+                        if (state.account != tabManager.activeAccountId) openBrowser()
                         tabManager.updatePasswords(state)
                     }
                 }
@@ -496,7 +502,7 @@ class YuukaApp : Application() {
                 if (nextId != lastAccountId) {
                     lastAccountId = nextId
                     withContext(Dispatchers.Main.immediate) {
-                        tabManager.switchAccount(nextId)
+                        openBrowser()
                         tabManager.forEachLiveWebView { tabId, webView ->
                             userscriptRuntimeBridge.refreshScriptsForWebView(tabId, webView)
                         }
@@ -506,6 +512,14 @@ class YuukaApp : Application() {
             }
         }
 
+        appScope.launch(Dispatchers.Main) {
+            combine(tabManager.tabs, tabManager.activeTabId, repository.settings.map { it.startupMode }.distinctUntilChanged()) { _, _, mode ->
+                if (tabManager.tabs.value.isEmpty() || mode != StartupMode.Restore) null
+                else tabManager.activeAccountId to tabManager.regularSession()
+            }.distinctUntilChanged().collect { session ->
+                if (session != null) saveSession(session.first, session.second)
+            }
+        }
         appScope.launch {
             tabManager.tabs.collect { tabList ->
                 val currentIds = tabList.map { it.id }.toSet()
@@ -553,11 +567,40 @@ class YuukaApp : Application() {
         }
     }
 
+    suspend fun openBrowser(launchUrl: String? = null) = browserMutex.withLock {
+        val account = repository.activeAccountId.value
+        if (tabManager.activeAccountId == account && tabManager.tabs.value.isNotEmpty()) {
+            if (launchUrl != null) tabManager.createTab(url = launchUrl)
+            return@withLock
+        }
+        val settings = repository.getCurrentSettings(account)
+        val saved = repository.loadSession(account, settings.startupMode)
+        if (repository.activeAccountId.value != account) return@withLock
+        tabManager.switchAccount(account)
+        val startUrl = settings.homeUrl.takeIf { settings.startupMode == StartupMode.Homepage }
+        tabManager.startSession(saved, startUrl, launchUrl)
+    }
+
+    private suspend fun saveSession(account: String, tabs: List<SessionTabEntity>) {
+        try {
+            repository.saveSession(account, tabs)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            showToast(getString(R.string.tabs_save_failed))
+        }
+    }
+
+    private suspend fun flushSession() {
+        if (tabManager.tabs.value.isNotEmpty()) saveSession(tabManager.activeAccountId, tabManager.regularSession())
+    }
+
     suspend fun prepareExit() {
         val cancellations = downloadCoordinator.downloads.value.filter { it.isActive }
             .mapNotNull { downloadCoordinator.cancelDownload(it.id) }
         withTimeoutOrNull(1000) { cancellations.joinAll() }
         withTimeoutOrNull(2000) { appScope.coroutineContext[Job]?.cancelAndJoin() }
+        flushSession()
         withTimeoutOrNull(2000) { runCatching { ScriptUpdateWorker.schedule(this@YuukaApp, 0).await() } }
     }
 
@@ -624,6 +667,7 @@ class YuukaApp : Application() {
     suspend fun switchAccount(accountId: String) {
         val currentId = repository.activeAccountId.value
         if (currentId == accountId) return
+        flushSession()
         if (!repository.switchAccount(accountId)) return
         val account = repository.getActiveAccount()
         showToast(getString(R.string.toast_account_switched, account.nickname))
@@ -635,6 +679,7 @@ class YuukaApp : Application() {
         avatarBytes: ByteArray? = null,
     ): UserAccount {
         val created = repository.createAccount(nickname = nickname, bio = bio, avatarBytes = avatarBytes)
+        flushSession()
         repository.switchAccount(created.id)
         showToast(getString(R.string.toast_account_created, created.nickname))
         return created
@@ -648,7 +693,7 @@ class YuukaApp : Application() {
         }
         withContext(Dispatchers.Main.immediate) {
             if (wasActive) {
-                tabManager.switchAccount(AccountIds.DEFAULT)
+                openBrowser()
             }
             tabManager.deleteAccountProfile(accountId)
         }

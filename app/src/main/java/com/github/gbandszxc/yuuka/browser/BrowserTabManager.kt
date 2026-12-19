@@ -33,6 +33,7 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.github.gbandszxc.yuuka.data.db.AccountIds
+import com.github.gbandszxc.yuuka.data.db.SessionTabEntity
 import com.github.gbandszxc.yuuka.data.repository.PasswordState
 import com.github.gbandszxc.yuuka.plugin.ConsoleLogEntry
 import com.github.gbandszxc.yuuka.plugin.ExternalSchemeDecision
@@ -90,6 +91,7 @@ class BrowserTabManager(
     private data class AccountTabSession(
         val tabs: List<BrowserTabState>,
         val activeTabId: String?,
+        val lastRegularId: String?,
         val savedBundles: HashMap<String, Bundle>,
         val closedTabs: List<ClosedTabEntry>,
     )
@@ -131,7 +133,9 @@ class BrowserTabManager(
     private var defaultDesktopUa: Boolean = false
     private var customUserAgent: String = ""
     private var defaultMobileUserAgent: String? = null
-    private var activeAccountId: String = if (AccountIds.isValid(initialAccountId)) initialAccountId else AccountIds.DEFAULT
+    var activeAccountId: String = if (AccountIds.isValid(initialAccountId)) initialAccountId else AccountIds.DEFAULT
+        private set
+    private var lastRegularId: String? = null
     private val liveWebViews = LinkedHashMap<String, PooledWebView>(16, 0.75f, true)
     private val savedWebViewBundles = HashMap<String, Bundle>()
     private val closedTabStack = ArrayDeque<ClosedTabEntry>()
@@ -344,6 +348,7 @@ class BrowserTabManager(
             }
         }
         passwords.dismiss()
+        if (!targetTab.isIncognito) lastRegularId = tabId
         _activeTabId.value = tabId
         val webView = getOrCreateWebView(tabId, targetTab.isIncognito)
         webView.onResume()
@@ -629,14 +634,26 @@ class BrowserTabManager(
 
     fun getLiveWebView(tabId: String): WebView? = liveWebViews[tabId]?.webView
 
+    fun regularSession() = _tabs.value.regularSession(lastRegularId)
+
+    fun startSession(saved: List<SessionTabEntity>, startUrl: String?, launchUrl: String?) {
+        if (_tabs.value.isEmpty()) {
+            _tabs.value = saved.map { it.restoreTab() }
+            lastRegularId = saved.firstOrNull { it.selected }?.id ?: saved.lastOrNull()?.id
+            if (launchUrl == null) {
+                val selected = lastRegularId
+                if (selected == null) createTab(url = startUrl) else selectTab(selected)
+            }
+        }
+        if (launchUrl != null) {
+            val id = createTab(url = launchUrl)
+            if (activeTab == null) selectTab(id)
+        }
+    }
+
     fun switchAccount(nextAccountId: String) {
         val safeAccountId = if (AccountIds.isValid(nextAccountId)) nextAccountId else AccountIds.DEFAULT
-        if (safeAccountId == activeAccountId) {
-            if (_tabs.value.isEmpty()) {
-                createTab(url = null, isIncognito = false, switchTo = true)
-            }
-            return
-        }
+        if (safeAccountId == activeAccountId) return
 
         val currentActiveId = _activeTabId.value
         if (currentActiveId != null) {
@@ -657,6 +674,7 @@ class BrowserTabManager(
         accountSessions[activeAccountId] = AccountTabSession(
             tabs = _tabs.value,
             activeTabId = currentActiveId,
+            lastRegularId = lastRegularId,
             savedBundles = HashMap(savedWebViewBundles),
             closedTabs = closedTabStack.toList(),
         )
@@ -666,6 +684,7 @@ class BrowserTabManager(
         activeAccountId = safeAccountId
         passwords.update(PasswordState(safeAccountId))
         val targetSession = accountSessions.remove(safeAccountId)
+        lastRegularId = targetSession?.lastRegularId
         if (targetSession != null && targetSession.tabs.isNotEmpty()) {
             savedWebViewBundles.putAll(targetSession.savedBundles)
             closedTabStack.addAll(targetSession.closedTabs)
@@ -677,7 +696,6 @@ class BrowserTabManager(
             _canReopenClosedTab.value = false
             _tabs.value = emptyList()
             _activeTabId.value = null
-            createTab(url = null, isIncognito = false, switchTo = true)
         }
     }
 

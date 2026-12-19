@@ -10,6 +10,24 @@ import com.github.gbandszxc.yuuka.data.bookmark.planBookmarkMove
 import kotlinx.coroutines.flow.Flow
 
 @Dao
+interface SessionTabDao {
+    @Query("SELECT * FROM session_tabs ORDER BY position")
+    suspend fun load(): List<SessionTabEntity>
+
+    @Query("DELETE FROM session_tabs")
+    suspend fun clear()
+
+    @Insert
+    suspend fun insert(tabs: List<SessionTabEntity>)
+
+    @Transaction
+    suspend fun replace(tabs: List<SessionTabEntity>) {
+        clear()
+        insert(tabs)
+    }
+}
+
+@Dao
 interface SettingDao {
     @Query("SELECT * FROM settings")
     fun observeAll(): Flow<List<SettingEntity>>

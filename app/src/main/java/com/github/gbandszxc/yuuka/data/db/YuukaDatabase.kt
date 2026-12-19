@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap
 @Database(
     entities = [
         SettingEntity::class,
+        SessionTabEntity::class,
         BookmarkEntity::class,
         HistoryEntity::class,
         QuickDialEntity::class,
@@ -22,11 +23,12 @@ import java.util.concurrent.ConcurrentHashMap
         WebDavConfigEntity::class,
         UserProfileEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class YuukaDatabase : RoomDatabase() {
     abstract fun settingDao(): SettingDao
+    abstract fun sessionTabDao(): SessionTabDao
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun historyDao(): HistoryDao
     abstract fun quickDialDao(): QuickDialDao
@@ -61,6 +63,18 @@ abstract class YuukaDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE session_tabs (
+                        id TEXT NOT NULL PRIMARY KEY, position INTEGER NOT NULL, groupName TEXT NOT NULL,
+                        url TEXT NOT NULL, title TEXT NOT NULL, desktop INTEGER NOT NULL,
+                        openerId TEXT, selected INTEGER NOT NULL
+                    )""",
+                )
+            }
+        }
+
         fun getInstance(context: Context): YuukaDatabase =
             forAccount(context, AccountIds.DEFAULT)
 
@@ -74,7 +88,7 @@ abstract class YuukaDatabase : RoomDatabase() {
                         YuukaDatabase::class.java,
                         databaseFileName(accountId),
                     )
-                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                         .fallbackToDestructiveMigration(false)
                         .build()
                 }

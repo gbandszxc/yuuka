@@ -7,6 +7,8 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import com.github.gbandszxc.yuuka.data.repository.SiteSettings
+import com.github.gbandszxc.yuuka.data.db.SessionTabEntity
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 data class TabGroup(val isIncognito: Boolean, val name: String = "")
 
@@ -34,6 +36,32 @@ data class BrowserTabState(
 
     fun hasOpener(tabs: List<BrowserTabState>) =
         openerTabId != null && tabs.any { it.id == openerTabId && it.group == group }
+}
+
+internal fun List<BrowserTabState>.regularSession(selectedId: String?): List<SessionTabEntity> {
+    val regular = filterNot { it.isIncognito }
+    val ids = regular.mapTo(mutableSetOf()) { it.id }
+    val selected = selectedId?.takeIf { it in ids } ?: regular.lastOrNull()?.id
+    return regular.mapIndexed { index, tab ->
+        val url = if (tab.isHome) "" else tab.url.sessionUrl()
+        SessionTabEntity(
+            id = tab.id, position = index, groupName = tab.group.name,
+            url = url, title = if (url.isEmpty()) "" else tab.title.take(1024),
+            desktop = tab.isDesktopUa, openerId = tab.openerTabId?.takeIf { it in ids },
+            selected = tab.id == selected,
+        )
+    }
+}
+
+private fun String.sessionUrl() = toHttpUrlOrNull()
+    ?.takeIf { it.username.isEmpty() && it.password.isEmpty() }?.toString().orEmpty()
+
+internal fun SessionTabEntity.restoreTab(): BrowserTabState {
+    val address = url.sessionUrl()
+    return BrowserTabState(
+        id = id, group = TabGroup(false, groupName), isDesktopUa = desktop, openerTabId = openerId,
+        isHome = address.isEmpty(), url = address, title = if (address.isEmpty()) "" else title,
+    )
 }
 
 internal fun List<BrowserTabState>.nextTabAfterClosing(index: Int, closing: Set<String> = emptySet()): BrowserTabState? {

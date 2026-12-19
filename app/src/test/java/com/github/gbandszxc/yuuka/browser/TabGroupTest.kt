@@ -7,6 +7,23 @@ import kotlin.test.assertTrue
 
 class TabGroupTest {
     @Test
+    fun onlyRegularWebPagesAndHomeTabsSurviveRestartInTheirOriginalOrder() {
+        val group = TabGroup(false, "Posts")
+        val home = BrowserTabState("a")
+        val link = BrowserTabState("b", "https://example.org/post", "Post", isHome = false, group = group, isDesktopUa = true)
+        val hidden = link.copy(id = "c", group = TabGroup(true, "Private"))
+        val child = link.copy(id = "d", openerTabId = link.id)
+        val saved = listOf(home, link, hidden, child).regularSession(link.id)
+        assertEquals(listOf(home, link, child), saved.map { it.restoreTab() })
+        assertEquals(link.id, saved.single { it.selected }.id)
+        assertTrue(listOf(hidden).regularSession(hidden.id).isEmpty())
+        for (url in listOf("javascript:alert(1)", "https://user:secret@example.org/")) {
+            assertEquals("", listOf(link.copy(url = url)).regularSession(null).single().url)
+            assertTrue(saved.last().copy(url = url).restoreTab().isHome)
+        }
+    }
+
+    @Test
     fun closingAndReturningToAnOpenerRespectGroupsAndPrivateMode() {
         val parent = BrowserTabState("parent", group = TabGroup(false, "Videos"))
         val child = parent.copy(id = "child", openerTabId = parent.id)

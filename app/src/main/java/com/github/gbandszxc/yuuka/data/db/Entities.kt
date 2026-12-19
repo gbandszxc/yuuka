@@ -4,6 +4,18 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+@Entity(tableName = "session_tabs")
+data class SessionTabEntity(
+    @PrimaryKey val id: String,
+    val position: Int,
+    val groupName: String,
+    val url: String,
+    val title: String,
+    val desktop: Boolean,
+    val openerId: String?,
+    val selected: Boolean,
+)
+
 @Entity(tableName = "settings")
 data class SettingEntity(
     @PrimaryKey val key: String,

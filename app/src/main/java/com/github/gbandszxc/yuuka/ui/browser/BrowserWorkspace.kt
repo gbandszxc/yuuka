@@ -618,7 +618,7 @@ internal fun PhoneBottomDock(
                 icon = YuukaIcons.Home,
                 contentDescription = stringResource(R.string.common_home),
                 enabled = true,
-                onClick = { if (!isHome) actions.onGoHome() },
+                onClick = { if (!isHome || state.settings.homeUrl.isNotEmpty()) actions.onGoHome() },
                 iconSize = 22.dp,
                 modifier = button,
                 tint = if (isHome && state.homeWallpaperPath == null) colors.accent else iconTint,
@@ -738,7 +738,7 @@ private fun TabletTopChrome(
                     DockIconButton(
                         icon = YuukaIcons.Home,
                         contentDescription = stringResource(R.string.common_home),
-                        enabled = !isHome,
+                        enabled = !isHome || state.settings.homeUrl.isNotEmpty(),
                         onClick = actions.onGoHome,
                     )
 

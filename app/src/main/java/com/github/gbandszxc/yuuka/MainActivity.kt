@@ -163,16 +163,8 @@ class MainActivity : ComponentActivity() {
             launchFileChooser(intent)
         }
 
-        if (savedInstanceState == null) {
-            val launchUrl = extractLaunchUrl(intent)
-            if (launchUrl != null) {
-                app.tabManager.createTab(url = launchUrl, isIncognito = false, switchTo = true)
-            } else if (app.tabManager.tabs.value.isEmpty()) {
-                app.tabManager.createTab(url = null, isIncognito = false, switchTo = true)
-            }
-        } else if (app.tabManager.tabs.value.isEmpty()) {
-            app.tabManager.createTab(url = null, isIncognito = false, switchTo = true)
-        }
+        val launchUrl = if (savedInstanceState == null) extractLaunchUrl(intent) else null
+        lifecycleScope.launch { app.openBrowser(launchUrl) }
 
         setContent {
             YuukaRootHost(
@@ -211,7 +203,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         val launchUrl = extractLaunchUrl(intent) ?: return
-        app.tabManager.createTab(url = launchUrl, isIncognito = false, switchTo = true)
+        lifecycleScope.launch { app.openBrowser(launchUrl) }
         navigateToBrowserTrigger++
     }
 
@@ -515,7 +507,12 @@ private fun YuukaRootHost(
                     onGoForward = { app.tabManager.activeTab?.id?.let { app.tabManager.goForward(it) } },
                     onReload = { app.tabManager.activeTab?.id?.let { app.tabManager.reload(it) } },
                     onStopLoading = { app.tabManager.activeTab?.id?.let { app.tabManager.stopLoading(it) } },
-                    onGoHome = { app.tabManager.activeTab?.id?.let { app.tabManager.goHome(it) } },
+                    onGoHome = {
+                        val url = app.repository.settings.value.homeUrl
+                        app.tabManager.activeTab?.let { tab ->
+                            if (url.isEmpty()) app.tabManager.goHome(tab.id) else app.tabManager.navigate(tab.id, url)
+                        }
+                    },
                     onCreateTab = { url, isIncognito ->
                         app.tabManager.createTab(url = url, isIncognito = isIncognito, switchTo = true)
                     },

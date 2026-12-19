@@ -392,7 +392,7 @@
     <string name="tabs_move_group">移动到分组</string>
     <string name="tabs_ungroup">解散分组并保留标签页</string>
     <string name="help_faq_tab_groups_question">如何创建分组、移动标签页？</string>
-    <string name="help_faq_tab_groups_answer">点工具栏的标签页数量，选普通或无痕，再点文件夹加号新建分组。点组名查看组内标签，底部加号会在该组新建标签页。\n在卡片或列表中长按标签页，可以移入其他分组或新建分组。点选中组名旁的铅笔可改名或解散，解散后标签页会移到“未分组”。\n普通和无痕分组互相独立。同一模式下的分组共享网站登录状态。分组随当前会话保留，最后一个标签页移出或关闭后，分组自动消失。</string>
+    <string name="help_faq_tab_groups_answer">点工具栏的标签页数量，选普通或无痕，点文件夹加号创建分组。点组名查看组内标签，底部加号在该组新建标签页。\n长按卡片或列表中的标签可移动。点铅笔可改名或解散，解散后网页会移到「未分组」。红色垃圾桶可关闭当前组或当前模式的全部标签。\n普通和无痕分组独立，同一模式内共享网站登录状态。默认按账号在本机恢复普通标签、分组和上次选中的页面，无痕标签不保存。\n在「设置 → 浏览与分组 → 启动后」可改为清空上次标签并显示内置主页，或打开指定网址。设置主页网址后，工具栏主页按钮会打开该网址。</string>
 
     <string name="crop_avatar_title">裁切头像</string>
     <string name="crop_save_failed">保存失败，请重试</string>
@@ -440,7 +440,7 @@
     <string name="settings_title">设置</string>
     <string name="settings_category_appearance">外观与主页</string>
     <string name="settings_appearance_motion">外观与动效</string>
-    <string name="settings_category_browsing">浏览与搜索</string>
+    <string name="settings_category_browsing">浏览与分组</string>
     <string name="settings_category_privacy">隐私与安全</string>
     <string name="settings_category_extensions">脚本与插件</string>
     <string name="settings_category_library">数据管理</string>
@@ -751,7 +751,7 @@
     <string name="help_category_updates">版本更新</string>
     <string name="help_search_placeholder">搜索问题、WebView、WebDAV、油猴…</string>
     <string name="help_faq_exit_app_question">如何彻底退出浏览器？</string>
-    <string name="help_faq_exit_app_answer">打开工具菜单，点击底部的「退出应用」。退出会关闭所有标签页、停止下载并暂停脚本更新检查。重新打开应用后，脚本会按原来的设置检查更新。</string>
+    <string name="help_faq_exit_app_answer">打开工具菜单，点击底部的「退出应用」。退出会停止下载和脚本更新检查，关闭无痕标签。下次启动时，普通标签按「设置 → 浏览与分组 → 启动后」的选择恢复，脚本按原设置继续检查更新。</string>
     <string name="help_faq_webview_no_play_question">无 Google Play 设备如何手动升级系统 WebView？</string>
     <string name="help_faq_webview_no_play_answer">1. 打开「设置 -> WebView 内核」查看当前包名、主版本号、ABI 架构与签名 SHA-256。\n2. 点击底部的下载源卡片（APKMirror / Mulch / Vanadium）下载对应设备 ABI（通常为 arm64-v8a）的最新版 WebView。\n3. 若当前为 Google WebView 且安装「Android System WebView」新版，注意 Google WebView 依赖同版本「Trichrome Library」，需先安装对应版本 Trichrome Library，再安装 WebView。\n4. 若系统内置 WebView 签名与官方包不一致，无法直接覆盖同包名安装，可安装不同包名的独立内核（如 Mulch WebView 或 Vanadium WebView），并在本页面点击「切换系统 WebView 实现」前往系统开发者选项切换内核。</string>
     <string name="help_faq_webview_bundles_question">下载的是 .apks 或 .xapk 分包文件怎么安装？</string>
@@ -784,4 +784,11 @@
     <string name="help_faq_motion_dark_answer">• 动效速度预设提供「迅捷」、「均衡」、「舒缓」三档弹簧物理参数（分别调整 Spring 刚度与 ExpoOut 时长缩放），可在「设置 -> 外观与主页」点击「测试动效」实时体验回弹手感；若系统关闭了动画缩放，应用会自动切换为即时切换。\n• 深色模式采用柔和石墨灰背景（#181A1F）与分层液态玻璃卡片，避免纯黑高对比刺眼，并同步启用 WebView 算法暗化适配网页内容。</string>
     <string name="help_faq_github_updates_question">如何通过 GitHub 网页源自动检查与安装应用更新？</string>
     <string name="help_faq_github_updates_answer">1. Yuuka 在冷启动时及点击「设置 -> 检查更新」时，会直接解析 GitHub Releases 网页发布页，不依赖 GitHub API 配额。\n2. 检测到更高版本后，会优先匹配当前设备 CPU 架构（如 arm64-v8a）的官方签名安装包，缺省时回退到 universal 包。\n3. 下载完成后会自动校验包名、版本号与递增的 versionCode，通过系统安装器覆盖升级；若需手动授权，按系统提示允许「安装未知应用」即可。</string>
+    <string name="settings_startup">启动后</string>
+    <string name="settings_restore_tabs">恢复上次标签页</string>
+    <string name="settings_clear_tabs">清空上次标签页</string>
+    <string name="settings_open_home">打开指定主页</string>
+    <string name="settings_builtin_home">内置主页</string>
+    <string name="settings_invalid_home">请输入有效的 HTTP 或 HTTPS 网址</string>
+    <string name="tabs_save_failed">无法保存标签页</string>
 </resources>
