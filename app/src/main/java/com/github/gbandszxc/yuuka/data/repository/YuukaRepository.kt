@@ -625,11 +625,7 @@ class YuukaRepository(context: Context) {
         dbFor().userscriptResourceDao().replaceByScript(scriptId, resources)
     }
 
-    fun observeDownloads(): Flow<List<DownloadEntity>> {
-        return activeAccountId.flatMapLatest { accountId ->
-            dbFor(accountId).downloadDao().observeAll()
-        }
-    }
+    suspend fun getDownloads(account: String) = dbFor(account).downloadDao().getAll()
 
     suspend fun claimNotificationPrompt(): Boolean = settingsMutex.withLock {
         val dao = registryDb.metaDao()
@@ -639,7 +635,11 @@ class YuukaRepository(context: Context) {
         true
     }
 
-    suspend fun upsertDownload(download: DownloadEntity, account: String = activeAccountId.value) {
+    suspend fun upsertDownload(download: DownloadEntity, account: String) {
+        if (account != activeAccountId.value) {
+            val owner = registryDb.accountDao().getById(account) ?: return
+            if (owner.deletedAt != null) return
+        }
         dbFor(account).downloadDao().upsert(download)
     }
 
@@ -647,12 +647,15 @@ class YuukaRepository(context: Context) {
         return dbFor().downloadDao().getById(id)
     }
 
-    suspend fun deleteDownload(id: String) {
-        dbFor().downloadDao().deleteById(id)
+    suspend fun deleteDownload(id: String, account: String) {
+        dbFor(account).downloadDao().deleteById(id)
     }
 
-    suspend fun clearDownloads() {
-        dbFor().downloadDao().clearAll()
+    suspend fun clearDownloads(account: String): Set<String> {
+        val dao = dbFor(account).downloadDao()
+        val ids = dao.getFinished().map { it.id }
+        ids.chunked(500).forEach { dao.deleteFinished(it) }
+        return ids.toSet()
     }
 
     fun observePluginStates(): Flow<List<PluginStateEntity>> {

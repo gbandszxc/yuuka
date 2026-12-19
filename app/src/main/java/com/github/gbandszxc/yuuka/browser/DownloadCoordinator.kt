@@ -56,7 +56,7 @@ class DownloadCoordinator(
 
     suspend fun reloadFromPersistence() {
         val owner = account()
-        val loaded = persistenceSink?.loadDownloads().orEmpty()
+        val loaded = persistenceSink?.loadDownloads(owner).orEmpty()
         val live = _downloads.value.filter { it.isActive || it.accountId == owner }
         val ids = live.mapTo(hashSetOf()) { it.id }
         val persisted = loaded.filterNot { it.id in ids }.map { record ->
@@ -196,21 +196,21 @@ class DownloadCoordinator(
     }
 
     fun deleteDownload(id: String, deleteMediaStoreFile: Boolean = false) {
-        val existing = _downloads.value.firstOrNull { it.id == id }
-        if (existing != null && (existing.status == DownloadStatus.Running || existing.status == DownloadStatus.Pending)) {
+        val existing = _downloads.value.firstOrNull { it.id == id } ?: return
+        if (existing.isActive) {
             cancelledIds += id
             activeCalls.remove(id)?.cancel()
             activeJobs.remove(id)?.cancel()
         }
         _downloads.update { list -> list.filterNot { it.id == id } }
         scope.launch {
-            val targetUri = existing?.contentUri
+            val targetUri = existing.contentUri
             if (deleteMediaStoreFile && !targetUri.isNullOrBlank()) {
                 runCatching {
                     context.contentResolver.delete(Uri.parse(targetUri), null, null)
                 }
             }
-            persistenceSink?.deleteDownload(id)
+            if (!existing.incognito) persistenceSink?.deleteDownload(id, existing.accountId)
         }
     }
 

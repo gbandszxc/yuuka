@@ -127,7 +127,7 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
-    private fun handleDownloads(intent: Intent): Boolean {
+    private fun handleNotification(intent: Intent): Boolean {
         if (intent.action == SOURCE_TAB) {
             app.notifications.openSource(intent.identifier)
             navigateToBrowserTrigger++
@@ -209,7 +209,7 @@ class MainActivity : ComponentActivity() {
             launchFileChooser(intent)
         }
 
-        if (savedInstanceState == null) handleDownloads(intent)
+        if (savedInstanceState == null) handleNotification(intent)
         val launchUrl = if (savedInstanceState == null) extractLaunchUrl(intent) else null
         lifecycleScope.launch { app.openBrowser(launchUrl) }
 
@@ -250,7 +250,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (handleDownloads(intent)) return
+        if (handleNotification(intent)) return
         val launchUrl = extractLaunchUrl(intent) ?: return
         lifecycleScope.launch { app.openBrowser(launchUrl) }
         navigateToBrowserTrigger++
@@ -640,7 +640,7 @@ private fun YuukaRootHost(
                                 app.repository.clearHistory()
                             }
                             if (selection.clearDownloadRecords) {
-                                app.repository.clearDownloads()
+                                app.clearDownloadHistory(activeAccount.id)
                             }
                         }
                     },
@@ -796,9 +796,7 @@ private fun YuukaRootHost(
                                     app.downloadCoordinator.deleteDownload(id, deleteFile)
                                 },
                                 onClearCompleted = {
-                                    downloads.filter { it.accountId == activeAccount.id && !it.incognito }.forEach { record ->
-                                        app.downloadCoordinator.deleteDownload(record.id, deleteMediaStoreFile = false)
-                                    }
+                                    scope.launch { app.clearDownloadHistory(activeAccount.id) }
                                 },
                                 onShowToast = { app.showToast(it) },
                                 onBack = { popRoute() },
@@ -873,7 +871,7 @@ private fun YuukaRootHost(
                                             app.repository.clearHistory()
                                         }
                                         if (selection.clearDownloadRecords) {
-                                            app.repository.clearDownloads()
+                                            app.clearDownloadHistory(activeAccount.id)
                                         }
                                     }
                                 },

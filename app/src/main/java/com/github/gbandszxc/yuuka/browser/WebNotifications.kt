@@ -17,8 +17,10 @@ internal class WebNotifications(private val app: YuukaApp) {
 
     fun detach(view: WebView) {
         val binding = handlers.remove(view) ?: return
-        binding.handler.remove()
-        WebViewCompat.removeWebMessageListener(view, BRIDGE)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) binding.handler.remove()
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.removeWebMessageListener(view, BRIDGE)
+        }
     }
 
     fun configure(tab: String, view: WebView) {

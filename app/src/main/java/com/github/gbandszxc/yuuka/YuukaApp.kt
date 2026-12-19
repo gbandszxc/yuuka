@@ -64,7 +64,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import com.github.gbandszxc.yuuka.userscript.ScriptUpdateWorker
 import kotlinx.coroutines.launch
@@ -142,13 +141,11 @@ class YuukaApp : Application() {
                 repository.upsertDownload(record.toEntity(), record.accountId)
             }
 
-            override suspend fun loadDownloads(): List<DownloadRecord> {
-                val account = repository.activeAccountId.value
-                return repository.observeDownloads().first().map { it.toRecord().copy(accountId = account) }
-            }
+            override suspend fun loadDownloads(account: String) =
+                repository.getDownloads(account).map { it.toRecord(account) }
 
-            override suspend fun deleteDownload(id: String) {
-                repository.deleteDownload(id)
+            override suspend fun deleteDownload(id: String, account: String) {
+                repository.deleteDownload(id, account)
             }
         }
         downloadCoordinator = DownloadCoordinator(
@@ -592,6 +589,7 @@ class YuukaApp : Application() {
                     val removed = repository.clearSiteRecords(accountId, page.host, selection)
                     if (removed.isNotEmpty() && accountId == repository.activeAccountId.value) {
                         downloadCoordinator.forgetFinishedRecords(removed)
+                        notifications.clearDownloads()
                     }
                 }
                 if (selection.clearCookies && !selection.clearHistory &&
@@ -636,6 +634,11 @@ class YuukaApp : Application() {
 
     private suspend fun flushSession() {
         if (tabManager.tabs.value.isNotEmpty()) saveSession(tabManager.activeAccountId, tabManager.regularSession())
+    }
+
+    suspend fun clearDownloadHistory(account: String) {
+        downloadCoordinator.forgetFinishedRecords(repository.clearDownloads(account))
+        if (repository.activeAccountId.value == account) notifications.clearDownloads()
     }
 
     suspend fun prepareExit() {
@@ -832,7 +835,8 @@ private fun DownloadRecord.toEntity(): DownloadEntity = DownloadEntity(
     createdAt = createdAtMs,
 )
 
-private fun DownloadEntity.toRecord(): DownloadRecord = DownloadRecord(
+private fun DownloadEntity.toRecord(account: String): DownloadRecord = DownloadRecord(
+    accountId = account,
     id = id,
     url = url,
     filename = fileName,

@@ -175,8 +175,8 @@ interface BrowserTabHostCallbacks {
 
 interface DownloadPersistenceSink {
     suspend fun upsertDownload(record: DownloadRecord)
-    suspend fun loadDownloads(): List<DownloadRecord>
-    suspend fun deleteDownload(id: String)
+    suspend fun loadDownloads(account: String): List<DownloadRecord>
+    suspend fun deleteDownload(id: String, account: String)
 }
 
 interface UserscriptWebViewBridge {

@@ -176,7 +176,7 @@ class YuukaNotifications(private val app: YuukaApp) {
                 return@post
             }
             if (record.status == DownloadStatus.Cancelled || record.accountId != app.repository.activeAccountId.value ||
-                downloadsVisible) return@post
+                (downloadsVisible && !record.incognito)) return@post
             batch.add(record, SystemClock.elapsedRealtime())
             main.removeCallbacks(publish)
             main.postDelayed(publish, 350)
@@ -196,7 +196,7 @@ class YuukaNotifications(private val app: YuukaApp) {
     }
 
     private val publish = Runnable {
-        if (askingPermission || results.isEmpty() || downloadsVisible) return@Runnable
+        if (askingPermission || results.isEmpty()) return@Runnable
         val failed = results.values.filter { it.failed }
         val completed = results.size - failed.size
         val title = when {
