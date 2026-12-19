@@ -26,6 +26,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -42,6 +43,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -189,7 +191,7 @@ fun BrowserWorkspace(
     val contentColor = remember(wallpaper, mode, opacity, colors.canvas, colors.textPrimary) {
         wallpaper?.homeTextColor(mode, colors.canvas, opacity) ?: mode.onCanvas(colors.textPrimary)
     }
-    val webTopClearance = if (state.isCompactWidth) PhoneBarHeight else 106.dp
+    val webTopClearance = if (state.isCompactWidth) PhoneBarHeight else state.tabletBarHeight
     val webBottomClearance = if (state.isCompactWidth) PhoneBarHeight else 0.dp
 
     Box(modifier = modifier.fillMaxSize().background(colors.canvas)) {
@@ -323,7 +325,7 @@ fun BrowserWorkspace(
                     .align(Alignment.TopCenter)
                     .yuukaTopSystemInsets()
                     .padding(
-                        top = if (state.isCompactWidth) YuukaSpacing.sm else 108.dp,
+                        top = if (state.isCompactWidth) YuukaSpacing.sm else webTopClearance,
                         start = YuukaSpacing.md,
                         end = YuukaSpacing.md,
                     ),
@@ -452,6 +454,7 @@ fun BrowserWorkspace(
 }
 
 private val PhoneBarHeight = 50.dp
+internal val BrowserWorkspaceState.tabletBarHeight get() = if (groupTabs.size > 1) 88.dp else 48.dp
 private val AddressBarHeight = 40.dp
 private val AddressBarShadow = 4.dp
 
@@ -655,76 +658,29 @@ private fun TabletTopChrome(
     val isIncognito = activeTab?.isIncognito == true
     val isLoading = activeTab?.isLoading == true
     val barTint = if (isIncognito) colors.incognitoTint else colors.glassStrong
+    val tabs = state.groupTabs
+    val scroll = rememberLazyListState()
+    LaunchedEffect(activeTab?.id, tabs.size) {
+        val index = tabs.indexOfFirst { it.id == activeTab?.id }
+        val layout = scroll.layoutInfo
+        val visible = layout.visibleItemsInfo.any {
+            it.index == index && it.offset >= 0 && it.offset + it.size <= layout.viewportEndOffset
+        }
+        if (tabs.size > 1 && index >= 0 && !visible) scroll.scrollToItem(index)
+    }
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .yuukaTopSystemInsets()
-            .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.xs),
+        modifier = Modifier.fillMaxWidth().yuukaTopSystemInsets()
+            .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.xs),
         verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
         ) {
-            if (isIncognito) {
-                ValueChip(
-                    text = stringResource(R.string.common_incognito),
-                    tint = colors.incognitoTint,
-                    textColor = colors.textPrimary,
-                )
-            }
-            LazyRow(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-            ) {
-                items(state.groupTabs, key = { it.id }) { tab ->
-                    TabletTabPill(
-                        tab = tab,
-                        selected = tab.id == activeTab?.id,
-                        onSelect = { actions.onSelectTab(tab.id) },
-                        onClose = { actions.onCloseTab(tab.id) },
-                    )
-                }
-            }
-            GlassCircleButton(
-                icon = YuukaIcons.Plus,
-                contentDescription = stringResource(R.string.common_new_tab),
-                onClick = { actions.onCreateTab(null, isIncognito) },
-                size = 36.dp,
-                tint = barTint,
-                shadowElevation = 8.dp,
-            )
-            val accountSyncLabel = stringResource(R.string.common_account_sync)
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClickLabel = accountSyncLabel) { actions.onOpenRoute(AppRoute.ProfileSync) },
-            ) {
-                AccountAvatarBadge(
-                    account = state.activeAccount,
-                    size = 34.dp,
-                )
-            }
-        }
-
-        GlassCapsule(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(46.dp),
-            tint = barTint,
-            shadowElevation = 9.dp,
-            opticalSheen = true,
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = YuukaSpacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
+            GlassCapsule(tint = barTint, shadowElevation = 4.dp) {
+                Row(Modifier.height(40.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     DockIconButton(
                         icon = YuukaIcons.Back,
                         contentDescription = stringResource(R.string.browser_back),
@@ -743,25 +699,37 @@ private fun TabletTopChrome(
                         enabled = !isHome || state.settings.homeUrl.isNotEmpty(),
                         onClick = actions.onGoHome,
                     )
-
+                    val accountSyncLabel = stringResource(R.string.common_account_sync)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(40.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClickLabel = accountSyncLabel) { actions.onOpenRoute(AppRoute.ProfileSync) },
+                    ) {
+                        AccountAvatarBadge(
+                            account = state.activeAccount,
+                            size = 30.dp,
+                        )
+                    }
+                }
+            }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                GlassCapsule(Modifier.widthIn(max = 600.dp).fillMaxWidth().height(40.dp), barTint, 4.dp) {
                     val isHttps = !isHome && activeTab.url.startsWith("https://", ignoreCase = true)
                     val omniboxLabel = when {
                         isHome -> stringResource(R.string.browser_search_placeholder)
-                        activeTab.url.isNotBlank() -> activeTab.url
-                        else -> activeTab.title
+                        else -> extractDisplayHost(activeTab.url).ifBlank { activeTab.title }
                     }
                     Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp)
-                            .padding(horizontal = YuukaSpacing.xs)
-                            .clip(YuukaShapes.pill)
-                            .background(colors.surfaceSunken.copy(alpha = 0.65f))
+                            .fillMaxSize()
                             .clickable(role = Role.Button, onClick = onOpenOmnibox)
                             .padding(start = YuukaSpacing.md, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (isHome) {
+                        if (isIncognito) {
+                            Icon(YuukaIcons.Incognito, stringResource(R.string.common_incognito), Modifier.size(18.dp), tint = colors.textPrimary)
+                        } else if (isHome) {
                             SearchEngineLogo(state.settings.searchEngine)
                         } else {
                             Icon(
@@ -816,8 +784,28 @@ private fun TabletTopChrome(
                         }
                         if (!isHome) AddressRefresh(isLoading, actions)
                     }
-
-                    if (!isHome) DockIconButton(YuukaIcons.MenuDots, stringResource(R.string.browser_site_info_desc), true, onOpenSite)
+                    if (isLoading) {
+                        val progressFraction by animateFloatAsState(
+                            targetValue = (activeTab.progress / 100f).coerceIn(0.05f, 1f),
+                            animationSpec = motion.effectsTween(180),
+                            label = "tablet-progress",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth(progressFraction.coerceIn(0f, 1f))
+                                .height(2.dp)
+                                .background(if (isIncognito) Color(0xFF9D7BFF) else colors.accent),
+                        )
+                    }
+                }
+            }
+            GlassCapsule(tint = barTint, shadowElevation = 4.dp) {
+                Row(Modifier.height(40.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DockIconButton(YuukaIcons.MenuDots, stringResource(R.string.browser_site_info_desc), !isHome, onOpenSite)
+                    DockIconButton(YuukaIcons.Plus, stringResource(R.string.common_new_tab), true, {
+                        actions.onCreateTab(null, isIncognito)
+                    })
                     TabCountButton(
                         count = state.groupTabs.size,
                         isIncognito = isIncognito,
@@ -830,19 +818,23 @@ private fun TabletTopChrome(
                         onClick = onOpenMenu,
                     )
                 }
-
-                if (isLoading) {
-                    val progressFraction by animateFloatAsState(
-                        targetValue = (activeTab.progress / 100f).coerceIn(0.05f, 1f),
-                        animationSpec = motion.effectsTween(180),
-                        label = "tablet-progress",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth(progressFraction.coerceIn(0f, 1f))
-                            .height(2.dp)
-                            .background(if (isIncognito) Color(0xFF9D7BFF) else colors.accent),
+            }
+        }
+        if (tabs.size <= 1) return@Column
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().height(36.dp).clip(YuukaShapes.pill)
+                .background(if (isIncognito) colors.incognitoTint else colors.surfaceSunken)
+                .padding(2.dp),
+        ) {
+            val width = (maxWidth / tabs.size.coerceAtLeast(1)).coerceAtLeast(144.dp)
+            LazyRow(state = scroll) {
+                items(tabs, key = { it.id }) { tab ->
+                    TabletTabPill(
+                        tab = tab,
+                        width = width,
+                        selected = tab.id == activeTab?.id,
+                        onSelect = { actions.onSelectTab(tab.id) },
+                        onClose = { actions.onCloseTab(tab.id) },
                     )
                 }
             }
@@ -853,6 +845,7 @@ private fun TabletTopChrome(
 @Composable
 private fun TabletTabPill(
     tab: BrowserTabState,
+    width: Dp,
     selected: Boolean,
     onSelect: () -> Unit,
     onClose: () -> Unit,
@@ -866,31 +859,16 @@ private fun TabletTabPill(
             else -> stringResource(R.string.common_new_tab)
         }
     }
-    val borderColor = when {
-        selected && tab.isIncognito -> Color(0xFF8B5CF6)
-        selected -> colors.accent
-        else -> colors.divider
-    }
-
-    GlassCapsule(
-        modifier = Modifier
-            .height(34.dp)
-            .widthIn(min = 124.dp, max = 216.dp)
-            .border(
-                width = if (selected) 1.25.dp else 0.75.dp,
-                color = borderColor,
-                shape = YuukaShapes.pill,
-            ),
-        tint = if (selected) colors.glassSelected else colors.glassTint,
-        shadowElevation = if (selected) 8.dp else 4.dp,
-        opticalSheen = selected,
+    Box(
+        Modifier.width(width).fillMaxHeight().clip(YuukaShapes.pill)
+            .background(if (selected) colors.glassSelected else Color.Transparent)
+            .clickable(role = Role.Tab, onClick = onSelect),
+        contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxHeight()
-                .clickable(role = Role.Tab, onClick = onSelect)
-                .padding(start = 10.dp, end = 4.dp),
+            modifier = Modifier.fillMaxHeight().padding(horizontal = 32.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
         ) {
             val faviconBitmap = remember(tab.favicon) { tab.favicon?.asImageBitmap() }
             if (faviconBitmap != null && !tab.isHome) {
@@ -922,21 +900,18 @@ private fun TabletTabPill(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            Spacer(Modifier.width(4.dp))
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(YuukaShapes.pill)
-                    .clickable(role = Role.Button, onClick = onClose),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = YuukaIcons.Close,
-                    contentDescription = stringResource(R.string.browser_close_tab),
-                    tint = colors.textMuted,
-                    modifier = Modifier.size(12.dp),
-                )
-            }
+        }
+        Box(
+            modifier = Modifier.align(Alignment.CenterEnd).size(32.dp)
+                .clip(YuukaShapes.pill).clickable(role = Role.Button, onClick = onClose),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = YuukaIcons.Close,
+                contentDescription = stringResource(R.string.browser_close_tab),
+                tint = colors.textSecondary,
+                modifier = Modifier.size(14.dp),
+            )
         }
     }
 }

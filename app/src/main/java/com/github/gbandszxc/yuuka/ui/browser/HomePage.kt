@@ -140,7 +140,8 @@ fun HomePage(
     val hasWallpaper = wallpaper != null && opacity >= 0.55f
 
     val cols = state.settings.homeGridColumns.coerceIn(4, 6)
-    val rows = state.settings.homeGridRows.coerceIn(3, 4)
+    val maxRows = state.settings.homeGridRows.coerceIn(3, 4)
+    val rows = if (state.isCompactWidth) maxRows else minOf(maxRows, state.quickDials.size / cols + 1)
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -186,13 +187,13 @@ fun HomePage(
                 .padding(
                     start = if (state.isCompactWidth) YuukaSpacing.lg else YuukaSpacing.xxxl,
                     end = if (state.isCompactWidth) YuukaSpacing.lg else YuukaSpacing.xxxl,
-                    top = if (state.isCompactWidth) YuukaSpacing.md else 112.dp,
+                    top = if (state.isCompactWidth) YuukaSpacing.md else state.tabletBarHeight + YuukaSpacing.sm,
                     bottom = if (state.isCompactWidth) 66.dp else YuukaSpacing.xl,
                 ),
         ) {
             val density = LocalDensity.current
             val labelHeight = with(density) { (style.labelSize + 3).sp.toDp() }
-            val rowHeight = style.iconSize.dp + labelHeight + if (state.isCompactWidth) 16.dp else 20.dp
+            val rowHeight = style.iconSize.dp + labelHeight + 16.dp
             val rowSpacing = YuukaSpacing.md
             val gridHeight = rowHeight * rows + rowSpacing * (rows - 1)
             val neededBottomHeight = gridHeight + style.searchHeight.dp + 46.dp
@@ -265,11 +266,12 @@ fun HomePage(
                 }
             }
 
-            if (compactVertical) {
+            if (compactVertical || !state.isCompactWidth) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.Center,
                 ) {
                     contentColumn(false)
                 }
@@ -480,7 +482,7 @@ private fun QuickDialGrid(
 
     BoxWithConstraints(
         modifier = Modifier
-            .widthIn(max = if (state.isCompactWidth) 480.dp else 640.dp)
+            .widthIn(max = if (state.isCompactWidth) 480.dp else 560.dp)
             .fillMaxWidth()
             .height(gridHeight),
     ) {
