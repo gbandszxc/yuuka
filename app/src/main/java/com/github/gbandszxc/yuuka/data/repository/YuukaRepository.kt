@@ -1380,6 +1380,7 @@ class YuukaRepository(context: Context) {
 
     private fun settingsToValueMap(settings: BrowserSettings): Map<String, String> {
         return mapOf(
+            KEY_APP_LANGUAGE to settings.appLanguage.name,
             KEY_THEME_MODE to settings.themeMode.name,
             KEY_MOTION_PRESET to settings.motionPreset.name,
             KEY_SEARCH_ENGINE to settings.searchEngine.name,
@@ -1432,6 +1433,7 @@ class YuukaRepository(context: Context) {
         return BrowserSettings(
             sites = entities.filter { it.key.startsWith(SITE_PREFIX) }
                 .associate { it.key.removePrefix(SITE_PREFIX) to SiteSettings.decode(it.value) },
+            appLanguage = enumOrDefault(map[KEY_APP_LANGUAGE], defaults.appLanguage),
             themeMode = enumOrDefault(map[KEY_THEME_MODE], defaults.themeMode),
             motionPreset = enumOrDefault(map[KEY_MOTION_PRESET], defaults.motionPreset),
             searchEngine = enumOrDefault(map[KEY_SEARCH_ENGINE], defaults.searchEngine),
@@ -1559,6 +1561,7 @@ class YuukaRepository(context: Context) {
         private const val KEY_QUICK_DIAL_SEEDED = "internal.quick_dial_seeded"
         private const val SETTING_TS_PREFIX = "settings_ts."
 
+        private const val KEY_APP_LANGUAGE = "settings.app_language"
         private const val KEY_THEME_MODE = "settings.theme_mode"
         private const val KEY_MOTION_PRESET = "settings.motion_preset"
         private const val KEY_SEARCH_ENGINE = "settings.search_engine"
@@ -1597,6 +1600,7 @@ class YuukaRepository(context: Context) {
         private const val KEY_MENU_ACTIONS = "settings.menu_actions"
 
         private val SETTING_KEYS = listOf(
+            KEY_APP_LANGUAGE,
             KEY_THEME_MODE,
             KEY_MOTION_PRESET,
             KEY_SEARCH_ENGINE,

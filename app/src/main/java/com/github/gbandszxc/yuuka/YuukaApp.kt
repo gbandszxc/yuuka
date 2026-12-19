@@ -34,6 +34,7 @@ import com.github.gbandszxc.yuuka.data.repository.ThemeMode
 import com.github.gbandszxc.yuuka.data.repository.UserAccount
 import com.github.gbandszxc.yuuka.data.repository.UserAgentMode
 import com.github.gbandszxc.yuuka.data.repository.YuukaRepository
+import com.github.gbandszxc.yuuka.i18n.AppLocale
 import com.github.gbandszxc.yuuka.plugin.PluginHost
 import com.github.gbandszxc.yuuka.plugin.PluginSavedState
 import com.github.gbandszxc.yuuka.userscript.CachedUserscriptResource
@@ -120,6 +121,11 @@ class YuukaApp : Application() {
         repository = YuukaRepository.getInstance(this)
         val initialAccountId = runBlocking(Dispatchers.IO) {
             repository.awaitInitialized()
+            val overrideLanguage = AppLocale.readSystemOverride(this@YuukaApp)
+            val currentLanguage = repository.getCurrentSettings(repository.activeAccountId.value).appLanguage
+            if (overrideLanguage != currentLanguage) {
+                repository.updateSettings { it.copy(appLanguage = overrideLanguage) }
+            }
             repository.activeAccountId.value
         }
         pluginHost = PluginHost.createFromContext(this)
@@ -211,6 +217,16 @@ class YuukaApp : Application() {
             }
         }
         userscriptInstaller = UserscriptInstaller(userscriptStore)
+        appScope.launch {
+            repository.observeSettings()
+                .map { it.appLanguage }
+                .distinctUntilChanged()
+                .collect { language ->
+                    withContext(Dispatchers.Main.immediate) {
+                        AppLocale.sync(this@YuukaApp, language)
+                    }
+                }
+        }
         appScope.launch {
             repository.observeSettings().map { it.scriptCheckInterval }.distinctUntilChanged().collect {
                 ScriptUpdateWorker.schedule(this@YuukaApp, it.hours)

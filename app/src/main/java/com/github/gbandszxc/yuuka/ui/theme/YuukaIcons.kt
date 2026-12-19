@@ -29,6 +29,7 @@ import com.composables.icons.lucide.HatGlasses
 import com.composables.icons.lucide.History
 import com.composables.icons.lucide.House
 import com.composables.icons.lucide.Image
+import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.List
 import com.composables.icons.lucide.Lock
@@ -111,6 +112,7 @@ object YuukaIcons {
     val Desktop: ImageVector get() = Lucide.Monitor
     val Lock: ImageVector get() = Lucide.Lock
     val Globe: ImageVector get() = Lucide.Globe
+    val Language: ImageVector get() = Lucide.Languages
     val Shield: ImageVector get() = Lucide.Shield
     val CloudSync: ImageVector get() = Lucide.Cloud
     val Profile: ImageVector get() = Lucide.UserRound

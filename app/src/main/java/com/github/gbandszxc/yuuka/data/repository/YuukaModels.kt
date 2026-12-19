@@ -2,6 +2,12 @@ package com.github.gbandszxc.yuuka.data.repository
 
 import java.net.URLEncoder
 
+enum class AppLanguage(val localeTag: String?) {
+    Auto(null),
+    Chinese("zh-CN"),
+    English("en"),
+}
+
 enum class ThemeMode {
     System,
     Light,
@@ -195,6 +201,7 @@ data class BrowserSettings(
     val scriptCheckInterval: ScriptCheckInterval = ScriptCheckInterval.Daily,
     val searchPreview: SearchPreview = SearchPreview.None,
     val sites: Map<String, SiteSettings> = emptyMap(),
+    val appLanguage: AppLanguage = AppLanguage.Auto,
     val themeMode: ThemeMode = ThemeMode.System,
     val motionPreset: MotionSpeedPreset = MotionSpeedPreset.Balanced,
     val searchEngine: SearchEngine = SearchEngine.Google,

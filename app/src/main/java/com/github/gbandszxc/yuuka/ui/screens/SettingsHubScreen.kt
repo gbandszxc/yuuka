@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.BuildConfig
 import com.github.gbandszxc.yuuka.browser.WebViewDiagnostics
 import com.github.gbandszxc.yuuka.browser.WebViewHealth
+import com.github.gbandszxc.yuuka.data.repository.AppLanguage
 import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
 import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
 import com.github.gbandszxc.yuuka.data.repository.MotionSpeedPreset
@@ -262,6 +264,13 @@ fun SettingsHubScreen(
                         },
                         onMotionChange = { preset ->
                             scope.launch { onUpdateSettings { it.copy(motionPreset = preset) } }
+                        },
+                    )
+
+                    LanguageCard(
+                        language = settings.appLanguage,
+                        onLanguageChange = { lang ->
+                            scope.launch { onUpdateSettings { it.copy(appLanguage = lang) } }
                         },
                     )
 
@@ -542,6 +551,57 @@ private fun ProfileHeaderCard(
             )
         }
     }
+}
+
+@Composable
+private fun LanguageCard(
+    language: AppLanguage,
+    onLanguageChange: (AppLanguage) -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = YuukaIcons.Language,
+                contentDescription = null,
+                tint = colors.accent,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(YuukaSpacing.sm))
+            Text(
+                text = stringResource(R.string.settings_language),
+                color = colors.textPrimary,
+                style = YuukaType.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            ValueChip(text = languageBadgeLabel(language))
+        }
+        Spacer(Modifier.height(YuukaSpacing.sm))
+        val autoLabel = stringResource(R.string.language_auto)
+        GlassSegmentedPill(
+            options = listOf(AppLanguage.Auto, AppLanguage.Chinese, AppLanguage.English),
+            selected = language,
+            labelOf = {
+                when (it) {
+                    AppLanguage.Auto -> autoLabel
+                    AppLanguage.Chinese -> "中文"
+                    AppLanguage.English -> "English"
+                }
+            },
+            onSelect = onLanguageChange,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun languageBadgeLabel(language: AppLanguage): String = when (language) {
+    AppLanguage.Auto -> stringResource(R.string.language_auto_badge)
+    AppLanguage.Chinese -> "中文"
+    AppLanguage.English -> "English"
 }
 
 @Composable
