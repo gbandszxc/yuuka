@@ -282,6 +282,7 @@ internal fun rememberAvatarPicker(
     return pick
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HomeEditor(
     state: BrowserWorkspaceState,
@@ -357,11 +358,23 @@ internal fun HomeEditor(
                 Text(stringResource(R.string.common_cancel), color = colors.textSecondary, style = YuukaType.bodyMedium,
                     modifier = Modifier.clip(YuukaShapes.pill).clickable(enabled = !saving, onClick = close)
                         .padding(horizontal = 16.dp, vertical = 14.dp))
-                Text(
-                    stringResource(if (failed) R.string.crop_save_failed else R.string.home_editor_title),
-                    color = colors.textPrimary, style = YuukaType.title,
-                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
-                )
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                ) {
+                    Text(
+                        stringResource(if (failed) R.string.crop_save_failed else R.string.home_editor_title),
+                        color = colors.textPrimary, style = YuukaType.title,
+                        textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.CenterVertically),
+                    )
+                    val slotLabel = when (draft.wallpaperSlot) {
+                        WallpaperSlot.PhonePortrait -> R.string.wallpaper_phone_portrait
+                        WallpaperSlot.PhoneLandscape -> R.string.wallpaper_phone_landscape
+                        WallpaperSlot.TabletPortrait -> R.string.wallpaper_tablet_portrait
+                        WallpaperSlot.TabletLandscape -> R.string.wallpaper_tablet_landscape
+                    }
+                    ValueChip(stringResource(slotLabel), Modifier.align(Alignment.CenterVertically))
+                }
                 GlassCircleButton(YuukaIcons.Expand, stringResource(R.string.home_editor_fullscreen_preview), { expanded = true },
                     enabled = enabled, size = 36.dp, shadowElevation = 3.dp)
                 Spacer(Modifier.width(4.dp))
@@ -401,13 +414,6 @@ internal fun HomeEditor(
                             if (it == HomeTool.Wallpaper && crop == null) pick()
                             else tool = if (it == tool) null else it
                         }
-                        val slotLabel = when (draft.wallpaperSlot) {
-                            WallpaperSlot.PhonePortrait -> R.string.wallpaper_phone_portrait
-                            WallpaperSlot.PhoneLandscape -> R.string.wallpaper_phone_landscape
-                            WallpaperSlot.TabletPortrait -> R.string.wallpaper_tablet_portrait
-                            WallpaperSlot.TabletLandscape -> R.string.wallpaper_tablet_landscape
-                        }
-                        ValueChip(stringResource(slotLabel))
                         if (crop == null) {
                             GlassButton(
                                 stringResource(
