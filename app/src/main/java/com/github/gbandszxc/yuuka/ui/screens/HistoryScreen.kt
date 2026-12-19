@@ -1,6 +1,6 @@
 package com.github.gbandszxc.yuuka.ui.screens
 
-import androidx.annotation.StringRes
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -56,12 +56,26 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-private enum class HistorySection(@get:StringRes val labelRes: Int) {
-    Today(R.string.history_today),
-    Yesterday(R.string.history_yesterday),
-    Earlier(R.string.history_earlier),
+@Composable
+internal fun RecordSectionHeader(date: LocalDate?, count: Int) {
+    val today = LocalDate.now()
+    val title = when (date) {
+        null -> stringResource(R.string.download_in_progress)
+        today -> stringResource(R.string.history_today)
+        today.minusDays(1) -> stringResource(R.string.history_yesterday)
+        else -> date.toString()
+    }
+    GroupedListRow(0, count + 1) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            CardHeading(title, Modifier.weight(1f))
+            ValueChip(text = count.toString())
+        }
+    }
 }
 
 @Composable
@@ -82,36 +96,15 @@ fun HistoryScreen(
     var showClearConfirm by remember { mutableStateOf(false) }
 
     val zone = remember { ZoneId.systemDefault() }
-    val today = remember { LocalDate.now(zone) }
-    val yesterday = remember(today) { today.minusDays(1) }
     val timeFmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
-    val dateTimeFmt = remember { DateTimeFormatter.ofPattern("MM-dd HH:mm") }
-
-    val grouped = remember(history, searchQuery, today) {
-        val q = searchQuery.trim().lowercase()
-        val filtered = if (q.isEmpty()) {
-            history
-        } else {
-            history.filter {
-                it.title.lowercase().contains(q) || it.url.lowercase().contains(q)
-            }
-        }
-        val todayList = mutableListOf<HistoryEntity>()
-        val yesterdayList = mutableListOf<HistoryEntity>()
-        val earlierList = mutableListOf<HistoryEntity>()
-
-        for (item in filtered) {
-            val d = Instant.ofEpochMilli(item.visitedAt).atZone(zone).toLocalDate()
-            when (d) {
-                today -> todayList += item
-                yesterday -> yesterdayList += item
-                else -> earlierList += item
-            }
-        }
-        buildList {
-            if (todayList.isNotEmpty()) add(HistorySection.Today to todayList)
-            if (yesterdayList.isNotEmpty()) add(HistorySection.Yesterday to yesterdayList)
-            if (earlierList.isNotEmpty()) add(HistorySection.Earlier to earlierList)
+    var grouped by remember { mutableStateOf<Map<LocalDate, List<HistoryEntity>>?>(null) }
+    LaunchedEffect(history, searchQuery) {
+        val query = searchQuery.trim()
+        if (query.isNotEmpty()) delay(100)
+        grouped = withContext(Dispatchers.Default) {
+            history.asSequence()
+                .filter { query.isEmpty() || it.title.contains(query, true) || it.url.contains(query, true) }
+                .groupBy { Instant.ofEpochMilli(it.visitedAt).atZone(zone).toLocalDate() }
         }
     }
 
@@ -162,7 +155,9 @@ fun HistoryScreen(
 
         Spacer(Modifier.height(YuukaSpacing.md))
 
-        if (grouped.isEmpty()) {
+        val sections = grouped
+        if (sections == null) return@Column
+        if (sections.isEmpty()) {
             EmptyListCard(
                 YuukaIcons.History,
                 if (searchQuery.isNotBlank()) {
@@ -181,20 +176,14 @@ fun HistoryScreen(
                     bottom = YuukaSpacing.xxl,
                 ),
             ) {
-                grouped.forEachIndexed { group, (section, itemsInSection) ->
-                    item(key = "header_${section.name}") {
+                sections.entries.forEachIndexed { group, (date, itemsInSection) ->
+                    item(key = "header_${date}") {
                         if (group > 0) Spacer(Modifier.height(YuukaSpacing.lg))
-                        GroupedListRow(0, itemsInSection.size + 1) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                CardHeading(stringResource(section.labelRes), Modifier.weight(1f))
-                                ValueChip(text = "${itemsInSection.size}")
-                            }
-                        }
+                        RecordSectionHeader(date, itemsInSection.size)
                     }
                     itemsIndexed(itemsInSection, key = { _, item -> item.id }) { index, item ->
-                        val formattedTime = remember(item.visitedAt, section) {
-                            val zdt = Instant.ofEpochMilli(item.visitedAt).atZone(zone)
-                            if (section == HistorySection.Earlier) zdt.format(dateTimeFmt) else zdt.format(timeFmt)
+                        val formattedTime = remember(item.visitedAt) {
+                            Instant.ofEpochMilli(item.visitedAt).atZone(zone).format(timeFmt)
                         }
                         GroupedListRow(index + 1, itemsInSection.size + 1,
                             onClick = { onOpenUrl(item.url) },

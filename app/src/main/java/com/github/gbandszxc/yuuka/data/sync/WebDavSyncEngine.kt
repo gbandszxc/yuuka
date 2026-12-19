@@ -87,7 +87,6 @@ data class WebDavSyncSnapshot(
 
 object WebDavSyncEngine {
     const val DEFAULT_ACCOUNT_ID = "default"
-    const val MAX_SYNC_HISTORY = 500
 
     fun mergeBookmarks(
         local: List<BookmarkEntity>,
@@ -191,11 +190,11 @@ object WebDavSyncEngine {
     fun mergeHistory(
         local: List<HistoryEntity>,
         remote: List<HistoryEntity>,
-        maxItems: Int = MAX_SYNC_HISTORY,
+        cutoff: Long = HistoryEntity.cutoff(),
     ): List<HistoryEntity> {
         val merged = LinkedHashMap<Pair<String, Long>, HistoryEntity>()
         for (item in local + remote) {
-            if (item.url.isBlank()) continue
+            if (item.url.isBlank() || item.visitedAt < cutoff) continue
             val key = item.url to item.visitedAt
             val existing = merged[key]
             val clean = item.copy(id = 0L, title = item.title.ifBlank { item.url })
@@ -205,7 +204,7 @@ object WebDavSyncEngine {
         }
         return merged.values
             .sortedWith(compareByDescending<HistoryEntity> { it.visitedAt }.thenBy { it.url })
-            .take(maxItems)
+            .take(HistoryEntity.LIMIT)
     }
 
     fun mergeAccounts(

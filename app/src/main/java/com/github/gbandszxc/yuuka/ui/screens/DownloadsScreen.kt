@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,10 +41,12 @@ import com.github.gbandszxc.yuuka.browser.DownloadRecord
 import com.github.gbandszxc.yuuka.browser.DownloadStatus
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
-import com.github.gbandszxc.yuuka.ui.components.GlassCard
+import com.github.gbandszxc.yuuka.ui.components.GroupedListRow
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
-import com.github.gbandszxc.yuuka.ui.components.CardHeading
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import com.github.gbandszxc.yuuka.ui.components.EmptyListCard
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
@@ -83,6 +85,16 @@ fun DownloadsScreen(
         downloads.filter { it.status != DownloadStatus.Running && it.status != DownloadStatus.Pending }
     }
 
+    val sections = remember(activeDownloads, finishedDownloads) {
+        val zone = ZoneId.systemDefault()
+        buildMap<LocalDate?, List<DownloadRecord>> {
+            if (activeDownloads.isNotEmpty()) put(null, activeDownloads)
+            putAll(finishedDownloads.sortedByDescending { it.createdAtMs }.groupBy {
+                Instant.ofEpochMilli(it.createdAtMs).atZone(zone).toLocalDate()
+            })
+        }
+    }
+    val retryUnsupportedMessage = stringResource(R.string.toast_download_retry_unsupported)
     var removed by remember { mutableStateOf(emptySet<String>()) }
     LifecycleResumeEffect(finishedDownloads) {
         val refresh = scope.launch { removed = removedDownloadIds(finishedDownloads) }
@@ -131,37 +143,25 @@ fun DownloadsScreen(
                     top = YuukaSpacing.xs,
                     bottom = YuukaSpacing.xxl,
                 ),
-                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.lg),
             ) {
-                if (activeDownloads.isNotEmpty()) {
-                    item(key = "active_group") {
-                        DownloadGroupedListSection(
-                            title = stringResource(R.string.download_in_progress),
-                            records = activeDownloads,
-                            onOpenFile = ::open,
-                            onCancelDownload = onCancelDownload,
-                            onRetryDownload = onRetryDownload,
-                            onRequestDelete = { pendingDeleteTarget = it },
-                            onShowToast = onShowToast,
-                        )
+                sections.entries.forEachIndexed { group, (date, records) ->
+                    item(key = "header_$date") {
+                        if (group > 0) Spacer(Modifier.height(YuukaSpacing.lg))
+                        RecordSectionHeader(date, records.size)
                     }
-                }
-                if (finishedDownloads.isNotEmpty()) {
-                    item(key = "finished_group") {
-                        DownloadGroupedListSection(
-                            title = if (activeDownloads.isNotEmpty()) {
-                                stringResource(R.string.download_history)
-                            } else {
-                                null
-                            },
-                            records = finishedDownloads,
-                            removed = removed,
-                            onOpenFile = ::open,
-                            onCancelDownload = onCancelDownload,
-                            onRetryDownload = onRetryDownload,
-                            onRequestDelete = { pendingDeleteTarget = it },
-                            onShowToast = onShowToast,
-                        )
+                    itemsIndexed(records, key = { _, record -> record.id }) { index, record ->
+                        GroupedListRow(index + 1, records.size + 1, contentPadding = PaddingValues(0.dp)) {
+                            DownloadListRow(
+                                record = record,
+                                removed = record.id in removed,
+                                onOpen = { open(record) },
+                                onCancel = { onCancelDownload(record.id) },
+                                onRetry = {
+                                    if (!onRetryDownload(record.id)) onShowToast(retryUnsupportedMessage)
+                                },
+                                onDelete = { pendingDeleteTarget = record },
+                            )
+                        }
                     }
                 }
                 item {
@@ -270,46 +270,7 @@ fun DownloadsScreen(
     }
 }
 
-@Composable
-private fun DownloadGroupedListSection(
-    title: String?,
-    records: List<DownloadRecord>,
-    removed: Set<String> = emptySet(),
-    onOpenFile: (DownloadRecord) -> Unit,
-    onCancelDownload: (String) -> Unit,
-    onRetryDownload: (String) -> Boolean,
-    onRequestDelete: (DownloadRecord) -> Unit,
-    onShowToast: (String) -> Unit,
-) {
-    val colors = LocalYuukaColors.current
-    val retryUnsupportedMessage = stringResource(R.string.toast_download_retry_unsupported)
-    GlassCard {
-        if (title != null) {
-            CardHeading(title, Modifier.padding(start = YuukaSpacing.lg, top = YuukaSpacing.lg, bottom = YuukaSpacing.xs))
-        }
-        records.forEachIndexed { index, record ->
-            DownloadListRow(
-                record = record,
-                removed = record.id in removed,
-                onOpen = { onOpenFile(record) },
-                onCancel = { onCancelDownload(record.id) },
-                onRetry = {
-                    if (!onRetryDownload(record.id)) {
-                        onShowToast(retryUnsupportedMessage)
-                    }
-                },
-                onDelete = { onRequestDelete(record) },
-            )
-            if (index < records.lastIndex) {
-                HorizontalDivider(
-                    color = colors.divider,
-                    thickness = 0.5.dp,
-                    modifier = Modifier.padding(start = 68.dp, end = YuukaSpacing.lg),
-                )
-            }
-        }
-    }
-}
+
 
 @Composable
 private fun DownloadListRow(

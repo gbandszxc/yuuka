@@ -36,7 +36,7 @@ class WebDavMergeTest {
 
     @Test
     fun disabledPartsAndOtherAccountsSurviveForcePushAndSelectiveRollback() {
-        val history = listOf(HistoryEntity(0, "https://example.test", "Page", 123L))
+        val history = listOf(HistoryEntity(0, "https://example.test", "Page", System.currentTimeMillis()))
         val tab = SessionTabEntity("one", 0, "News", "", "", false, null, true)
         val cloud = BackupAccount(
             record, setOf(BackupPart.History, BackupPart.Home, BackupPart.Tabs),
@@ -288,6 +288,16 @@ class WebDavMergeTest {
     }
 
     @Test
+    fun syncDropsExpiredVisitsAndKeepsNewestAcrossBothDevices() {
+        fun visit(time: Long) = HistoryEntity(0, "https://example.test", "Page", time)
+        val recent = (1L..5000L).map(::visit)
+        val remote = listOf(visit(0), visit(1), visit(5001))
+        val merged = WebDavSyncEngine.mergeHistory(recent, remote, cutoff = 1)
+        assertEquals((5001L downTo 2L).toList(), merged.map { it.visitedAt })
+        assertEquals(listOf(visit(5001), visit(1)), WebDavSyncEngine.mergeHistory(emptyList(), remote, cutoff = 1))
+    }
+
+    @Test
     fun mergeAccountsAndHistoryRoundTrip() {
         val localAccounts = listOf(
             AccountSyncRecord("default", "Local Default", "", null, 0, 100L, 150L, deletedAt = 999L),
@@ -325,7 +335,7 @@ class WebDavMergeTest {
             HistoryEntity(9, "https://a.test", "Page A", 1000L),
             HistoryEntity(10, "https://c.test", "Page C", 1200L),
         )
-        val mergedHistory = WebDavSyncEngine.mergeHistory(localHistory, remoteHistory)
+        val mergedHistory = WebDavSyncEngine.mergeHistory(localHistory, remoteHistory, cutoff = 900L)
         assertEquals(listOf("https://c.test", "https://a.test", "https://b.test"), mergedHistory.map { it.url })
         assertEquals("Page A", mergedHistory[1].title)
 

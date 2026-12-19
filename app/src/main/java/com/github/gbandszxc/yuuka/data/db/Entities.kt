@@ -3,6 +3,7 @@ package com.github.gbandszxc.yuuka.data.db
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import java.time.ZonedDateTime
 
 @Entity(tableName = "session_tabs")
 data class SessionTabEntity(
@@ -54,7 +55,12 @@ data class HistoryEntity(
     val url: String,
     val title: String,
     val visitedAt: Long,
-)
+) {
+    companion object {
+        const val LIMIT = 5_000
+        fun cutoff() = ZonedDateTime.now().minusMonths(3).toInstant().toEpochMilli()
+    }
+}
 
 @Entity(tableName = "quick_dials")
 data class QuickDialEntity(

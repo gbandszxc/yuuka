@@ -63,7 +63,7 @@ internal fun BackupAccount.receive(
             engine.mergeUserscripts(local.userscripts, remote.userscripts)
         },
         history = pick(History, data.history, source.data.history) {
-            engine.mergeHistory(local.history, remote.history, Int.MAX_VALUE)
+            engine.mergeHistory(local.history, remote.history)
         },
         quickDials = pick(Home, data.quickDials, source.data.quickDials) {
             engine.mergeQuickDials(local.quickDials, remote.quickDials)

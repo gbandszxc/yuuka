@@ -305,7 +305,7 @@ private fun YuukaRootHost(
     val activeWebView by app.activeWebView.collectAsStateWithLifecycle()
     val quickDials by app.repository.observeQuickDials().collectAsStateWithLifecycle(emptyList())
     val bookmarks by app.repository.observeActiveBookmarks().collectAsStateWithLifecycle(emptyList())
-    val history by app.repository.observeHistory().collectAsStateWithLifecycle(emptyList())
+    val history by remember(app) { app.repository.observeHistory(limit = 500) }.collectAsStateWithLifecycle(emptyList())
     val allUserscripts by remember(app.repository) {
         app.repository.observeUserscripts().map { list -> list.map { it.toInstalledUserscript() } }
     }.collectAsStateWithLifecycle(emptyList())
@@ -710,7 +710,8 @@ private fun YuukaRootHost(
                             )
 
                             AppRoute.History -> HistoryScreen(
-                                history = history,
+                                history = remember(app) { app.repository.observeHistory() }
+                                    .collectAsStateWithLifecycle(emptyList()).value,
                                 onOpenUrl = { url -> openUrlInBrowser(url) },
                                 onDeleteItem = { id -> app.repository.deleteHistoryItem(id) },
                                 onClearAll = { app.repository.clearHistory() },

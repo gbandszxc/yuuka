@@ -370,9 +370,11 @@ class YuukaRepository(context: Context) {
         return BookmarkHtmlCodec.serialize(tree)
     }
 
-    fun observeHistory(limit: Int = 500): Flow<List<HistoryEntity>> {
+    fun observeHistory(limit: Int = HistoryEntity.LIMIT): Flow<List<HistoryEntity>> {
         return activeAccountId.flatMapLatest { accountId ->
-            dbFor(accountId).historyDao().observeRecent(limit)
+            val dao = dbFor(accountId).historyDao()
+            dao.prune()
+            dao.observeRecent(limit)
         }
     }
 
@@ -398,17 +400,11 @@ class YuukaRepository(context: Context) {
         val latest = dao.getLatest()
         if (latest != null && latest.url == cleanUrl && now - latest.visitedAt <= 5_000L) {
             if (latest.title != cleanTitle) {
-                dao.insert(latest.copy(title = cleanTitle, visitedAt = now))
+                dao.record(latest.copy(title = cleanTitle, visitedAt = now))
             }
             return
         }
-        dao.insert(
-            HistoryEntity(
-                url = cleanUrl,
-                title = cleanTitle,
-                visitedAt = now,
-            ),
-        )
+        dao.record(HistoryEntity(url = cleanUrl, title = cleanTitle, visitedAt = now))
     }
 
     suspend fun deleteHistoryItem(id: Long) {
@@ -1080,7 +1076,10 @@ class YuukaRepository(context: Context) {
                 }
             }
         }
-        val history = if (History in parts) db.historyDao().getAll().map { it.copy(id = 0L) } else emptyList()
+        val history = if (History in parts) {
+            db.historyDao().prune()
+            db.historyDao().getAll().map { it.copy(id = 0L) }
+        } else emptyList()
         return WebDavSyncSnapshot(
             settings = settingsMap,
             bookmarks = bookmarks,

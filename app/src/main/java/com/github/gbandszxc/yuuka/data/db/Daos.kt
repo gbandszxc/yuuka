@@ -136,22 +136,34 @@ interface BookmarkDao {
 
 @Dao
 interface HistoryDao {
-    @Query("SELECT * FROM history ORDER BY visitedAt DESC LIMIT :limit")
-    fun observeRecent(limit: Int = 500): Flow<List<HistoryEntity>>
+    @Query("SELECT * FROM history ORDER BY visitedAt DESC, id DESC LIMIT :limit")
+    fun observeRecent(limit: Int): Flow<List<HistoryEntity>>
+
+    @Query(
+        "DELETE FROM history WHERE visitedAt < :cutoff OR id IN " +
+            "(SELECT id FROM history ORDER BY visitedAt DESC, id DESC LIMIT -1 OFFSET :limit)",
+    )
+    suspend fun prune(cutoff: Long = HistoryEntity.cutoff(), limit: Int = HistoryEntity.LIMIT)
 
     @Query(
         "SELECT * FROM history WHERE title LIKE '%' || :query || '%' OR url LIKE '%' || :query || '%' ORDER BY visitedAt DESC LIMIT :limit",
     )
     fun search(query: String, limit: Int = 100): Flow<List<HistoryEntity>>
 
-    @Query("SELECT * FROM history ORDER BY visitedAt DESC LIMIT 1")
+    @Query("SELECT * FROM history ORDER BY visitedAt DESC, id DESC LIMIT 1")
     suspend fun getLatest(): HistoryEntity?
 
-    @Query("SELECT * FROM history ORDER BY visitedAt DESC")
+    @Query("SELECT * FROM history ORDER BY visitedAt DESC, id DESC")
     suspend fun getAll(): List<HistoryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: HistoryEntity): Long
+
+    @Transaction
+    suspend fun record(entity: HistoryEntity) {
+        insert(entity)
+        prune()
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(entities: List<HistoryEntity>)
@@ -176,6 +188,7 @@ interface HistoryDao {
         clearAll()
         if (entities.isNotEmpty()) {
             insertAll(entities)
+            prune()
         }
     }
 }
