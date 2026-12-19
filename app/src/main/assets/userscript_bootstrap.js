@@ -964,6 +964,8 @@
   }
 
   function buildScriptApis(runtime, script) {
+    const notificationId = script.id;
+    const notificationKey = cfg.notificationKeys?.[notificationId];
     if (!runtime.listenersByScript.has(script.id)) {
       runtime.listenersByScript.set(script.id, new Map());
     }
@@ -1104,6 +1106,8 @@
       }
       postBridge({
         type: "gm_notification",
+        scriptId: notificationId,
+        notificationKey,
         title: resolvedTitle,
         text: resolvedText,
       });

@@ -109,6 +109,7 @@ private enum class SettingsCategory(
     Appearance(R.string.settings_category_appearance, YuukaIcons.SunMoon),
     Browsing(R.string.settings_category_browsing, YuukaIcons.Globe),
     Privacy(R.string.settings_category_privacy, YuukaIcons.Shield),
+    Notifications(R.string.notify_settings, YuukaIcons.Bell),
     Extensions(R.string.settings_category_extensions, YuukaIcons.Plugin),
     Library(R.string.settings_category_library, YuukaIcons.Archive),
     WebViewCore(R.string.settings_category_webview_core, YuukaIcons.WebViewChip),
@@ -116,6 +117,7 @@ private enum class SettingsCategory(
 
 @Composable
 fun SettingsHubScreen(
+    notificationSettings: @Composable () -> Unit,
     settings: BrowserSettings,
     accounts: List<UserAccount>,
     activeAccount: UserAccount,
@@ -307,6 +309,7 @@ fun SettingsHubScreen(
                         scope.launch { onUpdateSettings { it.copy(textZoomPercent = zoom) } }
                     },
                 )
+                SettingsCategory.Notifications -> notificationSettings()
                 SettingsCategory.Privacy -> PrivacySettingsCard(
                     settings = settings,
                     onJavaScriptChange = { enabled ->
@@ -1258,6 +1261,8 @@ private fun SettingsIndex(
         CategoryRow(SettingsCategory.Browsing, searchEngineLabel(settings.searchEngine))
         Divider()
         CategoryRow(SettingsCategory.Privacy)
+        Divider()
+        CategoryRow(SettingsCategory.Notifications)
     }
     GlassCard {
         CategoryRow(SettingsCategory.Extensions, scriptUpdatesBadge(scriptUpdates))

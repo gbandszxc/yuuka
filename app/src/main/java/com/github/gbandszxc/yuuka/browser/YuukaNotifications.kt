@@ -11,11 +11,15 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import com.github.gbandszxc.yuuka.MainActivity
+import com.github.gbandszxc.yuuka.data.crypto.loginOrigin
+import com.github.gbandszxc.yuuka.data.repository.NotificationAccess
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.YuukaApp
 
+internal const val SOURCE_TAB = "yuuka.source"
 internal const val DOWNLOADS = "downloads"
 private const val RESULT = 2
+private const val SOURCE_ID = 3
 private const val CANCEL = "cancel"
 private const val RETRY = "retry"
 
@@ -42,12 +46,21 @@ class YuukaNotifications(private val app: YuukaApp) {
     private val main = Handler(Looper.getMainLooper())
     private val batch = DownloadBatch()
     private val results get() = batch.results
-    var requestForDownload: (() -> Unit)? = null
+    private class Source {
+        var tab = ""
+        var lastPost = -3000L
+        var pending: Runnable? = null
+    }
+    private val sources = mutableMapOf<String, Source>()
+    var browserVisible = false
+    var requestPermission: (() -> Unit)? = null
     var downloadsVisible = false
     var askingPermission = false
 
     init {
-        channel(DOWNLOADS, R.string.common_downloads)
+        channel(DOWNLOADS, R.string.notify_downloads)
+        channel(NotificationAccess.SCRIPTS, R.string.notify_scripts)
+        channel(NotificationAccess.WEB, R.string.notify_pages)
     }
 
     private fun channel(id: String, name: Int) {
@@ -63,6 +76,78 @@ class YuukaNotifications(private val app: YuukaApp) {
         .setOnlyAlertOnce(true)
         .setVisibility(Notification.VISIBILITY_SECRET)
         .setShowWhen(false)
+
+    fun clearSources(access: NotificationAccess? = null) {
+        for (key in sources.keys.toList()) {
+            val channel = if (key.startsWith("https://")) NotificationAccess.WEB else NotificationAccess.SCRIPTS
+            if (access != null && access.account == app.repository.activeAccountId.value &&
+                channel in access.grants && key in access.grants) continue
+            sources.remove(key)?.pending?.let(main::removeCallbacks)
+            manager.cancel(key, SOURCE_ID)
+        }
+    }
+
+    fun openSource(key: String?) {
+        val source = sources.remove(key) ?: return
+        source.pending?.let(main::removeCallbacks)
+        val tab = app.tabManager.tabs.value.firstOrNull { it.id == source.tab && !it.isIncognito } ?: return
+        if (key?.startsWith("https://") == true && loginOrigin(tab.url) != key) return
+        app.tabManager.selectTab(source.tab)
+    }
+
+    fun page(tab: String, origin: String, title: String, body: String) {
+        if (browserVisible && app.tabManager.activeTabId.value == tab) return
+        if (!app.repository.notificationAccess.value.allowsPage(
+                app.repository.activeAccountId.value, app.tabManager.getLiveWebView(tab)?.url, origin, true,
+            )) return
+        val text = listOf(title, body).filter { it.isNotBlank() }.joinToString(" · ")
+        postSource(tab, NotificationAccess.WEB, origin, origin.removePrefix("https://"), text)
+    }
+
+    fun script(tab: String, id: String, message: String): Boolean {
+        val access = app.repository.notificationAccess.value
+        if (!access.allowsScript(app.repository.activeAccountId.value, id)) return false
+        val name = scriptNames[id] ?: return false
+        return postSource(tab, NotificationAccess.SCRIPTS, NotificationAccess.script(id), name, message)
+    }
+
+    var scriptNames: Map<String, String> = emptyMap()
+
+    private fun postSource(tab: String, channel: String, key: String, title: String, message: String): Boolean {
+        if (message.isBlank() || !manager.areNotificationsEnabled() ||
+            manager.getNotificationChannel(channel).importance == NotificationManager.IMPORTANCE_NONE) return false
+        val now = SystemClock.elapsedRealtime()
+        val source = sources.getOrPut(key) { Source() }
+        source.pending?.let(main::removeCallbacks)
+        val wait = 3000 - (now - source.lastPost)
+        if (wait > 0) {
+            val update = Runnable {
+                if (channel == NotificationAccess.WEB) {
+                    if (loginOrigin(app.tabManager.getLiveWebView(tab)?.url) == key) page(tab, key, "", message)
+                } else script(tab, key.removePrefix("script."), message)
+            }
+            source.pending = update
+            main.postDelayed(update, wait)
+            return true
+        }
+        source.pending = null
+        source.tab = tab
+        source.lastPost = now
+        val open = PendingIntent.getActivity(
+            app, 0, Intent(app, MainActivity::class.java).setAction(SOURCE_TAB).setIdentifier(key),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = builder(channel, R.drawable.ic_notification)
+            .setSubText(app.getString(if (channel == NotificationAccess.WEB) R.string.notify_pages else R.string.notify_scripts))
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(Notification.BigTextStyle().bigText(message))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(key, SOURCE_ID, notification)
+        return true
+    }
 
     private fun downloadsIntent(file: String? = null) = PendingIntent.getActivity(
         app, if (file == null) 0 else 1,
@@ -98,7 +183,7 @@ class YuukaNotifications(private val app: YuukaApp) {
         }
     }
 
-    fun clearAccount() {
+    fun clearDownloads() {
         main.removeCallbacks(publish)
         results.clear()
         manager.cancel(RESULT)
@@ -140,14 +225,17 @@ class YuukaNotifications(private val app: YuukaApp) {
     fun retry(key: String?) {
         if (key != batch.lastResult.toString()) return
         val failed = results.values.filter { it.retryable }
-        clearAccount()
+        clearDownloads()
         failed.forEach { app.downloadCoordinator.retryDownload(it.id) }
     }
 
     fun progress(active: List<DownloadRecord>): Notification {
         val single = active.singleOrNull()?.takeIf { !it.incognito && it.accountId == app.repository.activeAccountId.value }
         val known = active.isNotEmpty() && active.all { it.totalBytes > 0 }
-        val percent = if (known) (100.0 * active.sumOf { it.downloadedBytes } / active.sumOf { it.totalBytes }).toInt() else 0
+        val percent = if (known) {
+            (100 * active.sumOf { it.downloadedBytes.toDouble() } / active.sumOf { it.totalBytes.toDouble() })
+                .toInt().coerceIn(0, 100)
+        } else 0
         val builder = builder(DOWNLOADS, android.R.drawable.stat_sys_download)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)
             .setCategory(Notification.CATEGORY_PROGRESS)
@@ -156,6 +244,9 @@ class YuukaNotifications(private val app: YuukaApp) {
             .setOngoing(true)
             .setProgress(100, percent, !known)
             .setContentIntent(downloadsIntent())
+        if (android.os.Build.VERSION.SDK_INT >= 36 && known) {
+            builder.setStyle(Notification.ProgressStyle().setProgress(percent))
+        }
         active.singleOrNull()?.let { builder.addAction(action(CANCEL, android.R.string.cancel, it.id)) }
         return builder.build()
     }
@@ -167,7 +258,7 @@ class DownloadAction : BroadcastReceiver() {
         when (intent.action) {
             CANCEL -> intent.identifier?.let { app.downloadCoordinator.cancelDownload(it) }
             RETRY -> app.notifications.retry(intent.identifier)
-            else -> app.notifications.clearAccount()
+            else -> app.notifications.clearDownloads()
         }
     }
 }

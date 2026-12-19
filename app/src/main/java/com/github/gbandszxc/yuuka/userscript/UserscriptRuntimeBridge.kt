@@ -61,6 +61,7 @@ class UserscriptRuntimeBridge(
         val scriptHandlers: MutableList<ScriptHandler> = mutableListOf(),
         var storage: JSONObject = JSONObject(),
         var storageHandler: ScriptHandler? = null,
+        val notificationKeys: ConcurrentHashMap<String, String> = ConcurrentHashMap(),
         val activeRequests: ConcurrentHashMap<String, Call> = ConcurrentHashMap(),
         val activeDownloads: ConcurrentHashMap<String, Job> = ConcurrentHashMap(),
         var listenerAttached: Boolean = false,
@@ -124,7 +125,11 @@ class UserscriptRuntimeBridge(
             if (enabledScripts.isEmpty()) {
                 clearMenuCommands(tabId)
             }
+            val notificationKeys = enabledScripts.associate { script ->
+                script.id to runtime.notificationKeys.getOrPut(script.id) { UUID.randomUUID().toString() }
+            }
             val prepared = buildInjectionScripts(
+                notificationKeys = notificationKeys,
                 runtimeToken = runtime.runtimeToken,
                 bootstrapAsset = bootstrapAsset,
                 scripts = enabledScripts,
@@ -255,6 +260,7 @@ class UserscriptRuntimeBridge(
     }
 
     private suspend fun buildInjectionScripts(
+        notificationKeys: Map<String, String>,
         runtimeToken: String,
         bootstrapAsset: String,
         scripts: List<InstalledUserscript>,
@@ -328,6 +334,7 @@ class UserscriptRuntimeBridge(
         val configJson = JSONObject().apply {
             put("token", runtimeToken)
             put("scripts", scriptsJsonArray)
+            put("notificationKeys", JSONObject(notificationKeys))
         }.toString()
 
         val bootstrapScript = buildString(configJson.length + bootstrapAsset.length + 96) {
@@ -463,11 +470,10 @@ class UserscriptRuntimeBridge(
             }
 
             "gm_notification" -> {
-                val title = msg.optString("title", "")
-                val text = msg.optString("text", "")
-                scope.launch(Dispatchers.Main) {
-                    hostActions.showNotification(title, text)
-                }
+                val id = msg.optString("scriptId")
+                if (runtime.accountId != activeAccountId.value || !runtime.storage.has(id) ||
+                    runtime.notificationKeys[id] != msg.optString("notificationKey") || hostActions.isPrivateTab(tabId)) return
+                hostActions.showNotification(tabId, id, msg.optString("title").take(120), msg.optString("text").take(500))
             }
 
             "gm_xhr" -> handleGmXhr(runtime, msg, replyProxy)

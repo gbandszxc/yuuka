@@ -64,7 +64,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import com.github.gbandszxc.yuuka.userscript.ScriptUpdateWorker
@@ -294,7 +293,7 @@ class YuukaApp : Application() {
                 showToast(getString(R.string.toast_copied_clipboard))
             }
 
-            override fun showNotification(title: String, text: String) {
+            override fun showNotification(tabId: String, scriptId: String, title: String, text: String) {
                 val cleanTitle = title.trim()
                 val cleanText = text.trim()
                 val message = when {
@@ -304,7 +303,7 @@ class YuukaApp : Application() {
                     else -> cleanText
                 }
                 if (message.isNotEmpty()) {
-                    showToast(message)
+                    if (!notifications.script(tabId, scriptId, message)) showToast(message)
                 }
             }
         }
@@ -352,7 +351,7 @@ class YuukaApp : Application() {
                 } else {
                     null
                 }
-                notifications.requestForDownload?.invoke()
+                notifications.requestPermission?.invoke()
                 downloadCoordinator.enqueueDownload(
                     incognito = incognito,
                     url = url,
@@ -412,12 +411,15 @@ class YuukaApp : Application() {
 
         }
 
+        val webNotifications = com.github.gbandszxc.yuuka.browser.WebNotifications(this)
         val webViewUserscriptBridge = object : UserscriptWebViewBridge {
             override fun attachToWebView(tabId: String, webView: WebView) {
+                webNotifications.configure(tabId, webView)
                 userscriptRuntimeBridge.attachToWebView(tabId, webView)
             }
 
             override fun detachFromWebView(tabId: String, webView: WebView) {
+                webNotifications.detach(webView)
                 userscriptRuntimeBridge.detachWebView(tabId, webView)
             }
 
@@ -439,6 +441,12 @@ class YuukaApp : Application() {
             userscriptBridge = webViewUserscriptBridge,
             initialAccountId = initialAccountId,
         )
+        appScope.launch(Dispatchers.Main) {
+            repository.notificationAccess.collect {
+                notifications.clearSources(it)
+                tabManager.forEachLiveWebView(webNotifications::configure)
+            }
+        }
         repository.backups.readTabs = { id ->
             withContext(Dispatchers.Main.immediate) { tabManager.sessionForBackup(id) }
         }
@@ -513,9 +521,11 @@ class YuukaApp : Application() {
         appScope.launch {
             repository.observeUserscripts()
                 .distinctUntilChanged()
-                .drop(1)
-                .collect {
+                .collect { scripts ->
+                    val locale = AppLocale.userscriptLocaleTag(AppLocale.activeLocale(this@YuukaApp))
+                    val names = scripts.filter { it.enabled }.associate { it.id to it.toInstalledUserscript().metadata.displayName(locale) }
                     mainHandler.post {
+                        notifications.scriptNames = names
                         tabManager.forEachLiveWebView { tabId, webView ->
                             userscriptRuntimeBridge.refreshScriptsForWebView(tabId, webView)
                         }
@@ -528,7 +538,10 @@ class YuukaApp : Application() {
             repository.activeAccountId.collect { nextId ->
                 if (nextId != lastAccountId) {
                     lastAccountId = nextId
-                    mainHandler.post { notifications.clearAccount() }
+                    mainHandler.post {
+                        notifications.clearDownloads()
+                        notifications.clearSources()
+                    }
                     withContext(Dispatchers.Main.immediate) {
                         openBrowser()
                         tabManager.forEachLiveWebView { tabId, webView ->

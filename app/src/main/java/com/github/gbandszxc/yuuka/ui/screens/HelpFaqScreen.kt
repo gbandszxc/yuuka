@@ -72,6 +72,12 @@ private data class FaqEntry(
 
 private val FAQ_ENTRIES = listOf(
     FaqEntry(
+        id = "notifications",
+        category = FaqCategory.BookmarksPrivacy,
+        questionRes = R.string.help_faq_notify_question,
+        answerRes = R.string.help_faq_notify_answer,
+    ),
+    FaqEntry(
         id = "tab_groups",
         category = FaqCategory.BookmarksPrivacy,
         questionRes = R.string.help_faq_tab_groups_question,

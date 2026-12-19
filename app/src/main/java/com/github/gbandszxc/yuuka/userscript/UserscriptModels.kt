@@ -149,5 +149,5 @@ interface UserscriptHostActions {
         filename: String,
     ): Result<Unit>
     fun copyToClipboard(text: String)
-    fun showNotification(title: String, text: String)
+    fun showNotification(tabId: String, scriptId: String, title: String, text: String)
 }

@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.app.UiModeManager
 import android.content.Intent
 import com.github.gbandszxc.yuuka.browser.DOWNLOADS
+import com.github.gbandszxc.yuuka.browser.SOURCE_TAB
+import com.github.gbandszxc.yuuka.data.crypto.loginOrigin
+import com.github.gbandszxc.yuuka.ui.screens.NotificationSettings
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import android.graphics.Color as AndroidColor
 import android.net.Uri
@@ -106,7 +109,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        app.notifications.requestForDownload = {
+        app.notifications.requestPermission = {
             val notices = app.notifications
             if (!notices.askingPermission && !getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) {
                 notices.askingPermission = true
@@ -120,16 +123,21 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        app.notifications.requestForDownload = null
+        app.notifications.requestPermission = null
         super.onPause()
     }
 
     private fun handleDownloads(intent: Intent): Boolean {
+        if (intent.action == SOURCE_TAB) {
+            app.notifications.openSource(intent.identifier)
+            navigateToBrowserTrigger++
+            return true
+        }
         if (intent.action != DOWNLOADS) return false
         val file = app.downloadCoordinator.downloads.value.firstOrNull {
             it.id == intent.identifier && !it.incognito && it.accountId == app.repository.activeAccountId.value
         }
-        app.notifications.clearAccount()
+        app.notifications.clearDownloads()
         if (file == null || !app.downloadCoordinator.openDownloadedFile(this, file)) downloadsTrigger++
         return true
     }
@@ -406,7 +414,11 @@ private fun YuukaRootHost(
     val currentRoute = routeStack.lastOrNull() ?: AppRoute.Browser
     LifecycleResumeEffect(currentRoute) {
         app.notifications.downloadsVisible = currentRoute == AppRoute.Downloads
-        onPauseOrDispose { app.notifications.downloadsVisible = false }
+        app.notifications.browserVisible = currentRoute == AppRoute.Browser
+        onPauseOrDispose {
+            app.notifications.downloadsVisible = false
+            app.notifications.browserVisible = false
+        }
     }
     val context = LocalContext.current
     var webViewDiagnostics by remember {
@@ -670,7 +682,7 @@ private fun YuukaRootHost(
                     },
                     onClearDevToolsLogs = { app.tabManager.clearDevToolsLogs() },
                     onDownloadMedia = { url, title ->
-                        app.notifications.requestForDownload?.invoke()
+                        app.notifications.requestPermission?.invoke()
                         app.downloadCoordinator.enqueueDownload(
                             incognito = activeTab?.isIncognito != false,
                             url = url,
@@ -826,6 +838,18 @@ private fun YuukaRootHost(
                             )
 
                             AppRoute.Settings -> SettingsHubScreen(
+                                notificationSettings = {
+                                    val access by app.repository.notificationAccess.collectAsStateWithLifecycle()
+                                    val locale = currentUserscriptLocaleTag()
+                                    if (access.account == activeAccount.id) NotificationSettings(
+                                        access = access,
+                                        scripts = allUserscripts.associate { it.id to it.metadata.displayName(locale) },
+                                        currentOrigin = activeTab?.takeUnless { it.isIncognito || it.isHome }?.let { loginOrigin(it.url) },
+                                    ) { key, enabled ->
+                                        if (enabled) app.notifications.requestPermission?.invoke()
+                                        scope.launch { app.repository.setNotificationAccess(access.account, key, enabled) }
+                                    }
+                                },
                                 settings = settings,
                                 accounts = accounts,
                                 activeAccount = activeAccount,

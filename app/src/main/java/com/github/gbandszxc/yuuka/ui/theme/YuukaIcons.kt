@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Archive
+import com.composables.icons.lucide.Bell
 import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.Bookmark
 import com.composables.icons.lucide.Check
@@ -103,6 +104,7 @@ object YuukaIcons {
         }.build()
     }
 
+    val Bell: ImageVector get() = Lucide.Bell
     val Folder: ImageVector get() = Lucide.Folder
     val NewGroup: ImageVector get() = Lucide.FolderPlus
     val History: ImageVector get() = Lucide.History

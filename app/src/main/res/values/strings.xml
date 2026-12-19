@@ -799,4 +799,11 @@
     <string name="notify_mixed">%1$d completed, %2$d failed</string>
     <string name="notify_retry">Retry failed</string>
     <string name="notify_downloading">Downloading · %1$d</string>
+    <string name="notify_settings">Notifications</string>
+    <string name="notify_scripts">Userscript notifications</string>
+    <string name="notify_pages">Website notifications</string>
+    <string name="notify_android">System notification settings</string>
+    <string name="notify_downloads">Download notifications</string>
+    <string name="help_faq_notify_question">How do download, script and website notifications work?</string>
+    <string name="help_faq_notify_answer">Under Settings → Notifications you can manage Android notification channels. Downloads share a silent progress notification and combine recent results. Private downloads keep the saved files without recording names in notifications or download history.\nEnable userscript or website notifications, then allow each script or the current HTTPS site. Reload the page after granting access. Scripts without permission use in-app messages. Website notifications only work for live pages using the Notification constructor. Background Web Push is unavailable. Active pages and private tabs do not send website notifications.</string>
 </resources>

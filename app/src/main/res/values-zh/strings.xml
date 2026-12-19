@@ -787,4 +787,11 @@
     <string name="notify_mixed">已完成 %1$d 个，失败 %2$d 个</string>
     <string name="notify_retry">重试失败项</string>
     <string name="notify_downloading">正在下载 %1$d 个文件</string>
+    <string name="notify_settings">通知</string>
+    <string name="notify_scripts">脚本通知</string>
+    <string name="notify_pages">网页通知</string>
+    <string name="notify_android">系统通知设置</string>
+    <string name="notify_downloads">下载通知</string>
+    <string name="help_faq_notify_question">如何开启下载、脚本和网页通知？</string>
+    <string name="help_faq_notify_answer">在「设置 → 通知」中管理系统通知。下载进度静默显示，连续下载的结果会合并。无痕下载会保留保存的文件，通知不显示文件名，也不写入下载记录。\n开启脚本或网页通知后，单独允许相应脚本或当前 HTTPS 站点。授权站点后请刷新网页。未授权的脚本仍使用应用内提示。网页通知只支持存活页面调用 Notification 构造器，不支持关闭页面后的 Web Push。当前正在浏览的页面和无痕标签不会发送网页通知。</string>
 </resources>

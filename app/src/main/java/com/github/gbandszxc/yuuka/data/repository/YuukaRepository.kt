@@ -89,6 +89,21 @@ class YuukaRepository(context: Context) {
     )
     val backups = BackupManager(appContext, this, CloudBackups(webDavClient), syncMutex, registryDb.metaDao())
 
+    val notificationAccess = activeAccountId.flatMapLatest { account ->
+        dbFor(account).settingDao().observeAll().map { settings ->
+            NotificationAccess(account, settings.mapNotNull {
+                if (it.key.startsWith(NOTIFICATION_PREFIX)) it.key.removePrefix(NOTIFICATION_PREFIX) else null
+            }.toSet())
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, NotificationAccess())
+
+    suspend fun setNotificationAccess(account: String, source: String, enabled: Boolean) {
+        if (account != activeAccountId.value) return
+        val dao = dbFor(account).settingDao()
+        val key = NOTIFICATION_PREFIX + source
+        if (enabled) dao.upsert(SettingEntity(key, "1")) else dao.deleteByKey(key)
+    }
+
     val settings: StateFlow<BrowserSettings> = observeSettings()
         .stateIn(scope, SharingStarted.Eagerly, BrowserSettings())
 
@@ -551,6 +566,7 @@ class YuukaRepository(context: Context) {
 
     suspend fun deleteUserscript(id: String) {
         val db = dbFor()
+        db.settingDao().deleteByKey(NOTIFICATION_PREFIX + NotificationAccess.script(id))
         db.userscriptDao().deleteById(id)
         db.userscriptValueDao().deleteByScript(id)
         db.userscriptResourceDao().deleteByScript(id)
@@ -1519,6 +1535,7 @@ class YuukaRepository(context: Context) {
         private const val KEY_HOME_GRID_COLUMNS = "settings.home_grid_columns"
         private const val KEY_HOME_GRID_ROWS = "settings.home_grid_rows"
         private const val KEY_SCRIPT_INTERVAL = "settings.script_check_interval"
+        private const val NOTIFICATION_PREFIX = "local.notification."
         private const val KEY_SCRIPT_UPDATES = "local.script_updates"
         private const val SITE_PREFIX = "local.site."
         private const val KEY_SEARCH_PREVIEW = "settings.search_preview"
