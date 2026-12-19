@@ -134,18 +134,20 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
                 try { return new URL(form.action, location.href).origin === location.origin; }
                 catch { return false; }
               };
-              const inputs = form => form ? [...form.elements] : [...document.querySelectorAll('input')];
+              const scope = el => el?.closest('[role=dialog],dialog,[role=form]') || document;
+              const inputs = (form, el) => form ? [...form.elements] : [...scope(el).querySelectorAll('input')];
               const hint = (el, name) => el.autocomplete?.split(/\s+/).includes(name);
               const buttons = 'button,input[type=submit],input[type=button],[role=button],a';
-              const loginLabel = /登\s*[录錄入]|sign[\s_-]*in|log[\s_-]*in|ログイン/i;
-              const buttonLabel = el => [el.innerText,el.value,el.getAttribute('aria-label'),el.id,
-                el.getAttribute('data-testid')].join(' ');
+              const loginLabel = /登\s*[录錄入]|sign[\s_-]*in|log[\s_-]*in|ログイン|로그인/i;
+              const alternative = /验证码|短信|扫码|第三方|微信|微博|免密|忘记|注册|passkey|forgot|sign\s*up|(?:in|continue)\s+with\s+(?!password)|でログイン/i;
+              const buttonLabel = el => (el.innerText?.trim() || el.value || el.getAttribute('aria-label') ||
+                el.getAttribute('data-testid') || el.id || '').trim();
               const otp = el => hint(el, 'one-time-code') || /otp|captcha|verification.?code|验证码/i.test(
                 [el.name,el.id,el.placeholder].join(' '));
-              const account = el => hint(el,'username') || /email|user|account|phone|login|mobile/i.test(
-                [el.type,el.name,el.id].join(' '));
-              const user = (form, pw) => {
-                const fields = inputs(form).filter(el => ['text','email','tel'].includes(el.type) &&
+              const account = el => hint(el,'username') || /email|user|account|phone|login|mobile|邮箱|手机|账[号户]|帐号|メール/i.test(
+                [el.type,el.name,el.id,el.placeholder].join(' '));
+              const user = (form, pw, trigger) => {
+                const fields = inputs(form, pw || trigger).filter(el => ['text','email','tel'].includes(el.type) &&
                   !otp(el) && (!pw || (el.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING)));
                 const shown = fields.filter(visible).reverse();
                 return shown.find(account) || fields.find(el => hint(el,'username') && el.value) ||
@@ -154,7 +156,7 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
               const canFill = pw => {
                 if (pw.type !== 'password' || pw.readOnly || !visible(pw) || otp(pw) || !safe(pw.form)) return false;
                 if (!hint(pw,'new-password')) return true;
-                const root = pw.form || pw.closest('[role=dialog],dialog') || document;
+                const root = pw.form || scope(pw);
                 return !!user(pw.form,pw) && [...root.querySelectorAll('input[type=password]')].filter(visible).length === 1 &&
                   [...root.querySelectorAll(buttons)].some(el => visible(el) &&
                     loginLabel.test((el.innerText || el.value || el.getAttribute('aria-label') || '').trim()));
@@ -162,14 +164,16 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
               let previous = '', until = 0;
               const save = (form, target, button) => {
                 if (!safe(form)) return;
-                const passwords = el => el.type === 'password' && visible(el) && !otp(el);
-                let fields = inputs(form).filter(passwords);
+                const passwords = el => (el.type === 'password' || (el.type === 'text' && hint(el,'current-password'))) &&
+                  visible(el) && !otp(el);
+                let fields = inputs(form, target || button).filter(passwords);
                 if (!fields.length && button && form) {
-                  fields = [...(button.closest('[role=dialog],dialog') || document).querySelectorAll('input')].filter(passwords);
+                  fields = inputs(null, button).filter(passwords);
                 }
-                const pw = fields.length === 1 ? fields[0] : fields.find(el => hint(el,'current-password'));
+                const current = fields.filter(el => hint(el,'current-password'));
+                const pw = fields.length === 1 ? fields[0] : current.length === 1 ? current[0] : null;
                 if (!pw) {
-                  const field = user(form);
+                  const field = user(form, null, target || button);
                   if (field?.value && !fields.length) {
                     previous = field.value;
                     until = performance.now() + 120000;
@@ -188,12 +192,18 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
               window.addEventListener('click', event => {
                 if (!ready || !event.isTrusted) return;
                 const pw = event.target;
+                if (!(pw instanceof Element)) return;
                 const button = pw.closest(buttons);
                 if (button) {
                   const label = buttonLabel(button);
-                  if (loginLabel.test(label) || /继\s*续|下一步|\b(next|continue)\b/i.test(label)) {
+                  if (!alternative.test(label) && (loginLabel.test(label) || /^(继\s*续|下一步|next|continue|次へ)$/i.test(label))) {
                     save(button.form || button.closest('form'), null, button);
                   }
+                  return;
+                }
+                if (pw.matches('div,span') && pw.childElementCount <= 1 &&
+                    /^(立即|确认)?登\s*[录錄入]$|^(sign\s*in|log\s*in|ログイン|로그인)$/i.test(pw.textContent.trim())) {
+                  save(pw.closest('form'), null, pw);
                   return;
                 }
                 if (!canFill(pw)) return;
@@ -209,11 +219,14 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
               window.addEventListener('keydown', event => {
                 const field = event.target;
                 if (ready && event.isTrusted && !event.isComposing && event.key === 'Enter' &&
-                    field instanceof HTMLInputElement && !otp(field) && (field.type === 'password' || account(field)))
+                    field instanceof HTMLInputElement && !otp(field) &&
+                    (field.type === 'password' || hint(field,'current-password') || account(field)))
                   save(field.form, field);
               }, options);
               window.addEventListener('submit', event => {
-                if (ready && event.isTrusted && event.target instanceof HTMLFormElement) save(event.target);
+                if (!ready || !event.isTrusted || !(event.target instanceof HTMLFormElement)) return;
+                if (event.submitter && alternative.test(buttonLabel(event.submitter))) return;
+                save(event.target);
               }, options);
             })();
         """.trimIndent()
