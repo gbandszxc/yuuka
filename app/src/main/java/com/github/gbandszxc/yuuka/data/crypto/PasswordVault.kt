@@ -18,6 +18,12 @@ fun loginOrigin(url: String?): String? {
     return site.newBuilder().encodedPath("/").query(null).fragment(null).build().toString().dropLast(1)
 }
 
+fun manualLoginOrigin(website: String): String? {
+    val value = website.trim()
+    if (value.isEmpty() || value.startsWith('/') || '\\' in value || value.any { it.isISOControl() }) return null
+    return loginOrigin(if ("://" in value) value else "https://$value")
+}
+
 class SiteLogin(
     val origin: String,
     val username: String,
@@ -47,6 +53,9 @@ class PasswordVault(
     fun select(enabled: Boolean) = PasswordVault(enabled, nextTimestamp(changedAt), records)
 
     fun update(login: SiteLogin): PasswordVault {
+        check(login.origin.isEmpty() || logins.none {
+            it.id != login.id && it.origin == login.origin && it.username == login.username
+        }) { "该网站已保存此账号，请在已保存的密码中编辑" }
         require(records.none { it.id == login.id && it.updatedAt >= login.updatedAt }) { "密码已更新，请重新打开" }
         return PasswordVault(enabled, changedAt, records.filterNot { it.id == login.id } + login)
     }

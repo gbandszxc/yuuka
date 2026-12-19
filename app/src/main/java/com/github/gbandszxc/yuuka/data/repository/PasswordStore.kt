@@ -100,17 +100,28 @@ class PasswordStore internal constructor(
         sync(id, config, restoreOnly = true)
     }
 
+    private fun SealedVault.authenticate(id: String, key: ByteArray): PasswordVault = try {
+        open(id, key)
+    } catch (_: Exception) {
+        error("主密码错误或密码库已损坏")
+    }
+
+    suspend fun verifyMaster(id: String, master: String, login: SiteLogin) = run(id) {
+        val file = local(id)?.file ?: error("找不到密码库")
+        val vault = file.authenticate(id, SealedVault.derive(master, file.salt))
+        check(vault.enabled && vault.logins.any { it.id == login.id && it.updatedAt == login.updatedAt }) {
+            "密码已变化，请重新打开"
+        }
+        SyncResult(true, "")
+    }
+
     suspend fun unlock(id: String, master: String, create: Boolean) = run(id) {
         val local = local(id)
         check(create == (local == null)) { "密码库已变化，请重新打开" }
         if (create) check(master.length >= 12 && master.isNotBlank()) { "主密码至少需要 12 位" }
         val salt = local?.file?.salt ?: SealedVault.newSalt()
         val key = SealedVault.derive(master, salt)
-        val vault = try {
-            local?.file?.open(id, key) ?: PasswordVault()
-        } catch (_: Exception) {
-            error("主密码错误或密码库已损坏")
-        }
+        val vault = local?.file?.authenticate(id, key) ?: PasswordVault()
         val wrapped = SecretCrypto.vault.encrypt(Base64.getEncoder().encodeToString(key))
         check(wrapped.isNotBlank()) { "无法使用设备密钥，请稍后再试" }
         if (create) {

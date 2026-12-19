@@ -4,6 +4,7 @@ import com.github.gbandszxc.yuuka.data.crypto.PasswordVault
 import com.github.gbandszxc.yuuka.data.crypto.SealedVault
 import com.github.gbandszxc.yuuka.data.crypto.SiteLogin
 import com.github.gbandszxc.yuuka.data.crypto.loginOrigin
+import com.github.gbandszxc.yuuka.data.crypto.manualLoginOrigin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -37,6 +38,21 @@ class PasswordVaultTest {
         assertEquals("changed", merged.logins.single().password)
         assertFalse(merged.enabled)
         assertEquals(merged.encode(), right.merge(left).merge(shared).encode())
+    }
+
+    @Test
+    fun manualPasswordsShareWebOriginsAndCannotOverwriteAnotherAccount() {
+        assertEquals("https://example.org", manualLoginOrigin(" Example.org/login "))
+        assertEquals("https://example.org:8443", manualLoginOrigin("https://example.org:8443/login?q=1"))
+        assertNull(manualLoginOrigin("http://example.org"))
+        assertNull(manualLoginOrigin("alice@example.org"))
+        assertNull(manualLoginOrigin("file:///login"))
+        val alice = SiteLogin("https://example.org", "alice", "first")
+        val bob = SiteLogin(alice.origin, "bob", "second")
+        val vault = PasswordVault().update(alice).update(bob)
+        assertFails { vault.update(SiteLogin(alice.origin, "alice", "other")) }
+        assertFails { vault.update(bob.edit("alice", "other")) }
+        assertEquals(1, vault.update(alice.delete()).logins.size)
     }
 
     @Test

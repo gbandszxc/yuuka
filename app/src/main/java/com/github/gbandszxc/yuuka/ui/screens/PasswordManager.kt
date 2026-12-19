@@ -21,10 +21,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.github.gbandszxc.yuuka.browser.PasswordPrompt
 import com.github.gbandszxc.yuuka.data.crypto.SiteLogin
+import com.github.gbandszxc.yuuka.data.crypto.manualLoginOrigin
 import com.github.gbandszxc.yuuka.data.repository.PasswordState
 import com.github.gbandszxc.yuuka.data.repository.SyncResult
 import com.github.gbandszxc.yuuka.data.repository.YuukaRepository
@@ -40,7 +43,7 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import kotlinx.coroutines.launch
 
-private enum class Panel { Choose, Create, Unlock, Edit, Delete }
+private enum class Panel { Choose, Create, Unlock, Saved, Add, Details, Verify, Edit, Delete }
 
 @Composable
 internal fun PasswordPromptDialog(request: PasswordPrompt, dismiss: () -> Unit, save: (SiteLogin) -> Unit) {
@@ -79,6 +82,7 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
     val store = YuukaRepository.getInstance(LocalContext.current).passwords
     val state by store.states.collectAsStateWithLifecycle(PasswordState(account))
     if (state.account != account) return
+    val items = state.vault?.logins.orEmpty()
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
     var panel by remember { mutableStateOf<Panel?>(null) }
@@ -96,13 +100,16 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
     }
     fun execute(preparing: Boolean = false, action: suspend () -> SyncResult) {
         if (busy) return
+        val from = panel
         busy = true
         error = ""
         scope.launch {
             val result = action()
             busy = false
+            if (panel != from) return@launch
             if (!result.success) error = result.message
             else if (preparing) open(if (result.downloadedCount == 0) Panel.Create else Panel.Unlock)
+            else if (from == Panel.Verify) open(Panel.Edit)
             else {
                 open(null)
                 onShowToast(result.message)
@@ -122,9 +129,30 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
             else -> "Yuuka · WebDAV"
         },
     )
+    if (state.enabled) {
+        SettingActionRow(YuukaIcons.TabList, "已保存的密码", {
+            open(if (state.locked) Panel.Unlock else Panel.Saved)
+        }, valueBadge = if (state.locked) "待解锁" else items.size.toString())
+        if (!state.locked) SettingActionRow(YuukaIcons.Plus, "添加密码", { open(Panel.Add) })
+    }
     val current = panel ?: return
-    val dismiss = { if (!busy) open(null) }
+    val dismiss = {
+        if (!busy) open(when (current) {
+            Panel.Verify, Panel.Delete, Panel.Edit -> Panel.Details
+            Panel.Details -> Panel.Saved
+            else -> null
+        })
+    }
+    LifecycleResumeEffect(Unit) {
+        onPauseOrDispose {
+            if (panel == Panel.Edit || panel == Panel.Verify) open(Panel.Details)
+        }
+    }
     GlassDialog(true, dismiss, secure = true) {
+        val dialog = LocalView.current
+        androidx.compose.runtime.SideEffect {
+            dialog.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        }
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
@@ -134,6 +162,10 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                     Panel.Choose -> "密码管理器"
                     Panel.Create -> "创建主密码"
                     Panel.Unlock -> "解锁 Yuuka 密码库"
+                    Panel.Saved -> "已保存的密码"
+                    Panel.Add -> "添加密码"
+                    Panel.Details -> "网站密码"
+                    Panel.Verify -> "验证主密码"
                     Panel.Edit -> "编辑网站密码"
                     Panel.Delete -> "删除网站密码？"
                 },
@@ -176,26 +208,36 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                         tone = if (state.enabled) GlassButtonTone.Primary else GlassButtonTone.Tonal,
                         enabled = !busy,
                     )
-                    if (state.enabled) {
-                        val items = state.vault?.logins.orEmpty()
-                        if (state.locked) {
-                            GlassButton("解锁密码库", { open(Panel.Unlock) }, Modifier.fillMaxWidth())
-                        } else {
-                            Text("已保存的密码  " + items.size, color = colors.textSecondary, style = YuukaType.title)
-                            for (item in items) {
-                                Column(Modifier.fillMaxWidth().clickable(enabled = !busy) {
-                                    selected = item
-                                    open(Panel.Edit)
-                                }.padding(vertical = 6.dp)) {
-                                    Text(item.origin, color = colors.textPrimary, style = YuukaType.bodyMedium)
-                                    if (item.username.isNotBlank()) Text(item.username, color = colors.textSecondary)
-                                }
-                            }
+                }
+                Panel.Saved -> {
+                    GlassButton("添加密码", { open(Panel.Add) }, Modifier.fillMaxWidth(), leadingIcon = YuukaIcons.Plus)
+                    if (items.isEmpty()) Text("还没有保存密码", color = colors.textSecondary)
+                    for (item in items) {
+                        Column(Modifier.fillMaxWidth().clickable {
+                            selected = item
+                            open(Panel.Details)
+                        }.padding(vertical = 8.dp)) {
+                            Text(item.origin, color = colors.textPrimary, style = YuukaType.bodyMedium)
+                            Text(item.username.ifBlank { "未填写用户名" }, color = colors.textSecondary)
                         }
                     }
                 }
-                Panel.Create, Panel.Unlock -> {
+                Panel.Add -> {
+                    var website by remember { mutableStateOf("") }
+                    var user by remember { mutableStateOf("") }
+                    var secret by remember { mutableStateOf("") }
+                    GlassTextField(website, { website = it }, "网站（如 example.com）", Modifier.fillMaxWidth())
+                    GlassTextField(user, { user = it }, "用户名", Modifier.fillMaxWidth())
+                    SecretField(secret, { secret = it }, "网站密码")
+                    GlassButton("保存并同步", {
+                        val origin = manualLoginOrigin(website)
+                        if (origin == null) error = "请输入有效的域名或 HTTPS 网址"
+                        else execute { store.save(account, SiteLogin(origin, user, secret)) }
+                    }, Modifier.fillMaxWidth(), enabled = !busy && website.isNotBlank() && secret.isNotEmpty())
+                }
+                Panel.Create, Panel.Unlock, Panel.Verify -> {
                     val create = current == Panel.Create
+                    val verify = current == Panel.Verify
                     var master by remember { mutableStateOf("") }
                     var repeat by remember { mutableStateOf("") }
                     var saved by remember { mutableStateOf(false) }
@@ -218,9 +260,10 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                         }
                     }
                     GlassButton(
-                        if (create) "开启并同步" else "解锁",
+                        if (create) "开启并同步" else if (verify) "验证并显示" else "解锁",
                         {
                             if (create && master != repeat) error = "两次输入的主密码不一致"
+                            else if (verify) execute { store.verifyMaster(account, master, checkNotNull(selected)) }
                             else execute {
                                 val target = requestedMode
                                 val unlock = store.unlock(account, master, create)
@@ -233,17 +276,22 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                         enabled = !busy && master.isNotBlank() && (!create || saved && repeat.isNotEmpty()),
                     )
                 }
-                Panel.Edit, Panel.Delete -> {
+                Panel.Details, Panel.Edit, Panel.Delete -> {
                     val item = checkNotNull(selected)
                     Text(item.origin, color = colors.textPrimary, style = YuukaType.bodyMedium)
-                    if (current == Panel.Edit) {
+                    if (current == Panel.Details) {
+                        Text(item.username.ifBlank { "未填写用户名" }, color = colors.textSecondary)
+                        Text("••••••••", color = colors.textPrimary, style = YuukaType.title)
+                        GlassButton("显示密码", { open(Panel.Verify) }, Modifier.fillMaxWidth())
+                        GlassButton("删除", { open(Panel.Delete) }, Modifier.fillMaxWidth(), GlassButtonTone.Danger)
+                    } else if (current == Panel.Edit) {
                         var user by remember { mutableStateOf(item.username) }
                         var secret by remember { mutableStateOf(item.password) }
                         GlassTextField(user, { user = it }, "用户名", Modifier.fillMaxWidth())
-                        SecretField(secret, { secret = it }, "网站密码")
+                        PasswordGlassField(secret, { secret = it }, "网站密码", true, dismiss, Modifier.fillMaxWidth())
                         GlassButton("保存并同步", { execute { store.save(account, item.edit(user, secret)) } },
-                            Modifier.fillMaxWidth(), enabled = !busy && secret.isNotEmpty())
-                        GlassButton("删除", { open(Panel.Delete) }, Modifier.fillMaxWidth(), GlassButtonTone.Danger, !busy)
+                            Modifier.fillMaxWidth(), enabled = !busy && secret.isNotEmpty() &&
+                                (user != item.username || secret != item.password))
                     } else {
                         Text(item.username, color = colors.textSecondary)
                         GlassButton("确认删除并同步", { execute { store.save(account, item.delete()) } },
@@ -252,7 +300,9 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                 }
             }
             if (error.isNotBlank()) Text(error, color = colors.danger, style = YuukaType.bodyMedium)
-            GlassButton(if (busy) "处理中…" else "取消", dismiss, Modifier.fillMaxWidth(), GlassButtonTone.Tonal, !busy)
+            val back = current == Panel.Details || current == Panel.Saved
+            GlassButton(if (busy) "处理中…" else if (back) "返回" else "取消",
+                dismiss, Modifier.fillMaxWidth(), GlassButtonTone.Tonal, !busy)
         }
     }
 }
