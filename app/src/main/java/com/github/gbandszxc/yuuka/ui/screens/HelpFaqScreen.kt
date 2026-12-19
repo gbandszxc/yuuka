@@ -108,6 +108,18 @@ private val FAQ_ENTRIES = listOf(
         answerRes = R.string.help_faq_userscript_gm_api_answer,
     ),
     FaqEntry(
+        id = "backup_restore",
+        category = FaqCategory.WebDav,
+        questionRes = R.string.backup_faq_restore_question,
+        answerRes = R.string.backup_faq_restore_answer,
+    ),
+    FaqEntry(
+        id = "backup_local",
+        category = FaqCategory.WebDav,
+        questionRes = R.string.backup_faq_local_question,
+        answerRes = R.string.backup_faq_local_answer,
+    ),
+    FaqEntry(
         id = "webdav_passwords",
         category = FaqCategory.WebDav,
         questionRes = R.string.help_faq_webdav_passwords_question,

@@ -501,7 +501,7 @@ private fun resolveFileTypeIcon(filename: String, mimeType: String): ImageVector
     }
 }
 
-private fun formatBytes(bytes: Long): String {
+internal fun formatBytes(bytes: Long): String {
     if (bytes <= 0L) return "0 B"
     val kb = 1024.0
     val mb = kb * 1024.0

@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.db.AccountIds
+import com.github.gbandszxc.yuuka.data.repository.BackupManager
 import com.github.gbandszxc.yuuka.data.repository.SyncResult
 import com.github.gbandszxc.yuuka.data.repository.UserAccount
 import com.github.gbandszxc.yuuka.data.repository.UserProfile
@@ -114,9 +115,7 @@ fun ProfileSyncScreen(
     ) -> Unit,
     onClearWebDavConfig: suspend () -> Unit,
     onTestWebDav: suspend (ResolvedWebDavCredentials) -> SyncResult,
-    onSyncBidirectional: suspend () -> SyncResult,
-    onUploadBackup: suspend () -> SyncResult,
-    onRestoreBackup: suspend () -> SyncResult,
+    backups: BackupManager,
     onShowToast: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -144,9 +143,7 @@ fun ProfileSyncScreen(
             onSaveWebDavConfig = onSaveWebDavConfig,
             onClearWebDavConfig = onClearWebDavConfig,
             onTestWebDav = onTestWebDav,
-            onSyncBidirectional = onSyncBidirectional,
-            onUploadBackup = onUploadBackup,
-            onRestoreBackup = onRestoreBackup,
+            backups = backups,
             onShowToast = onShowToast,
             modifier = Modifier.weight(1f),
         )
@@ -181,9 +178,7 @@ fun ProfileSyncContent(
     ) -> Unit,
     onClearWebDavConfig: suspend () -> Unit,
     onTestWebDav: suspend (ResolvedWebDavCredentials) -> SyncResult,
-    onSyncBidirectional: suspend () -> SyncResult,
-    onUploadBackup: suspend () -> SyncResult,
-    onRestoreBackup: suspend () -> SyncResult,
+    backups: BackupManager,
     onShowToast: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -438,101 +433,30 @@ fun ProfileSyncContent(
             }
         }
 
-        if (webDavSummary != null) {
-            GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
-                syncTitle()
-                webDavSummary.lastSyncAt?.let { time ->
-                    Spacer(Modifier.height(YuukaSpacing.sm))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
-                            stringResource(R.string.sync_last_sync),
-                            color = colors.textSecondary,
-                            style = YuukaType.label,
-                        )
-                        Text(
-                            formatSyncTime(time, AppLocale.activeLocale(context)),
-                            color = colors.textSecondary,
-                            style = YuukaType.label,
-                        )
-                    }
-                }
-                val message = liveResult?.message ?: webDavSummary.lastSyncStatus
-                if (!message.isNullOrBlank()) {
-                    Spacer(Modifier.height(YuukaSpacing.xs))
-                    Text(
-                        text = message,
-                        color = if (liveResult?.success == false) colors.danger else colors.textPrimary,
-                        style = YuukaType.body,
-                    )
-                }
-                Spacer(Modifier.height(YuukaSpacing.md))
-                GlassButton(
-                    text = if (isBusy) {
-                        stringResource(R.string.sync_in_progress)
-                    } else {
-                        stringResource(R.string.sync_now)
-                    },
-                    tone = GlassButtonTone.Primary,
-                    enabled = !isBusy,
-                    onClick = {
-                        if (hasUnsavedWebDav) {
-                            onShowToast(context.getString(R.string.sync_error_save_config_first))
-                            return@GlassButton
-                        }
-                        scope.launch {
-                            isBusy = true
-                            val result = onSyncBidirectional()
-                            liveResult = result
-                            isBusy = false
-                            onShowToast(result.message)
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+        BackupControls(
+            backups = backups,
+            config = webDavSummary,
+            unsaved = hasUnsavedWebDav,
+            busy = isBusy,
+            onResult = { liveResult = it },
+            onShowToast = onShowToast,
+        ) {
+            syncTitle()
+            webDavSummary?.lastSyncAt?.let { time ->
                 Spacer(Modifier.height(YuukaSpacing.sm))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                ) {
-                    GlassButton(
-                        text = stringResource(R.string.sync_upload_backup),
-                        tone = GlassButtonTone.Tonal,
-                        enabled = !isBusy,
-                        onClick = {
-                            if (hasUnsavedWebDav) {
-                                onShowToast(context.getString(R.string.sync_error_save_config_first))
-                                return@GlassButton
-                            }
-                            scope.launch {
-                                isBusy = true
-                                val result = onUploadBackup()
-                                liveResult = result
-                                isBusy = false
-                                onShowToast(result.message)
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    GlassButton(
-                        text = stringResource(R.string.sync_restore_backup),
-                        tone = GlassButtonTone.Tonal,
-                        enabled = !isBusy,
-                        onClick = {
-                            if (hasUnsavedWebDav) {
-                                onShowToast(context.getString(R.string.sync_error_save_config_first))
-                                return@GlassButton
-                            }
-                            scope.launch {
-                                isBusy = true
-                                val result = onRestoreBackup()
-                                liveResult = result
-                                isBusy = false
-                                onShowToast(result.message)
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(stringResource(R.string.sync_last_sync), color = colors.textSecondary, style = YuukaType.label)
+                    Text(formatSyncTime(time, AppLocale.activeLocale(context)), color = colors.textSecondary, style = YuukaType.label)
                 }
+            }
+            val message = liveResult?.message ?: webDavSummary?.lastSyncStatus
+            if (!message.isNullOrBlank()) {
+                Spacer(Modifier.height(YuukaSpacing.xs))
+                Text(
+                    text = message,
+                    color = if (liveResult?.success == false) colors.danger else colors.textPrimary,
+                    style = YuukaType.body,
+                )
             }
         }
 
@@ -908,8 +832,8 @@ internal fun PasswordGlassField(
     }
 }
 
-private fun formatSyncTime(millis: Long, locale: Locale): String {
-    val pattern = DateFormat.getBestDateTimePattern(locale, "MMMdHHmm")
+internal fun formatSyncTime(millis: Long, locale: Locale): String {
+    val pattern = DateFormat.getBestDateTimePattern(locale, "yMMMdHHmm")
     val formatter = DateTimeFormatter.ofPattern(pattern, locale)
     return Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(formatter)
 }

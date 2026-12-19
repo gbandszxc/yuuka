@@ -1,0 +1,492 @@
+package com.github.gbandszxc.yuuka.ui.screens
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.github.gbandszxc.yuuka.R
+import com.github.gbandszxc.yuuka.data.repository.BackupManager
+import com.github.gbandszxc.yuuka.data.repository.SyncResult
+import com.github.gbandszxc.yuuka.data.repository.WebDavConfigSummary
+import com.github.gbandszxc.yuuka.data.sync.BackupPart
+import com.github.gbandszxc.yuuka.data.sync.BackupPasswordException
+import com.github.gbandszxc.yuuka.data.sync.BackupPreview
+import com.github.gbandszxc.yuuka.data.sync.BackupSummary
+import com.github.gbandszxc.yuuka.data.sync.GenerationChangedException
+import com.github.gbandszxc.yuuka.i18n.AppLocale
+import com.github.gbandszxc.yuuka.ui.components.CardHeading
+import com.github.gbandszxc.yuuka.ui.components.GlassButton
+import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
+import com.github.gbandszxc.yuuka.ui.components.GlassCard
+import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
+import com.github.gbandszxc.yuuka.ui.components.GlassDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
+import com.github.gbandszxc.yuuka.ui.components.SettingActionRow
+import com.github.gbandszxc.yuuka.ui.components.ValueChip
+import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
+import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
+import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
+import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
+import com.github.gbandszxc.yuuka.ui.theme.YuukaType
+import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+private sealed class BackupPanel(val title: Int) {
+    data object Cloud : BackupPanel(R.string.backup_cloud)
+    data object More : BackupPanel(R.string.common_more_actions)
+    data object Create : BackupPanel(R.string.backup_create)
+    data object Overwrite : BackupPanel(R.string.backup_overwrite)
+    data object Export : BackupPanel(R.string.backup_export)
+    class Restore(val data: BackupPreview, val cloud: Boolean, val conflict: Boolean = false) : BackupPanel(R.string.backup_preview)
+    class Conflict(val change: GenerationChangedException) : BackupPanel(R.string.backup_changed)
+}
+
+private class ExportOptions(val tabs: Boolean, val vault: Boolean, val password: String?)
+private typealias Operation = suspend (String?) -> Unit
+
+@Composable
+internal fun BackupControls(
+    backups: BackupManager,
+    config: WebDavConfigSummary?,
+    unsaved: Boolean,
+    busy: Boolean,
+    onResult: (SyncResult) -> Unit,
+    onShowToast: (String) -> Unit,
+    syncHeader: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    val colors = LocalYuukaColors.current
+    val scope = rememberCoroutineScope()
+    var cloud by remember(config?.serverUrl, config?.username, config?.remotePath) {
+        mutableStateOf<List<BackupSummary>?>(null)
+    }
+    var panel by remember { mutableStateOf<BackupPanel?>(null) }
+    var working by remember { mutableStateOf(false) }
+    var retry by remember { mutableStateOf<Operation?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var export by remember { mutableStateOf<ExportOptions?>(null) }
+    val previewId = (panel as? BackupPanel.Restore)?.data?.summary?.id
+    DisposableEffect(previewId) {
+        onDispose { previewId?.let(backups::discardPreview) }
+    }
+
+    fun perform(password: String? = null, operation: Operation) {
+        if (working || busy) return
+        working = true
+        error = null
+        retry = null
+        scope.launch {
+            try {
+                operation(password)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: BackupPasswordException) {
+                retry = operation
+                if (password != null) error = context.getString(R.string.backup_wrong_password)
+            } catch (e: GenerationChangedException) {
+                panel = BackupPanel.Conflict(e)
+            } catch (e: Exception) {
+                error = e.message?.takeIf { it.isNotBlank() } ?: context.getString(R.string.backup_failed)
+            } finally {
+                working = false
+            }
+        }
+    }
+
+    fun finish(result: SyncResult, remote: Boolean = true) {
+        if (remote) onResult(result)
+        if (result.success) {
+            if (remote) cloud = null
+            panel = null
+            onShowToast(result.message)
+        } else {
+            error = result.message
+        }
+    }
+
+    fun useCloud(action: () -> Unit) {
+        when {
+            config == null || unsaved -> onShowToast(context.getString(R.string.sync_error_save_config_first))
+            !busy -> action()
+        }
+    }
+
+    fun listCloud() = perform {
+        cloud = backups.list()
+        panel = BackupPanel.Cloud
+    }
+
+    fun openCloud(item: BackupSummary, conflict: Boolean = false) = perform { password ->
+        panel = BackupPanel.Restore(backups.preview(item.id, password), cloud = true, conflict = conflict)
+    }
+
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) perform { password ->
+            panel = BackupPanel.Restore(backups.previewLocal(uri, password), cloud = false)
+        }
+    }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val options = export
+        export = null
+        if (uri != null) {
+            if (options == null) onShowToast(context.getString(R.string.backup_export_retry))
+            else perform {
+                finish(backups.export(uri, options.tabs, options.vault, options.password), remote = false)
+            }
+        }
+    }
+    if (config != null) {
+        GlassCard(contentPadding = PaddingValues(YuukaSpacing.lg)) {
+            syncHeader()
+            Spacer(Modifier.height(YuukaSpacing.md))
+            GlassButton(
+                stringResource(if (working) R.string.sync_in_progress else R.string.sync_now),
+                { useCloud { perform { finish(backups.sync(it)) } } },
+                Modifier.fillMaxWidth(), enabled = !busy && !working,
+            )
+        }
+    }
+    GlassCard {
+        CardHeading(stringResource(R.string.backup_heading), Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
+        SettingActionRow(
+            YuukaIcons.CloudSync, stringResource(R.string.backup_cloud), { useCloud(::listCloud) },
+            valueBadge = if (config == null) stringResource(R.string.sync_not_configured) else cloud?.let { "${it.size}/3" },
+        )
+        HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
+        SettingActionRow(YuukaIcons.Download, stringResource(R.string.backup_export), {
+            if (!busy) panel = BackupPanel.Export
+        })
+        HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
+        SettingActionRow(YuukaIcons.Archive, stringResource(R.string.backup_import), {
+            if (!busy) runCatching { pick.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }
+                .onFailure { onShowToast(context.getString(R.string.toast_file_picker_failed)) }
+        })
+    }
+
+    val current = panel
+    val challenge = retry
+    if (current == null && !working && challenge == null && error == null) return
+    fun back() {
+        when {
+            working -> return
+            challenge != null -> { retry = null; error = null }
+            error != null -> error = null
+            current == BackupPanel.Create || current == BackupPanel.More || current == BackupPanel.Overwrite -> panel = BackupPanel.Cloud
+            current is BackupPanel.Restore && current.cloud && !current.conflict -> panel = BackupPanel.Cloud
+            else -> panel = null
+        }
+    }
+    val privateInput = challenge != null || current == BackupPanel.Export || current == BackupPanel.Create || current == BackupPanel.Overwrite
+    GlassDialog(true, ::back, secure = privateInput) {
+        val dialog = LocalView.current
+        SideEffect {
+            dialog.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        }
+        val title = when {
+            working -> R.string.common_loading_ellipsis
+            challenge != null -> R.string.backup_unlock
+            error != null -> R.string.backup_failed
+            else -> current?.title ?: R.string.backup_heading
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            CardHeading(stringResource(title), Modifier.weight(1f))
+            if (!working) {
+                if (current == BackupPanel.Cloud && challenge == null && error == null) {
+                    ValueChip("${cloud.orEmpty().size}/3")
+                    GlassCircleButton(YuukaIcons.MenuDots, stringResource(R.string.common_more_actions), { panel = BackupPanel.More }, size = 36.dp)
+                }
+                GlassCircleButton(YuukaIcons.Close, stringResource(R.string.common_close), ::back, size = 36.dp)
+            }
+        }
+        key(current, challenge, working, error) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = YuukaSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+            ) {
+                when {
+                    working -> Box(Modifier.fillMaxWidth().height(58.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = colors.accent, modifier = Modifier.size(28.dp))
+                    }
+                    challenge != null -> {
+                        var password by remember { mutableStateOf("") }
+                        PasswordGlassField(password, { password = it }, stringResource(R.string.backup_password), false, null)
+                        error?.let { Text(it, color = colors.danger, style = YuukaType.body) }
+                        GlassButton(stringResource(R.string.common_ok), { perform(password, challenge) },
+                            Modifier.fillMaxWidth(), enabled = password.isNotEmpty())
+                    }
+                    error != null -> Text(error.orEmpty(), style = YuukaType.body, color = colors.danger)
+                    current == BackupPanel.Cloud -> {
+                        val items = cloud.orEmpty()
+                        if (items.isEmpty()) Text(stringResource(R.string.backup_empty), color = colors.textSecondary)
+                        items.forEachIndexed { index, entry ->
+                            SummaryCard(entry, current = index == 0, onClick = { openCloud(entry) })
+                        }
+                        GlassButton(stringResource(R.string.backup_create), { panel = BackupPanel.Create },
+                            Modifier.fillMaxWidth(), leadingIcon = YuukaIcons.Plus)
+                    }
+                    current == BackupPanel.More -> SettingActionRow(
+                        YuukaIcons.CloudSync, stringResource(R.string.backup_overwrite),
+                        { panel = BackupPanel.Overwrite }, iconTint = colors.danger,
+                    )
+                    current is BackupPanel.Conflict -> {
+                        val remote = current.change.current
+                        SummaryCard(remote, current = true)
+                        Comparison(current.change.localCounts, remote.counts)
+                        GlassButton(stringResource(R.string.backup_use_cloud), { openCloud(remote, conflict = true) }, Modifier.fillMaxWidth())
+                        GlassButton(stringResource(R.string.backup_history), ::listCloud, Modifier.fillMaxWidth(), GlassButtonTone.Tonal)
+                        GlassButton(stringResource(R.string.backup_keep_merge), {
+                            perform { finish(backups.sync(it, acceptGeneration = remote.id)) }
+                        }, Modifier.fillMaxWidth(), GlassButtonTone.Tonal)
+                    }
+                    current is BackupPanel.Restore -> RestoreForm(current) { ids, parts, replace, publish ->
+                        perform { password ->
+                            finish(backups.restore(current.data.summary.id, ids, parts, replace, publish, password), remote = current.cloud)
+                        }
+                    }
+                    current != null -> ExportForm(current, cloud?.firstOrNull()?.encrypted == true) { options ->
+                        if (current == BackupPanel.Export) {
+                            export = options
+                            runCatching { save.launch("Yuuka-${LocalDate.now()}.zip") }.onFailure {
+                                export = null
+                                error = context.getString(R.string.toast_file_picker_failed)
+                            }
+                        } else perform { password ->
+                            finish(backups.create(options.password, options.tabs, current == BackupPanel.Overwrite, password))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryCard(entry: BackupSummary, current: Boolean = false, onClick: (() -> Unit)? = null) {
+    val colors = LocalYuukaColors.current
+    val context = LocalContext.current
+    GlassCard(
+        Modifier.fillMaxWidth(), onClick = onClick,
+        backgroundColor = if (current) colors.accentSoft else colors.surface,
+        contentPadding = PaddingValues(YuukaSpacing.md),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (entry.encrypted) Icon(YuukaIcons.Lock, stringResource(R.string.backup_encrypted), Modifier.size(16.dp), colors.accent)
+            Text(entry.device, Modifier.weight(1f), color = colors.textPrimary, style = YuukaType.bodyMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (current) ValueChip(stringResource(R.string.backup_current), tint = colors.accent, textColor = colors.onAccent)
+            if (onClick != null) Icon(YuukaIcons.ChevronRight, null, Modifier.size(18.dp), colors.textSecondary)
+        }
+        Spacer(Modifier.height(YuukaSpacing.sm))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+            Text(formatSyncTime(entry.createdAt, AppLocale.activeLocale(context)), Modifier.weight(1f),
+                color = colors.textSecondary, style = YuukaType.label)
+            Text(formatBytes(entry.size), color = colors.textPrimary, style = YuukaType.label)
+        }
+        if (onClick != null) {
+            Spacer(Modifier.height(YuukaSpacing.sm))
+            Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+                val totals = buildList {
+                    add(Triple(YuukaIcons.Users, R.string.backup_accounts, entry.accounts))
+                    entry.counts[BackupPart.Bookmarks]?.let { add(Triple(YuukaIcons.Bookmark, R.string.common_bookmarks, it)) }
+                    entry.counts[BackupPart.Userscripts]?.let { add(Triple(YuukaIcons.Script, R.string.common_scripts, it)) }
+                }
+                for ((icon, label, total) in totals) {
+                    Icon(icon, stringResource(label), Modifier.size(16.dp), colors.accent)
+                    Text(total.toString(), color = colors.textSecondary, style = YuukaType.caption)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Choice(
+    title: String,
+    checked: Boolean,
+    badge: String? = null,
+    enabled: Boolean = true,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(YuukaShapes.control)
+            .toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
+            .padding(horizontal = YuukaSpacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, enabled = enabled, onCheckedChange = null)
+        Text(title, Modifier.weight(1f), style = YuukaType.bodyMedium, color = LocalYuukaColors.current.textPrimary,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (badge != null) ValueChip(badge)
+    }
+}
+
+@Composable
+private fun ExportForm(panel: BackupPanel, encryptedCloud: Boolean, submit: (ExportOptions) -> Unit) {
+    var tabs by remember { mutableStateOf(false) }
+    var vault by remember { mutableStateOf(false) }
+    var encrypt by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var confirmed by remember { mutableStateOf(false) }
+    val local = panel == BackupPanel.Export
+    val overwrite = panel == BackupPanel.Overwrite
+    val colors = LocalYuukaColors.current
+    val needsPassword = encrypt || vault
+    val valid = !needsPassword || (password.length >= 8 && password.isNotBlank() && password == confirm)
+    if (confirmed) {
+        Text(stringResource(R.string.backup_overwrite_warning), color = colors.danger, style = YuukaType.bodyMedium)
+        GlassButton(stringResource(R.string.backup_overwrite), {
+            submit(ExportOptions(tabs, false, password.takeIf { needsPassword }))
+        }, Modifier.fillMaxWidth(), GlassButtonTone.Danger)
+        GlassButton(stringResource(R.string.common_cancel), { confirmed = false }, Modifier.fillMaxWidth(), GlassButtonTone.Tonal)
+        return
+    }
+    GlassCard {
+        Choice(stringResource(R.string.tabs_normal_desc), tabs) { tabs = it }
+        if (local) Choice(stringResource(R.string.backup_vault), vault) { vault = it }
+        if (local || !encryptedCloud) {
+            Choice(stringResource(R.string.backup_encrypt), needsPassword, enabled = !vault) { encrypt = it }
+        } else ValueChip(stringResource(R.string.backup_encrypted), Modifier.padding(YuukaSpacing.md))
+    }
+    if (needsPassword) {
+        PasswordGlassField(password, { password = it }, stringResource(R.string.backup_new_password), false, null)
+        PasswordGlassField(confirm, { confirm = it }, stringResource(R.string.backup_repeat_password), false, null)
+        if (confirm.isNotEmpty() && password != confirm) {
+            Text(stringResource(R.string.backup_mismatch), style = YuukaType.body, color = colors.danger)
+        }
+    }
+    GlassButton(
+        stringResource(if (overwrite) R.string.backup_continue else panel.title),
+        {
+            if (overwrite) confirmed = true
+            else submit(ExportOptions(tabs, vault, password.takeIf { needsPassword }))
+        },
+        Modifier.fillMaxWidth(), enabled = valid,
+    )
+}
+
+private fun BackupPart.title() = when (this) {
+    BackupPart.Settings -> R.string.sync_browser_settings
+    BackupPart.Bookmarks -> R.string.common_bookmarks
+    BackupPart.Profile -> R.string.sync_profile
+    BackupPart.Userscripts -> R.string.quick_dial_userscripts
+    BackupPart.Home -> R.string.sync_home
+    BackupPart.History -> R.string.common_history
+    BackupPart.Tabs -> R.string.tabs_normal_desc
+    BackupPart.Vault -> R.string.backup_vault
+}
+
+@Composable
+private fun Comparison(
+    local: Map<BackupPart, Int>,
+    remote: Map<BackupPart, Int>,
+    checked: Set<BackupPart>? = null,
+    onChange: (BackupPart, Boolean) -> Unit = { _, _ -> },
+) {
+    val colors = LocalYuukaColors.current
+    GlassCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(YuukaSpacing.md), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(R.string.backup_content), style = YuukaType.label, color = colors.textSecondary)
+            Text(stringResource(R.string.backup_comparison), style = YuukaType.label, color = colors.textSecondary)
+        }
+        for ((part, count) in remote) {
+            val title = stringResource(part.title())
+            val change = "${local[part] ?: 0} → $count"
+            if (checked != null) {
+                Choice(title, part in checked, change) { onChange(part, it) }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f), style = YuukaType.body, color = colors.textPrimary)
+                    ValueChip(change)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RestoreForm(panel: BackupPanel.Restore, submit: (Set<String>, Set<BackupPart>, Boolean, Boolean) -> Unit) {
+    val colors = LocalYuukaColors.current
+    val accounts = panel.data.accounts
+    var ids by remember { mutableStateOf(accounts.map { it.id }.toSet()) }
+    var parts by remember { mutableStateOf(panel.data.summary.counts.keys - BackupPart.Vault - BackupPart.Tabs) }
+    var replace by remember { mutableStateOf(panel.conflict) }
+    var publish by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf(false) }
+    val selected = accounts.filter { it.id in ids }
+    val remote = BackupPart.entries.filter { part -> selected.any { part in it.counts } }
+        .associateWith { part -> selected.sumOf { it.counts[part] ?: 0 } }
+    val local = remote.keys.associateWith { part -> selected.sumOf { if (part in it.counts) it.localCounts[part] ?: 0 else 0 } }
+    val active = parts.intersect(remote.keys)
+    if (confirming) {
+        Text(stringResource(if (replace) R.string.backup_replace_warning else R.string.backup_merge_warning),
+            style = YuukaType.bodyMedium, color = if (replace) colors.danger else colors.textPrimary)
+        Text(selected.joinToString { it.name }, color = colors.textSecondary, style = YuukaType.body)
+        Comparison(local.filterKeys { it in active }, remote.filterKeys { it in active })
+        if (publish) Text(stringResource(R.string.backup_publish_warning), color = colors.danger)
+        if (BackupPart.Vault in active) Text(stringResource(R.string.backup_vault_warning), color = colors.danger)
+        if (BackupPart.Userscripts in active && (remote[BackupPart.Userscripts] ?: 0) > 0) {
+            Text(stringResource(if (panel.cloud) R.string.backup_cloud_scripts else R.string.backup_local_scripts), color = colors.warning)
+        }
+        GlassButton(stringResource(R.string.backup_restore), { submit(ids, active, replace, publish) }, Modifier.fillMaxWidth(),
+            tone = if (replace || publish) GlassButtonTone.Danger else GlassButtonTone.Primary)
+        GlassButton(stringResource(R.string.common_back), { confirming = false }, Modifier.fillMaxWidth(), GlassButtonTone.Tonal)
+        return
+    }
+    SummaryCard(panel.data.summary)
+    CardHeading(stringResource(R.string.backup_accounts))
+    GlassCard(Modifier.fillMaxWidth()) {
+        for (account in accounts) {
+            Choice(account.name, account.id in ids) { ids = if (it) ids + account.id else ids - account.id }
+        }
+    }
+    Comparison(local, remote, parts) { part, enabled ->
+        parts = if (enabled) parts + part else parts - part
+    }
+    val mergeLabel = stringResource(R.string.backup_merge)
+    val replaceLabel = stringResource(R.string.backup_replace)
+    GlassSegmentedPill(listOf(false, true), replace, { if (it) replaceLabel else mergeLabel }, { replace = it }, Modifier.fillMaxWidth())
+    val vaultNeedsReplace = BackupPart.Vault in active && !replace
+    if (vaultNeedsReplace) Text(stringResource(R.string.backup_vault_replace), style = YuukaType.body, color = colors.danger)
+    if (panel.cloud && !panel.conflict) Choice(stringResource(R.string.backup_publish), publish) { publish = it }
+    GlassButton(stringResource(R.string.backup_continue), { confirming = true }, Modifier.fillMaxWidth(),
+        enabled = ids.isNotEmpty() && active.isNotEmpty() && !vaultNeedsReplace)
+}

@@ -67,6 +67,7 @@ import com.github.gbandszxc.yuuka.data.repository.SearchEngine
 import com.github.gbandszxc.yuuka.data.repository.StartupMode
 import com.github.gbandszxc.yuuka.data.repository.QuickDialSite
 import com.github.gbandszxc.yuuka.data.repository.SearchPreview
+import com.github.gbandszxc.yuuka.data.repository.BackupManager
 import com.github.gbandszxc.yuuka.data.repository.SyncResult
 import com.github.gbandszxc.yuuka.data.repository.ThemeMode
 import com.github.gbandszxc.yuuka.data.repository.UserAccount
@@ -151,9 +152,7 @@ fun SettingsHubScreen(
     ) -> Unit,
     onClearWebDavConfig: suspend () -> Unit,
     onTestWebDav: suspend (ResolvedWebDavCredentials) -> SyncResult,
-    onSyncBidirectional: suspend () -> SyncResult,
-    onUploadBackup: suspend () -> SyncResult,
-    onRestoreBackup: suspend () -> SyncResult,
+    backups: BackupManager,
     onCheckAppUpdate: () -> Unit,
     onShowToast: (String) -> Unit,
     onBack: () -> Unit,
@@ -257,9 +256,7 @@ fun SettingsHubScreen(
                     onSaveWebDavConfig = onSaveWebDavConfig,
                     onClearWebDavConfig = onClearWebDavConfig,
                     onTestWebDav = onTestWebDav,
-                    onSyncBidirectional = onSyncBidirectional,
-                    onUploadBackup = onUploadBackup,
-                    onRestoreBackup = onRestoreBackup,
+                    backups = backups,
                     onShowToast = onShowToast,
                 )
                 SettingsCategory.WebViewCore -> WebViewManagerContent(
