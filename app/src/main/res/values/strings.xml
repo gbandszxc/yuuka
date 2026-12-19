@@ -372,6 +372,15 @@
         <item quantity="other">%1$d tabs will be closed and can\'t be restored</item>
     </plurals>
     <string name="tabs_close_all">Close All</string>
+    <string name="tabs_close_multiple">Close multiple tabs</string>
+    <string name="tabs_close_group">Close tabs in this group</string>
+    <string name="tabs_close_group_title">Close all tabs in “%1$s”?</string>
+    <string name="tabs_close_all_normal">Close all regular tabs</string>
+    <string name="tabs_close_normal_title">Close all regular tabs?</string>
+    <plurals name="tabs_close_body">
+        <item quantity="one">%1$d tab will be closed</item>
+        <item quantity="other">%1$d tabs will be closed</item>
+    </plurals>
     <string name="tabs_normal_desc">Normal tabs</string>
     <string name="tabs_incognito_desc">Incognito tabs</string>
     <string name="tabs_list_view">List view</string>

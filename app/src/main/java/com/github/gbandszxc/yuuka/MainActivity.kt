@@ -531,7 +531,7 @@ private fun YuukaRootHost(
                     onSelectTab = { tabId -> app.tabManager.selectTab(tabId) },
                     onCloseTab = { tabId -> app.tabManager.closeTab(tabId) },
                     onReopenClosedTab = { app.tabManager.reopenLastClosedTab() },
-                    onCloseAllIncognito = { app.tabManager.closeAllIncognitoTabs() },
+                    onCloseTabs = app.tabManager::closeTabs,
                     onToggleDesktopUa = { app.tabManager.activeTab?.id?.let { app.tabManager.toggleDesktopUa(it) } },
                     onToggleBookmark = {
                         if (pageBookmark == null) {

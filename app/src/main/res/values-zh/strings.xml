@@ -367,6 +367,14 @@
         <item quantity="other">共 %1$d 个，关闭后无法恢复</item>
     </plurals>
     <string name="tabs_close_all">全部关闭</string>
+    <string name="tabs_close_multiple">批量关闭标签页</string>
+    <string name="tabs_close_group">关闭当前分组的标签页</string>
+    <string name="tabs_close_group_title">关闭“%1$s”中的全部标签页？</string>
+    <string name="tabs_close_all_normal">关闭全部普通标签页</string>
+    <string name="tabs_close_normal_title">关闭全部普通标签页？</string>
+    <plurals name="tabs_close_body">
+        <item quantity="other">将关闭 %1$d 个标签页</item>
+    </plurals>
     <string name="tabs_normal_desc">普通标签页</string>
     <string name="tabs_incognito_desc">无痕标签页</string>
     <string name="tabs_list_view">列表视图</string>

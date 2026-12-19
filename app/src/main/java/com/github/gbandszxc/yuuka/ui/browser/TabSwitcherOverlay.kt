@@ -62,6 +62,8 @@ import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
+import com.github.gbandszxc.yuuka.ui.components.GlassDialog
+import com.github.gbandszxc.yuuka.ui.components.SettingActionRow
 import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
 import androidx.compose.ui.graphics.Brush
 import com.github.gbandszxc.yuuka.ui.components.YuukaLogo
@@ -140,15 +142,38 @@ fun TabSwitcherOverlay(
             },
         )
     }
-    var confirmClose by remember(visible) { mutableStateOf(false) }
-    if (confirmClose) {
+    var chooseClose by remember(visible, state.activeAccount.id, group) { mutableStateOf(false) }
+    var closeGroup by remember(chooseClose) { mutableStateOf<Boolean?>(null) }
+    val allTitle = if (incognito) R.string.tabs_close_all_incognito_desc else R.string.tabs_close_all_normal
+    if (chooseClose && closeGroup == null) {
+        GlassDialog(true, { chooseClose = false }) {
+            SettingActionRow(
+                YuukaIcons.Folder, stringResource(R.string.tabs_close_group), { closeGroup = true },
+                valueBadge = displayedTabs.size.toString(),
+            )
+            SettingActionRow(
+                YuukaIcons.Trash, stringResource(allTitle), { closeGroup = false },
+                valueBadge = modeTabs.size.toString(), iconTint = colors.danger,
+            )
+        }
+    }
+    closeGroup?.let { onlyGroup ->
+        val targets = if (onlyGroup) displayedTabs else modeTabs
+        val title = when {
+            onlyGroup -> stringResource(R.string.tabs_close_group_title, group.name.ifEmpty { stringResource(R.string.tabs_ungrouped) })
+            incognito -> stringResource(R.string.tabs_close_all_incognito_title)
+            else -> stringResource(R.string.tabs_close_normal_title)
+        }
         DeleteConfirmDialog(
-            title = stringResource(R.string.tabs_close_all_incognito_title),
-            name = pluralStringResource(R.plurals.tabs_close_all_incognito_body, incognitoTabs.size, incognitoTabs.size),
-            onDismiss = { confirmClose = false },
+            title = title,
+            name = pluralStringResource(
+                if (incognito) R.plurals.tabs_close_all_incognito_body else R.plurals.tabs_close_body,
+                targets.size, targets.size,
+            ),
+            onDismiss = { chooseClose = false },
             onConfirm = {
-                confirmClose = false
-                actions.onCloseAllIncognito()
+                chooseClose = false
+                actions.onCloseTabs(targets.mapTo(mutableSetOf()) { it.id })
             },
             confirmLabel = stringResource(R.string.tabs_close_all),
         )
@@ -257,16 +282,6 @@ fun TabSwitcherOverlay(
                                 size = 40.dp,
                                 iconTint = colors.accent,
                             )
-                        } else {
-                            GlassCircleButton(
-                                icon = YuukaIcons.Trash,
-                                enabled = incognitoTabs.isNotEmpty(),
-                                contentDescription = stringResource(R.string.tabs_close_all_incognito_desc),
-                                onClick = { confirmClose = true },
-                                size = 40.dp,
-                                tint = colors.dangerSoft,
-                                iconTint = colors.danger,
-                            )
                         }
                         GlassCircleButton(
                             icon = YuukaIcons.Close,
@@ -281,6 +296,7 @@ fun TabSwitcherOverlay(
                         onSelect = { selected = it },
                         onCreate = { dialog = GroupDialog.Create },
                         onEdit = { dialog = GroupDialog.Edit },
+                        onCloseTabs = { chooseClose = true },
                     )
                     if (displayedTabs.isEmpty()) {
                         Text(

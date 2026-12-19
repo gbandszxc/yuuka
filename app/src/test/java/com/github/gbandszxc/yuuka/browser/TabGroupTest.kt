@@ -15,6 +15,8 @@ class TabGroupTest {
         val tabs = listOf(parent, child, personal, other)
 
         assertEquals(parent, tabs.nextTabAfterClosing(1))
+        assertEquals(other, tabs.nextTabAfterClosing(1, setOf("parent", "child")))
+        assertEquals(null, tabs.nextTabAfterClosing(1, setOf("parent", "child", "other")))
         assertEquals(other, tabs.drop(1).nextTabAfterClosing(0))
         assertEquals(null, listOf(child, personal).nextTabAfterClosing(0))
         assertTrue(child.hasOpener(tabs))

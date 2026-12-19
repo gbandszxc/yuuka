@@ -61,6 +61,7 @@ internal fun TabGroupBar(
     onSelect: (TabGroup) -> Unit,
     onCreate: () -> Unit,
     onEdit: () -> Unit,
+    onCloseTabs: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     val accent = if (current.isIncognito) Color(0xFF8B5CF6) else colors.accent
@@ -109,6 +110,15 @@ internal fun TabGroupBar(
             onClick = onCreate,
             size = 38.dp,
             iconTint = accent,
+        )
+        GlassCircleButton(
+            icon = YuukaIcons.Trash,
+            enabled = groups.isNotEmpty(),
+            contentDescription = stringResource(R.string.tabs_close_multiple),
+            onClick = onCloseTabs,
+            size = 38.dp,
+            tint = colors.dangerSoft,
+            iconTint = colors.danger,
         )
     }
 }

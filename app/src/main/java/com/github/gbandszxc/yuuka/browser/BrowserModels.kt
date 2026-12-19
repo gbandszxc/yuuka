@@ -36,9 +36,9 @@ data class BrowserTabState(
         openerTabId != null && tabs.any { it.id == openerTabId && it.group == group }
 }
 
-internal fun List<BrowserTabState>.nextTabAfterClosing(index: Int): BrowserTabState? {
+internal fun List<BrowserTabState>.nextTabAfterClosing(index: Int, closing: Set<String> = emptySet()): BrowserTabState? {
     val closed = this[index]
-    val candidates = drop(index + 1) + take(index).asReversed()
+    val candidates = (drop(index + 1) + take(index).asReversed()).filterNot { it.id in closing }
     return candidates.firstOrNull { it.group == closed.group }
         ?: candidates.firstOrNull { it.isIncognito == closed.isIncognito }
         ?: candidates.firstOrNull { !it.isIncognito }

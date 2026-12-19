@@ -488,12 +488,29 @@ class BrowserTabManager(
         }
     }
 
-    fun closeTab(tabId: String) {
-        val currentList = _tabs.value
-        val index = currentList.indexOfFirst { it.id == tabId }
-        if (index < 0) return
-        val targetTab = currentList[index]
+    fun closeTab(tabId: String) = closeTabs(setOf(tabId))
 
+    fun closeTabs(ids: Set<String>) {
+        val currentList = _tabs.value
+        val remaining = currentList.filterNot { it.id in ids }
+        if (remaining.size == currentList.size) return
+        val active = activeTab
+        currentList.forEachIndexed { index, tab ->
+            if (tab.id in ids) releaseTab(tab, index)
+        }
+        _sniffedMediaByTab.update { it - ids }
+        _tabs.value = remaining
+        if (currentList.any { it.isIncognito } && remaining.none { it.isIncognito }) {
+            cleanupIncognitoProfile()
+        }
+        if (active != null && active.id in ids) {
+            val next = currentList.nextTabAfterClosing(currentList.indexOf(active), ids)
+            if (next == null) createTab() else selectTab(next.id)
+        }
+    }
+
+    private fun releaseTab(targetTab: BrowserTabState, index: Int) {
+        val tabId = targetTab.id
         val pooled = liveWebViews.remove(tabId)
         val bundle = pooled?.saveState() ?: savedWebViewBundles.remove(tabId)
         if (pooled != null) {
@@ -509,22 +526,6 @@ class BrowserTabManager(
             }
             closedTabStack.addLast(ClosedTabEntry(targetTab, index, bundle))
             _canReopenClosedTab.value = true
-        } else {
-            savedWebViewBundles.remove(tabId)
-        }
-
-        _sniffedMediaByTab.update { it - tabId }
-
-        val remaining = currentList.filterNot { it.id == tabId }
-        _tabs.value = remaining
-
-        if (targetTab.isIncognito && remaining.none { it.isIncognito }) {
-            cleanupIncognitoProfile()
-        }
-
-        if (_activeTabId.value == tabId) {
-            val next = currentList.nextTabAfterClosing(index)
-            if (next == null) createTab() else selectTab(next.id)
         }
     }
 
@@ -543,11 +544,6 @@ class BrowserTabManager(
         }
         selectTab(restored.id)
         return restored.id
-    }
-
-    fun closeAllIncognitoTabs() {
-        val incognitoIds = _tabs.value.filter { it.isIncognito }.map { it.id }
-        incognitoIds.forEach { closeTab(it) }
     }
 
     fun findInPage(tabId: String, query: String) {

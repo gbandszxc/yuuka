@@ -74,7 +74,7 @@ class BrowserWorkspaceActions(
     val onSelectTab: (String) -> Unit,
     val onCloseTab: (String) -> Unit,
     val onReopenClosedTab: () -> Unit,
-    val onCloseAllIncognito: () -> Unit,
+    val onCloseTabs: (Set<String>) -> Unit,
     val onToggleDesktopUa: () -> Unit,
     val onToggleBookmark: () -> Unit,
     val onAddQuickDial: (title: String, url: String, customIcon: String?) -> Unit,
