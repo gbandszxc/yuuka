@@ -271,6 +271,7 @@ fun ProfileSyncContent(
                     stringResource(R.string.account_switch_title),
                     { switchingAccount = true },
                     tone = GlassButtonTone.Tonal,
+                    compact = true,
                 )
             }
             HorizontalDivider(color = colors.divider, thickness = 0.5.dp)

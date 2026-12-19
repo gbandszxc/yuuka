@@ -179,6 +179,7 @@ internal fun BackupControls(
                 { perform { finish(backups.sync(it)) } },
                 enabled = canSync, leadingIcon = YuukaIcons.Refresh,
                 tone = if (canSync) GlassButtonTone.Primary else GlassButtonTone.Tonal,
+                compact = true,
             )
         }
         config?.lastSyncAt?.let { time ->

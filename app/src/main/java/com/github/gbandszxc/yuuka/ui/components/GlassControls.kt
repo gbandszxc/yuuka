@@ -541,6 +541,7 @@ fun GlassButton(
     tone: GlassButtonTone = GlassButtonTone.Primary,
     enabled: Boolean = true,
     leadingIcon: ImageVector? = null,
+    compact: Boolean = false,
 ) {
     val colors = LocalYuukaColors.current
     val motion = LocalYuukaMotion.current
@@ -563,9 +564,18 @@ fun GlassButton(
         GlassButtonTone.Danger -> colors.danger
     }
 
+    val click = Modifier.clickable(
+        interactionSource = interactionSource,
+        indication = null,
+        enabled = enabled,
+        role = Role.Button,
+        onClick = onClick,
+    )
+    val bounds = if (compact) {
+        modifier.then(click).defaultMinSize(minHeight = 48.dp).padding(vertical = YuukaSpacing.sm)
+    } else modifier.defaultMinSize(minHeight = 44.dp)
     Row(
-        modifier = modifier
-            .defaultMinSize(minHeight = 44.dp)
+        modifier = bounds
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -578,14 +588,11 @@ fun GlassButton(
                 if (tone == GlassButtonTone.Tonal) colors.divider else Color.Transparent,
                 YuukaShapes.pill,
             )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                enabled = enabled,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(horizontal = YuukaSpacing.lg, vertical = 10.dp),
+            .then(if (compact) Modifier else click)
+            .padding(
+                horizontal = if (compact) YuukaSpacing.md else YuukaSpacing.lg,
+                vertical = if (compact) 6.dp else 10.dp,
+            ),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -594,14 +601,14 @@ fun GlassButton(
                 imageVector = leadingIcon,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(if (compact) 14.dp else 18.dp),
             )
-            Spacer(Modifier.width(YuukaSpacing.sm))
+            Spacer(Modifier.width(if (compact) YuukaSpacing.xs else YuukaSpacing.sm))
         }
         Text(
             text = text,
             color = contentColor,
-            style = YuukaType.label,
+            style = if (compact) YuukaType.caption else YuukaType.label,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
