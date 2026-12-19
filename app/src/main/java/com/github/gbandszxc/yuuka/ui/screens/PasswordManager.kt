@@ -25,14 +25,15 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.github.gbandszxc.yuuka.YuukaApp
 import com.github.gbandszxc.yuuka.browser.PasswordPrompt
 import com.github.gbandszxc.yuuka.data.crypto.SiteLogin
 import com.github.gbandszxc.yuuka.data.crypto.displayLoginOrigin
-import com.github.gbandszxc.yuuka.data.crypto.lanLoginOrigin
+import com.github.gbandszxc.yuuka.data.crypto.lanPermission
 import com.github.gbandszxc.yuuka.data.crypto.manualLoginOrigin
+import com.github.gbandszxc.yuuka.data.crypto.privateLanIp
 import com.github.gbandszxc.yuuka.data.repository.PasswordState
 import com.github.gbandszxc.yuuka.data.repository.SyncResult
-import com.github.gbandszxc.yuuka.data.repository.YuukaRepository
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
@@ -84,7 +85,8 @@ internal fun PasswordPromptDialog(request: PasswordPrompt, dismiss: () -> Unit, 
 
 @Composable
 internal fun PasswordManagerSetting(account: String, configured: Boolean, onShowToast: (String) -> Unit) {
-    val store = YuukaRepository.getInstance(LocalContext.current).passwords
+    val app = LocalContext.current.applicationContext as YuukaApp
+    val store = app.repository.passwords
     val state by store.states.collectAsStateWithLifecycle(PasswordState(account))
     if (state.account != account) return
     val items = state.vault?.logins.orEmpty()
@@ -233,22 +235,26 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                     }
                 }
                 Panel.Lan -> {
-                    var address by remember { mutableStateOf("") }
-                    val origin = lanLoginOrigin(address)
+                    var address by remember {
+                        val tab = app.tabManager.activeTab?.takeUnless { it.isIncognito || it.isHome }
+                        mutableStateOf(privateLanIp(tab?.url)?.takeUnless { it in state.allowedLan }.orEmpty())
+                    }
+                    val grant = lanPermission(address)
                     Text("HTTP 未加密。不同网络可能使用相同的 IP，请只允许可信设备。", color = colors.danger,
                         style = YuukaType.bodyMedium)
-                    GlassTextField(address, { address = it }, "私网 IPv4:端口", Modifier.fillMaxWidth())
-                    GlassButton("允许此地址", {
+                    GlassTextField(address, { address = it; error = "" }, "私网 IPv4（端口可选）", Modifier.fillMaxWidth())
+                    GlassButton(if (grant != null && ':' !in grant) "允许此 IP 的全部端口" else "允许此地址", {
                         when {
-                            origin == null -> error = "请输入私网 IPv4 和端口，例如 192.168.1.10:8096"
-                            origin in state.allowedLan -> error = "此地址已授权"
-                            else -> execute { store.setLanPermission(account, displayLoginOrigin(origin), true) }
+                            grant == null -> error = "请输入私网 IPv4，例如 192.168.1.10"
+                            grant in state.allowedLan -> error = "此地址已授权"
+                            else -> execute { store.setLanPermission(account, displayLoginOrigin(grant), true) }
                         }
                     }, Modifier.fillMaxWidth(), enabled = !busy && address.isNotBlank())
                     for (allowed in state.allowedLan) {
                         val target = displayLoginOrigin(allowed)
+                        val label = if (':' in allowed) target else "$target · 全部端口"
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-                            Text(target, Modifier.weight(1f), color = colors.textPrimary, style = YuukaType.bodyMedium)
+                            Text(label, Modifier.weight(1f), color = colors.textPrimary, style = YuukaType.bodyMedium)
                             GlassButton("撤销", { execute { store.setLanPermission(account, target, false) } },
                                 tone = GlassButtonTone.Danger, enabled = !busy)
                         }

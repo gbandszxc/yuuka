@@ -14,7 +14,7 @@ import org.json.JSONObject
 
 private fun isPrivateIpv4(host: String): Boolean {
     val parts = host.split('.')
-    if (parts.size != 4 || parts.any { it.toIntOrNull() !in 0..255 || it.startsWith('0') && it.length > 1 }) return false
+    if (parts.size != 4 || parts.any { it.toIntOrNull() !in 0..255 || it.toInt().toString() != it }) return false
     return when (parts[0]) {
         "10" -> true
         "172" -> parts[1].toInt() in 16..31
@@ -30,8 +30,16 @@ private fun canonicalLoginOrigin(url: String?): String? {
     return site.newBuilder().encodedPath("/").query(null).fragment(null).build().toString().dropLast(1)
 }
 
+fun privateLanIp(url: String?): String? = url?.toHttpUrlOrNull()
+    ?.takeIf { !it.isHttps && it.username.isEmpty() && it.password.isEmpty() && isPrivateIpv4(it.host) }?.host
+
 fun loginOrigin(url: String?, allowedLan: Set<String> = emptySet()): String? =
-    canonicalLoginOrigin(url)?.takeIf { it.startsWith("https://") || it in allowedLan }
+    canonicalLoginOrigin(url)?.takeIf {
+        it.startsWith("https://") || it in allowedLan || it.removePrefix("http://").substringBefore(':') in allowedLan
+    }
+
+fun lanPermission(address: String): String? =
+    address.trim().takeIf(::isPrivateIpv4) ?: lanLoginOrigin(address)
 
 fun lanLoginOrigin(address: String): String? {
     val value = address.trim().removePrefix("http://").removeSuffix("/")
@@ -45,7 +53,7 @@ fun displayLoginOrigin(origin: String): String =
 fun manualLoginOrigin(website: String, allowedLan: Set<String> = emptySet()): String? {
     val value = website.trim()
     if (value.isEmpty() || value.startsWith('/') || '\\' in value || value.any { it.isISOControl() }) return null
-    if ("://" !in value) lanLoginOrigin(value)?.let { return it.takeIf(allowedLan::contains) }
+    if ("://" !in value && privateLanIp("http://$value") != null) return loginOrigin("http://$value", allowedLan)
     return loginOrigin(if ("://" in value) value else "https://$value", allowedLan)
 }
 

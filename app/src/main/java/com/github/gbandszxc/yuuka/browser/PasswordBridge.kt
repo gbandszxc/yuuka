@@ -32,7 +32,10 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
     fun formScript(origin: String? = null): String? {
         if (!supported || !state.enabled || state.locked) return null
         if (origin == null || origin.startsWith("https://")) return HTTPS_SCRIPT
-        if (origin !in allowedLan) return null
+        if (':' !in origin && origin in allowedLan) {
+            return scriptFor("location.protocol !== 'http:' || location.hostname !== " + JSONObject.quote(origin))
+        }
+        if (loginOrigin(origin, allowedLan) != origin) return null
         return scriptFor("location.origin !== " + JSONObject.quote(origin))
     }
 

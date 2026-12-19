@@ -1165,8 +1165,9 @@ class BrowserTabManager(
         install(PAGE_GESTURES)
         if (!pooled.isIncognito) {
             passwords.formScript()?.let { install(it) }
-            for (origin in passwords.allowedLan) {
-                passwords.formScript(origin)?.let { install(it, setOf(origin)) }
+            for (grant in passwords.allowedLan) {
+                val origins = if (':' in grant) setOf(grant) else ALL_ORIGINS
+                passwords.formScript(grant)?.let { install(it, origins) }
             }
         }
         for ((_, js) in pluginHost.collectDocumentStartScripts()) install(js)

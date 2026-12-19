@@ -5,6 +5,7 @@ import com.github.gbandszxc.yuuka.data.crypto.SealedVault
 import com.github.gbandszxc.yuuka.data.crypto.SiteLogin
 import com.github.gbandszxc.yuuka.data.crypto.loginOrigin
 import com.github.gbandszxc.yuuka.data.crypto.lanLoginOrigin
+import com.github.gbandszxc.yuuka.data.crypto.lanPermission
 import com.github.gbandszxc.yuuka.data.crypto.displayLoginOrigin
 import com.github.gbandszxc.yuuka.data.crypto.manualLoginOrigin
 import kotlin.test.Test
@@ -83,10 +84,20 @@ class PasswordVaultTest {
     }
 
     @Test
-    fun sameNasUsernameStaysIsolatedAcrossAuthorizedPortsAfterSync() {
+    fun oneIpGrantKeepsTheSameUsernameIsolatedAcrossPortsAfterSync() {
         val video = "http://192.168.1.5:8096"
         val torrent = "http://192.168.1.5:8080"
-        val allowed = setOf(video, torrent)
+        val allowed = setOf(checkNotNull(lanPermission("192.168.1.5")))
+        assertEquals(video, manualLoginOrigin("192.168.1.5:8096", allowed))
+        assertEquals("http://192.168.1.5", loginOrigin("http://192.168.1.5:80/", allowed))
+        assertNull(loginOrigin("http://192.168.1.50:8096", allowed))
+        assertNull(loginOrigin("http://192.168.1.5.example.org:8096", allowed))
+        assertNull(lanPermission("192.168.1.*"))
+        assertNull(lanPermission("192.168.1.5/24"))
+        assertNull(lanPermission("8.8.8.8"))
+        assertNull(lanPermission("192.168.1.05"))
+        assertNull(lanPermission("10.+1.1.1"))
+        assertEquals(video, lanPermission("192.168.1.5:8096"))
         val first = SiteLogin(video, "same-user", "video-password")
         val second = SiteLogin(torrent, "same-user", "torrent-password")
         val vault = PasswordVault().update(first).update(second)

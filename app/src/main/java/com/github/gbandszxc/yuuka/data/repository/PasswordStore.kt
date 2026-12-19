@@ -5,8 +5,9 @@ import com.github.gbandszxc.yuuka.data.crypto.SealedVault
 import com.github.gbandszxc.yuuka.data.crypto.SecretCrypto
 import com.github.gbandszxc.yuuka.data.crypto.SiteLogin
 import com.github.gbandszxc.yuuka.data.crypto.displayLoginOrigin
-import com.github.gbandszxc.yuuka.data.crypto.lanLoginOrigin
+import com.github.gbandszxc.yuuka.data.crypto.lanPermission
 import com.github.gbandszxc.yuuka.data.crypto.loginOrigin
+import com.github.gbandszxc.yuuka.data.crypto.privateLanIp
 import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.data.db.SettingDao
 import com.github.gbandszxc.yuuka.data.db.SettingEntity
@@ -71,7 +72,7 @@ class PasswordStore internal constructor(
     private fun permissions(id: String, value: String?): Set<String> {
         val lines = SecretCrypto.vault.decrypt(value.orEmpty()).lines()
         if (lines.first() != id) return emptySet()
-        return lines.drop(1).mapNotNull(::lanLoginOrigin).toSet()
+        return lines.drop(1).mapNotNull(::lanPermission).toSet()
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -162,10 +163,15 @@ class PasswordStore internal constructor(
     suspend fun select(id: String, enabled: Boolean) = change(id) { it.select(enabled) }
 
     suspend fun setLanPermission(id: String, address: String, allow: Boolean) = run(id) {
-        val origin = lanLoginOrigin(address) ?: error("请输入局域网 IPv4 地址和端口")
+        val grant = lanPermission(address) ?: error("请输入局域网 IPv4 地址")
         val settings = dao(id)
         val current = permissions(id, settings.getByKey(LAN_PERMISSIONS)?.value)
-        val next = if (allow) current + origin else current - origin
+        val next = when {
+            !allow -> current - grant
+            ':' !in grant -> current.filterNot { privateLanIp(it) == grant }.toSet() + grant
+            privateLanIp(grant) in current -> error("此 IP 的全部端口已授权")
+            else -> current + grant
+        }
         if (next.isEmpty()) {
             settings.deleteByKey(LAN_PERMISSIONS)
         } else {
