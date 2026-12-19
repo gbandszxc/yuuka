@@ -725,8 +725,9 @@ class UserscriptRuntimeBridge(
                 headersMap[k] = headersObj.optString(k, "")
             }
         }
+        val incognito = hostActions.isPrivateTab(runtime.tabId)
         if (headersMap.keys.none { it.equals("Cookie", ignoreCase = true) }) {
-            val cookie = runCatching { CookieManager.getInstance()?.getCookie(url) }.getOrNull()
+            val cookie = runCatching { hostActions.downloadCookie(url, incognito) }.getOrNull()
             if (!cookie.isNullOrBlank()) {
                 headersMap["Cookie"] = cookie
             }
@@ -735,7 +736,7 @@ class UserscriptRuntimeBridge(
         val job = scope.launch(Dispatchers.IO) {
             try {
                 var lastProgressAt = 0L
-                val result = hostActions.downloadUrl(url, filename, headersMap) { loaded, total ->
+                val result = hostActions.downloadUrl(incognito, url, filename, headersMap) { loaded, total ->
                     val now = System.currentTimeMillis()
                     if (now - lastProgressAt >= 100L || (total > 0L && loaded >= total)) {
                         lastProgressAt = now
@@ -797,9 +798,10 @@ class UserscriptRuntimeBridge(
         val base64Data = msg.optString("base64", "")
         if (reqId.isEmpty()) return
 
+        val incognito = hostActions.isPrivateTab(runtime.tabId)
         val job = scope.launch(Dispatchers.IO) {
             try {
-                val result = hostActions.downloadBlob(base64Data, mimeType, filename)
+                val result = hostActions.downloadBlob(incognito, base64Data, mimeType, filename)
                 result.fold(
                     onSuccess = {
                         postReply(

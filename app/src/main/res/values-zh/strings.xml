@@ -782,4 +782,9 @@
     <string name="wallpaper_tablet_portrait">平板竖屏</string>
     <string name="wallpaper_tablet_landscape">平板横屏</string>
     <string name="webdav_wallpaper_error">壁纸文件缺失或损坏，请检查本机和云端文件</string>
+    <string name="notify_completed">已完成 %1$d 个下载</string>
+    <string name="notify_failed">%1$d 个下载失败</string>
+    <string name="notify_mixed">已完成 %1$d 个，失败 %2$d 个</string>
+    <string name="notify_retry">重试失败项</string>
+    <string name="notify_downloading">正在下载 %1$d 个文件</string>
 </resources>

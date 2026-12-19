@@ -615,8 +615,16 @@ class YuukaRepository(context: Context) {
         }
     }
 
-    suspend fun upsertDownload(download: DownloadEntity) {
-        dbFor().downloadDao().upsert(download)
+    suspend fun claimNotificationPrompt(): Boolean = settingsMutex.withLock {
+        val dao = registryDb.metaDao()
+        val key = "notification_prompt"
+        if (dao.getValue(key) != null) return@withLock false
+        dao.upsert(RegistryMetaEntity(key, "1"))
+        true
+    }
+
+    suspend fun upsertDownload(download: DownloadEntity, account: String = activeAccountId.value) {
+        dbFor(account).downloadDao().upsert(download)
     }
 
     suspend fun getDownload(id: String): DownloadEntity? {

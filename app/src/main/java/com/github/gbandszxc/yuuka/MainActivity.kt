@@ -3,6 +3,8 @@ package com.github.gbandszxc.yuuka
 import android.annotation.SuppressLint
 import android.app.UiModeManager
 import android.content.Intent
+import com.github.gbandszxc.yuuka.browser.DOWNLOADS
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Bundle
@@ -96,7 +98,41 @@ class MainActivity : ComponentActivity() {
     private var imageTypes = emptyList<String>()
     private var multipleImages = false
     private var navigateToBrowserTrigger by mutableStateOf(0)
+    private var downloadsTrigger by mutableStateOf(0)
     private var exiting = false
+    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        app.notifications.permissionResult()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        app.notifications.requestForDownload = {
+            val notices = app.notifications
+            if (!notices.askingPermission && !getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) {
+                notices.askingPermission = true
+                lifecycleScope.launch {
+                    if (app.repository.claimNotificationPrompt() && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                        permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    } else notices.permissionResult()
+                }
+            }
+        }
+    }
+
+    override fun onPause() {
+        app.notifications.requestForDownload = null
+        super.onPause()
+    }
+
+    private fun handleDownloads(intent: Intent): Boolean {
+        if (intent.action != DOWNLOADS) return false
+        val file = app.downloadCoordinator.downloads.value.firstOrNull {
+            it.id == intent.identifier && !it.incognito && it.accountId == app.repository.activeAccountId.value
+        }
+        app.notifications.clearAccount()
+        if (file == null || !app.downloadCoordinator.openDownloadedFile(this, file)) downloadsTrigger++
+        return true
+    }
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -165,6 +201,7 @@ class MainActivity : ComponentActivity() {
             launchFileChooser(intent)
         }
 
+        if (savedInstanceState == null) handleDownloads(intent)
         val launchUrl = if (savedInstanceState == null) extractLaunchUrl(intent) else null
         lifecycleScope.launch { app.openBrowser(launchUrl) }
 
@@ -173,6 +210,7 @@ class MainActivity : ComponentActivity() {
                 app = app,
                 isColdStart = savedInstanceState == null,
                 navigateToBrowserTrigger = navigateToBrowserTrigger,
+                downloadsTrigger = downloadsTrigger,
                 onExitApp = ::exitApp,
                 imageChooser = {
                     if (showImageChooser) {
@@ -204,6 +242,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (handleDownloads(intent)) return
         val launchUrl = extractLaunchUrl(intent) ?: return
         lifecycleScope.launch { app.openBrowser(launchUrl) }
         navigateToBrowserTrigger++
@@ -289,6 +328,7 @@ private fun YuukaRootHost(
     app: YuukaApp,
     isColdStart: Boolean,
     navigateToBrowserTrigger: Int,
+    downloadsTrigger: Int,
     onExitApp: () -> Unit,
     imageChooser: @Composable () -> Unit,
     onThemeModeChanged: (ThemeMode, Boolean) -> Unit,
@@ -360,7 +400,14 @@ private fun YuukaRootHost(
         }
     }
 
+    LaunchedEffect(downloadsTrigger) {
+        if (downloadsTrigger > 0) routeStack = listOf(AppRoute.Browser, AppRoute.Downloads)
+    }
     val currentRoute = routeStack.lastOrNull() ?: AppRoute.Browser
+    LifecycleResumeEffect(currentRoute) {
+        app.notifications.downloadsVisible = currentRoute == AppRoute.Downloads
+        onPauseOrDispose { app.notifications.downloadsVisible = false }
+    }
     val context = LocalContext.current
     var webViewDiagnostics by remember {
         mutableStateOf(WebViewInspector.inspectSystemWebView(context))
@@ -623,7 +670,9 @@ private fun YuukaRootHost(
                     },
                     onClearDevToolsLogs = { app.tabManager.clearDevToolsLogs() },
                     onDownloadMedia = { url, title ->
+                        app.notifications.requestForDownload?.invoke()
                         app.downloadCoordinator.enqueueDownload(
+                            incognito = activeTab?.isIncognito != false,
                             url = url,
                             suggestedFilename = title.takeIf { it.isNotBlank() },
                         )
@@ -720,7 +769,7 @@ private fun YuukaRootHost(
                             )
 
                             AppRoute.Downloads -> DownloadsScreen(
-                                downloads = downloads,
+                                downloads = downloads.filter { it.accountId == activeAccount.id && (!it.incognito || activeTab?.isIncognito == true) },
                                 removedDownloadIds = app.downloadCoordinator::removedDownloadIds,
                                 onOpenFile = { record ->
                                     app.downloadCoordinator.openDownloadedFile(context, record)
@@ -735,7 +784,7 @@ private fun YuukaRootHost(
                                     app.downloadCoordinator.deleteDownload(id, deleteFile)
                                 },
                                 onClearCompleted = {
-                                    app.downloadCoordinator.downloads.value.forEach { record ->
+                                    downloads.filter { it.accountId == activeAccount.id && !it.incognito }.forEach { record ->
                                         app.downloadCoordinator.deleteDownload(record.id, deleteMediaStoreFile = false)
                                     }
                                 },

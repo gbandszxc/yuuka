@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
     <queries>
         <intent>
             <action android:name="android.intent.action.GET_CONTENT" />
@@ -40,6 +43,12 @@
             android:exported="false"
             android:screenOrientation="fullSensor"
             tools:replace="android:screenOrientation" />
+
+        <service
+            android:name=".browser.DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <receiver android:name=".browser.DownloadAction" android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

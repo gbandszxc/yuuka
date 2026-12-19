@@ -126,6 +126,8 @@ data class DownloadRecord(
     val cookies: String = "",
     val referer: String = "",
     val headersJson: String = "{}",
+    val incognito: Boolean = false,
+    val accountId: String = "",
 ) {
     val isActive: Boolean
         get() = status == DownloadStatus.Pending || status == DownloadStatus.Running
@@ -150,6 +152,7 @@ interface BrowserTabHostCallbacks {
     fun onDetachWebViewFromTab(tabId: String, webView: WebView)
     fun onPageVisited(url: String, title: String)
     fun onRequestDownload(
+        incognito: Boolean,
         url: String,
         userAgent: String,
         contentDisposition: String,

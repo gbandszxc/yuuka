@@ -877,6 +877,7 @@ class BrowserTabManager(
             val cookies = runCatching { activeCookieManager(isIncognito).getCookie(url).orEmpty() }.getOrDefault("")
             val referer = webView.url.orEmpty()
             callbacks.onRequestDownload(
+                incognito = isIncognito,
                 url = url,
                 userAgent = userAgent.orEmpty(),
                 contentDisposition = contentDisposition.orEmpty(),
@@ -1306,7 +1307,7 @@ class BrowserTabManager(
         else -> null
     }
 
-    private fun activeCookieManager(isIncognito: Boolean = false): CookieManager {
+    internal fun activeCookieManager(isIncognito: Boolean = false): CookieManager {
         val profileName = targetProfileName(isIncognito)
         if (profileName != null && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             val cm = runCatching {

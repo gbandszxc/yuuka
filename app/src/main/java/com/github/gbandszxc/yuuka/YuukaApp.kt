@@ -89,6 +89,7 @@ class YuukaApp : Application() {
         private set
     lateinit var pluginHost: PluginHost
         private set
+    val notifications by lazy { com.github.gbandszxc.yuuka.browser.YuukaNotifications(this) }
     lateinit var downloadCoordinator: DownloadCoordinator
         private set
     lateinit var userscriptStore: UserscriptStore
@@ -139,11 +140,12 @@ class YuukaApp : Application() {
 
         val downloadSink = object : DownloadPersistenceSink {
             override suspend fun upsertDownload(record: DownloadRecord) {
-                repository.upsertDownload(record.toEntity())
+                repository.upsertDownload(record.toEntity(), record.accountId)
             }
 
             override suspend fun loadDownloads(): List<DownloadRecord> {
-                return repository.observeDownloads().first().map { it.toRecord() }
+                val account = repository.activeAccountId.value
+                return repository.observeDownloads().first().map { it.toRecord().copy(accountId = account) }
             }
 
             override suspend fun deleteDownload(id: String) {
@@ -152,6 +154,8 @@ class YuukaApp : Application() {
         }
         downloadCoordinator = DownloadCoordinator(
             context = this,
+            account = { repository.activeAccountId.value },
+            onTransfer = notifications::transfer,
             persistenceSink = downloadSink,
             scope = appScope,
         )
@@ -248,13 +252,21 @@ class YuukaApp : Application() {
                 }
             }
 
+            override fun isPrivateTab(tabId: String) =
+                tabManager.tabs.value.firstOrNull { it.id == tabId }?.isIncognito != false
+
+            override fun downloadCookie(url: String, incognito: Boolean) =
+                tabManager.activeCookieManager(incognito).getCookie(url)
+
             override suspend fun downloadUrl(
+                incognito: Boolean,
                 url: String,
                 filename: String,
                 headers: Map<String, String>,
                 onProgress: (Long, Long) -> Unit,
             ): Result<Unit> {
                 return downloadCoordinator.downloadFromUrl(
+                    incognito = incognito,
                     url = url,
                     suggestedFilename = filename,
                     headers = headers,
@@ -263,11 +275,13 @@ class YuukaApp : Application() {
             }
 
             override suspend fun downloadBlob(
+                incognito: Boolean,
                 base64Data: String,
                 mimeType: String,
                 filename: String,
             ): Result<Unit> {
                 return downloadCoordinator.saveBlob(
+                    incognito = incognito,
                     base64Data = base64Data,
                     mimeType = mimeType,
                     filename = filename,
@@ -322,6 +336,7 @@ class YuukaApp : Application() {
             }
 
             override fun onRequestDownload(
+                incognito: Boolean,
                 url: String,
                 userAgent: String,
                 contentDisposition: String,
@@ -337,7 +352,9 @@ class YuukaApp : Application() {
                 } else {
                     null
                 }
+                notifications.requestForDownload?.invoke()
                 downloadCoordinator.enqueueDownload(
+                    incognito = incognito,
                     url = url,
                     suggestedFilename = suggested,
                     cookies = cookies,
@@ -511,6 +528,7 @@ class YuukaApp : Application() {
             repository.activeAccountId.collect { nextId ->
                 if (nextId != lastAccountId) {
                     lastAccountId = nextId
+                    mainHandler.post { notifications.clearAccount() }
                     withContext(Dispatchers.Main.immediate) {
                         openBrowser()
                         tabManager.forEachLiveWebView { tabId, webView ->

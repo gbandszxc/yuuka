@@ -133,13 +133,17 @@ interface UserscriptStore {
 
 interface UserscriptHostActions {
     fun openTab(url: String, active: Boolean)
+    fun isPrivateTab(tabId: String): Boolean
+    fun downloadCookie(url: String, incognito: Boolean): String?
     suspend fun downloadUrl(
+        incognito: Boolean,
         url: String,
         filename: String,
         headers: Map<String, String>,
         onProgress: (Long, Long) -> Unit,
     ): Result<Unit>
     suspend fun downloadBlob(
+        incognito: Boolean,
         base64Data: String,
         mimeType: String,
         filename: String,

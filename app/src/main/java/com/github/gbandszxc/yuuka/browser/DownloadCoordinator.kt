@@ -34,6 +34,8 @@ import java.util.concurrent.TimeUnit
 
 class DownloadCoordinator(
     private val context: Context,
+    private val account: () -> String,
+    private val onTransfer: (DownloadRecord) -> Unit,
     private val okHttpClient: OkHttpClient = defaultOkHttpClient(),
     private val mediaStoreSaver: MediaStoreSaver = MediaStoreSaver(context),
     private val persistenceSink: DownloadPersistenceSink? = null,
@@ -48,51 +50,30 @@ class DownloadCoordinator(
 
     init {
         if (persistenceSink != null) {
-            scope.launch { restore() }
+            scope.launch { reloadFromPersistence() }
         }
-    }
-
-    suspend fun restore() {
-        val loaded = persistenceSink?.loadDownloads().orEmpty()
-        if (loaded.isEmpty()) {
-            _downloads.value = emptyList()
-            return
-        }
-        val normalized = loaded.map { record ->
-            if (record.status == DownloadStatus.Running || record.status == DownloadStatus.Pending) {
-                record.copy(
-                    status = DownloadStatus.Failed,
-                    errorMessage = record.errorMessage ?: context.getString(R.string.download_error_interrupted),
-                    updatedAtMs = System.currentTimeMillis(),
-                ).also { reconciled ->
-                    persistenceSink?.upsertDownload(reconciled)
-                }
-            } else {
-                record
-            }
-        }.sortedByDescending { it.createdAtMs }
-        _downloads.value = normalized
     }
 
     suspend fun reloadFromPersistence() {
+        val owner = account()
         val loaded = persistenceSink?.loadDownloads().orEmpty()
-        val inMemoryActive = _downloads.value.filter { activeJobs.containsKey(it.id) }
-        val activeIds = inMemoryActive.map { it.id }.toSet()
-        val persisted = loaded.filterNot { it.id in activeIds }.map { record ->
-            if (record.status == DownloadStatus.Running || record.status == DownloadStatus.Pending) {
-                record.copy(
-                    status = DownloadStatus.Failed,
-                    errorMessage = record.errorMessage ?: context.getString(R.string.download_error_interrupted),
-                    updatedAtMs = System.currentTimeMillis(),
-                )
-            } else {
-                record
-            }
+        val live = _downloads.value.filter { it.isActive || it.accountId == owner }
+        val ids = live.mapTo(hashSetOf()) { it.id }
+        val persisted = loaded.filterNot { it.id in ids }.map { record ->
+            if (!record.isActive) record else record.copy(
+                status = DownloadStatus.Failed,
+                errorMessage = context.getString(R.string.download_error_interrupted),
+                updatedAtMs = System.currentTimeMillis(),
+            ).also { persistenceSink?.upsertDownload(it) }
         }
-        _downloads.value = (inMemoryActive + persisted).sortedByDescending { it.createdAtMs }
+        if (owner == account()) _downloads.update { current ->
+            val retained = current.filter { it.isActive || it.accountId == owner }
+            (retained + persisted).distinctBy { it.id }.sortedByDescending { it.createdAtMs }
+        }
     }
 
     fun enqueueDownload(
+        incognito: Boolean,
         url: String,
         suggestedFilename: String? = null,
         headers: Map<String, String> = emptyMap(),
@@ -103,8 +84,11 @@ class DownloadCoordinator(
         mimeTypeHint: String = "",
     ): String {
         val id = UUID.randomUUID().toString()
+        val owner = account()
         val job = scope.launch {
             executeDownload(
+                incognito = incognito,
+                owner = owner,
                 id = id,
                 url = url,
                 suggestedFilename = suggestedFilename,
@@ -121,6 +105,7 @@ class DownloadCoordinator(
     }
 
     suspend fun downloadFromUrl(
+        incognito: Boolean,
         url: String,
         suggestedFilename: String? = null,
         headers: Map<String, String> = emptyMap(),
@@ -132,6 +117,8 @@ class DownloadCoordinator(
     ): Result<DownloadRecord> {
         val id = UUID.randomUUID().toString()
         return executeDownload(
+            incognito = incognito,
+            owner = account(),
             id = id,
             url = url,
             suggestedFilename = suggestedFilename,
@@ -145,16 +132,20 @@ class DownloadCoordinator(
     }
 
     suspend fun saveBlob(
+        incognito: Boolean,
         base64Data: String,
         mimeType: String,
         filename: String,
     ): Result<DownloadRecord> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val id = UUID.randomUUID().toString()
+        val owner = account()
         val savedResult = mediaStoreSaver.saveBase64(base64Data, filename, mimeType)
         savedResult.map { saved ->
             val record = DownloadRecord(
                 id = id,
+                incognito = incognito,
+                accountId = owner,
                 url = "blob://$filename",
                 filename = saved.displayName,
                 mimeType = saved.mimeType,
@@ -165,11 +156,13 @@ class DownloadCoordinator(
                 createdAtMs = now,
                 updatedAtMs = System.currentTimeMillis(),
             )
-            upsertRecord(record, persist = true)
+            upsertRecord(record)
             record
         }.onFailure { err ->
             val failed = DownloadRecord(
                 id = id,
+                incognito = incognito,
+                accountId = owner,
                 url = "blob://$filename",
                 filename = MediaStoreSaver.sanitizeFilename(filename),
                 mimeType = mimeType.ifBlank { "application/octet-stream" },
@@ -180,7 +173,7 @@ class DownloadCoordinator(
                 createdAtMs = now,
                 updatedAtMs = System.currentTimeMillis(),
             )
-            upsertRecord(failed, persist = true)
+            upsertRecord(failed)
         }
     }
 
@@ -190,6 +183,10 @@ class DownloadCoordinator(
         activeJobs.remove(id)?.cancel()
         val existing = _downloads.value.firstOrNull { it.id == id && it.isActive } ?: return null
         val updated = existing.copy(status = DownloadStatus.Cancelled, updatedAtMs = System.currentTimeMillis())
+        if (updated.incognito) {
+            _downloads.update { records -> records.filterNot { it.id == id } }
+            return null
+        }
         upsertRecordInMemory(updated)
         return scope.launch { persistenceSink?.upsertDownload(updated) }
     }
@@ -219,11 +216,13 @@ class DownloadCoordinator(
 
     fun retryDownload(id: String): Boolean {
         val record = _downloads.value.firstOrNull { it.id == id } ?: return false
-        if (record.url.isBlank() || record.url.startsWith("blob://")) return false
+        if (record.isActive || record.url.isBlank() || record.url.startsWith("blob://")) return false
         val headers = parseHeadersJson(record.headersJson)
         val job = scope.launch {
             executeDownload(
                 id = id,
+                incognito = record.incognito,
+                owner = record.accountId,
                 url = record.url,
                 suggestedFilename = record.filename,
                 headers = headers,
@@ -292,6 +291,8 @@ class DownloadCoordinator(
     }
 
     private suspend fun executeDownload(
+        incognito: Boolean,
+        owner: String,
         id: String,
         url: String,
         suggestedFilename: String?,
@@ -307,6 +308,8 @@ class DownloadCoordinator(
         val createdAt = preserveCreatedAtMs ?: System.currentTimeMillis()
         if (url.startsWith("data:", ignoreCase = true)) {
             return@withContext handleDataUriDownload(
+                incognito = incognito,
+                owner = owner,
                 id = id,
                 dataUri = url,
                 suggestedFilename = suggestedFilename,
@@ -319,6 +322,8 @@ class DownloadCoordinator(
             ?: inferFilenameFromUrl(url, null, mimeTypeHint)
         val initialMime = mimeTypeHint.ifBlank { "application/octet-stream" }
         var record = DownloadRecord(
+            incognito = incognito,
+            accountId = owner,
             id = id,
             url = url,
             filename = MediaStoreSaver.sanitizeFilename(initialName),
@@ -333,9 +338,8 @@ class DownloadCoordinator(
             referer = referer,
             headersJson = encodeHeadersJson(headers),
         )
-        upsertRecord(record, persist = true)
-
         try {
+            upsertRecord(record)
             val requestBuilder = Request.Builder().url(url)
             val lowerHeaderKeys = headers.keys.map { it.lowercase() }.toSet()
             for ((key, value) in headers) {
@@ -381,7 +385,7 @@ class DownloadCoordinator(
                     status = DownloadStatus.Running,
                     updatedAtMs = System.currentTimeMillis(),
                 )
-                upsertRecord(record, persist = true)
+                upsertRecord(record)
 
                 var lastEmitAt = 0L
                 val saveResult = body.byteStream().use { input ->
@@ -417,7 +421,7 @@ class DownloadCoordinator(
                     errorMessage = null,
                     updatedAtMs = System.currentTimeMillis(),
                 )
-                upsertRecord(completed, persist = true)
+                upsertRecord(completed)
                 onProgress?.invoke(saved.sizeBytes, completed.totalBytes)
                 Result.success(completed)
             }
@@ -427,7 +431,7 @@ class DownloadCoordinator(
                     status = DownloadStatus.Cancelled,
                     updatedAtMs = System.currentTimeMillis(),
                 )
-                upsertRecord(cancelled, persist = true)
+                upsertRecord(cancelled)
             }
             if (id in cancelledIds) {
                 Result.failure(ce)
@@ -446,7 +450,7 @@ class DownloadCoordinator(
                 updatedAtMs = System.currentTimeMillis(),
             )
             withContext(NonCancellable) {
-                upsertRecord(failed, persist = true)
+                upsertRecord(failed)
             }
             Result.failure(t)
         } finally {
@@ -457,6 +461,8 @@ class DownloadCoordinator(
     }
 
     private suspend fun handleDataUriDownload(
+        incognito: Boolean,
+        owner: String,
         id: String,
         dataUri: String,
         suggestedFilename: String?,
@@ -464,10 +470,17 @@ class DownloadCoordinator(
         createdAt: Long,
     ): Result<DownloadRecord> {
         val decoded = MediaStoreSaver.decodeBase64OrDataUri(dataUri, mimeTypeHint.ifBlank { null })
-        if (decoded == null) {
-            val error = IllegalArgumentException(context.getString(R.string.download_error_invalid_data_uri))
+        val name = suggestedFilename?.takeIf { it.isNotBlank() } ?: "download_$createdAt"
+        val result = if (decoded == null) {
+            Result.failure(IllegalArgumentException(context.getString(R.string.download_error_invalid_data_uri)))
+        } else {
+            mediaStoreSaver.saveBytes(decoded.bytes, name, decoded.mimeType)
+        }
+        return result.onFailure { error ->
             val failed = DownloadRecord(
                 id = id,
+                accountId = owner,
+                incognito = incognito,
                 url = dataUri.take(128),
                 filename = suggestedFilename?.takeIf { it.isNotBlank() } ?: "download",
                 mimeType = mimeTypeHint.ifBlank { "application/octet-stream" },
@@ -478,14 +491,12 @@ class DownloadCoordinator(
                 createdAtMs = createdAt,
                 updatedAtMs = System.currentTimeMillis(),
             )
-            upsertRecord(failed, persist = true)
-            return Result.failure(error)
-        }
-
-        val name = suggestedFilename?.takeIf { it.isNotBlank() } ?: "download_$createdAt"
-        return mediaStoreSaver.saveBytes(decoded.bytes, name, decoded.mimeType).map { saved ->
+            upsertRecord(failed)
+        }.map { saved ->
             val completed = DownloadRecord(
                 id = id,
+                accountId = owner,
+                incognito = incognito,
                 url = dataUri.take(256),
                 filename = saved.displayName,
                 mimeType = saved.mimeType,
@@ -496,16 +507,19 @@ class DownloadCoordinator(
                 createdAtMs = createdAt,
                 updatedAtMs = System.currentTimeMillis(),
             )
-            upsertRecord(completed, persist = true)
+            upsertRecord(completed)
             completed
         }
     }
 
-    private suspend fun upsertRecord(record: DownloadRecord, persist: Boolean) {
-        upsertRecordInMemory(record)
-        if (persist) {
-            persistenceSink?.upsertDownload(record)
+    private suspend fun upsertRecord(record: DownloadRecord) {
+        if (!record.isActive && (record.incognito || record.accountId != account())) {
+            _downloads.update { list -> list.filterNot { it.id == record.id } }
+        } else {
+            upsertRecordInMemory(record)
         }
+        if (record.status != DownloadStatus.Running) onTransfer(record)
+        if (!record.incognito) persistenceSink?.upsertDownload(record)
     }
 
     private fun upsertRecordInMemory(record: DownloadRecord) {

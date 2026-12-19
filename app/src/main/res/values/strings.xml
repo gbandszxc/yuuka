@@ -794,4 +794,9 @@
     <string name="wallpaper_tablet_portrait">Tablet · Portrait</string>
     <string name="wallpaper_tablet_landscape">Tablet · Landscape</string>
     <string name="webdav_wallpaper_error">Wallpaper missing or damaged. Check the local and remote files.</string>
+    <string name="notify_completed">Downloads completed · %1$d</string>
+    <string name="notify_failed">Downloads failed · %1$d</string>
+    <string name="notify_mixed">%1$d completed, %2$d failed</string>
+    <string name="notify_retry">Retry failed</string>
+    <string name="notify_downloading">Downloading · %1$d</string>
 </resources>
