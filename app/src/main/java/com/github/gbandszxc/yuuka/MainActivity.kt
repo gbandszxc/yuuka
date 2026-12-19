@@ -27,6 +27,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -54,6 +55,7 @@ import com.github.gbandszxc.yuuka.data.repository.ThemeMode
 import com.github.gbandszxc.yuuka.data.repository.QuickDialSite
 import com.github.gbandszxc.yuuka.data.repository.UserAccount
 import com.github.gbandszxc.yuuka.data.repository.UserProfile
+import com.github.gbandszxc.yuuka.data.repository.WallpaperSlot
 import com.github.gbandszxc.yuuka.i18n.currentUserscriptLocaleTag
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
@@ -469,19 +471,17 @@ private fun YuukaRootHost(
         }
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isCompactWidth = maxWidth < 600.dp
-            val wallpaperPath = remember(
-                activeAccount.id,
-                settings.homeWallpaperFileName,
-                settings.homeWallpaperUpdatedAt,
-            ) {
-                app.repository.getWallpaperFile(settings.homeWallpaperFileName, activeAccount.id)?.absolutePath
+            val slot = WallpaperSlot.forScreen(LocalConfiguration.current.smallestScreenWidthDp, maxWidth > maxHeight)
+            val homeSettings = remember(settings, slot) { settings.copy(wallpaperSlot = slot) }
+            val wallpaperPath = remember(activeAccount.id, slot, homeSettings.wallpaper) {
+                app.repository.getWallpaperFile(homeSettings.wallpaper.fileName, activeAccount.id)?.absolutePath
             }
 
             val workspaceState = BrowserWorkspaceState(
                 tabs = tabs,
                 activeTab = activeTab,
                 activeWebView = activeWebView,
-                settings = settings,
+                settings = homeSettings,
                 activeAccount = activeAccount,
                 homeWallpaperPath = wallpaperPath,
                 quickDials = quickDials,
@@ -885,13 +885,13 @@ private fun YuukaRootHost(
                 }
             }
 
-            if (editingHome) {
+            if (editingHome) androidx.compose.runtime.key(activeAccount.id, slot) {
                 HomeEditor(
                     state = workspaceState,
                     actions = workspaceActions,
                     onDismiss = { editingHome = false },
-                    source = remember(activeAccount.id) { app.repository.wallpaperSource(activeAccount.id) },
-                    onSave = app.repository::saveHome,
+                    source = remember { app.repository.wallpaperSource(activeAccount.id, slot) },
+                    onSave = { draft, image, remove -> app.repository.saveHome(activeAccount.id, draft, image, remove) },
                 )
             }
 

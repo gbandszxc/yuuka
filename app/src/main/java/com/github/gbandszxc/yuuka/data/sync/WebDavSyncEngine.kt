@@ -8,6 +8,7 @@ import com.github.gbandszxc.yuuka.data.db.BookmarkEntity
 import com.github.gbandszxc.yuuka.data.db.HistoryEntity
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.db.UserscriptEntity
+import com.github.gbandszxc.yuuka.data.repository.WallpaperSlot
 import kotlin.coroutines.cancellation.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -27,7 +28,16 @@ data class UserProfileSyncPayload(
 data class HomeWallpaperSyncPayload(
     val fileName: String?,
     val updatedAt: Long,
+    val slot: WallpaperSlot = WallpaperSlot.PhonePortrait,
+    val opacity: Int = 100,
 )
+
+class SyncedWallpaper(val meta: HomeWallpaperSyncPayload, val bytes: ByteArray?) {
+    override fun equals(other: Any?) =
+        other is SyncedWallpaper && meta == other.meta && bytes.contentEquals(other.bytes)
+
+    override fun hashCode() = 31 * meta.hashCode() + (bytes?.contentHashCode() ?: 0)
+}
 
 data class WebDavSyncScope(
     val syncSettings: Boolean,
@@ -62,8 +72,7 @@ data class WebDavSyncSnapshot(
     val avatarBytes: ByteArray?,
     val userscripts: List<UserscriptEntity>,
     val quickDials: List<QuickDialEntity> = emptyList(),
-    val wallpaper: HomeWallpaperSyncPayload = HomeWallpaperSyncPayload(null, 0L),
-    val wallpaperBytes: ByteArray? = null,
+    val wallpapers: Map<WallpaperSlot, SyncedWallpaper> = emptyMap(),
     val history: List<HistoryEntity> = emptyList(),
 ) {
     override fun equals(other: Any?): Boolean {
@@ -75,8 +84,7 @@ data class WebDavSyncSnapshot(
             avatarBytes.contentEquals(other.avatarBytes) &&
             userscripts == other.userscripts &&
             quickDials == other.quickDials &&
-            wallpaper == other.wallpaper &&
-            wallpaperBytes.contentEquals(other.wallpaperBytes) &&
+            wallpapers == other.wallpapers &&
             history == other.history
     }
 
@@ -87,8 +95,7 @@ data class WebDavSyncSnapshot(
         result = 31 * result + (avatarBytes?.contentHashCode() ?: 0)
         result = 31 * result + userscripts.hashCode()
         result = 31 * result + quickDials.hashCode()
-        result = 31 * result + wallpaper.hashCode()
-        result = 31 * result + (wallpaperBytes?.contentHashCode() ?: 0)
+        result = 31 * result + wallpapers.hashCode()
         result = 31 * result + history.hashCode()
         return result
     }
@@ -255,8 +262,7 @@ class WebDavSyncEngine(
             }
 
             var nextQuickDials = local.quickDials
-            var nextWallpaper = local.wallpaper
-            var nextWallpaperBytes = local.wallpaperBytes
+            val wallpapers = local.wallpapers.toMutableMap()
             if (scope.syncHome) {
                 val remoteDialsBytes = client.getBytes(credentials, FILE_QUICK_DIALS).getOrThrow()
                 val remoteDials = if (remoteDialsBytes != null) {
@@ -280,53 +286,27 @@ class WebDavSyncEngine(
                     uploaded++
                 }
 
-                val remoteWallMetaBytes = client.getBytes(credentials, FILE_WALLPAPER_META).getOrThrow()
-                val remoteWallMeta = if (remoteWallMetaBytes != null) {
-                    downloaded++
-                    parseWallpaperMetaJson(remoteWallMetaBytes.toString(Charsets.UTF_8))
-                } else {
-                    null
-                }
-                nextWallpaper = if (remoteWallMeta != null) {
-                    mergeWallpaper(local.wallpaper, remoteWallMeta)
-                } else {
-                    local.wallpaper
-                }
-                if (nextWallpaper.fileName != null) {
-                    val remoteWon = remoteWallMeta != null && remoteWallMeta.updatedAt > local.wallpaper.updatedAt
-                    if (remoteWon || local.wallpaperBytes == null) {
-                        val fetchedWallpaper = client.getBytes(credentials, FILE_WALLPAPER).getOrThrow()
-                        if (fetchedWallpaper != null) {
-                            downloaded++
-                            nextWallpaperBytes = fetchedWallpaper
-                        } else if (remoteWon) {
-                            nextWallpaperBytes = null
-                            nextWallpaper = nextWallpaper.copy(fileName = null)
-                        }
-                    } else if (
-                        remoteWallMeta == null ||
-                        local.wallpaper.updatedAt > remoteWallMeta.updatedAt ||
-                        remoteWallMeta.fileName == null
-                    ) {
-                        client.putBytes(
-                            credentials,
-                            FILE_WALLPAPER,
-                            local.wallpaperBytes,
-                            MEDIA_TYPE_JPEG,
-                        ).getOrThrow()
+                for (slot in WallpaperSlot.entries) {
+                    val bytes = client.getBytes(credentials, slot.metaName, maxBytes = 64 * 1024).getOrThrow()
+                    val raw = bytes?.let { JSONObject(it.toString(Charsets.UTF_8)) }
+                    if (raw != null) downloaded++
+                    val remote = raw?.let { parseWallpaperMetaJson(it, slot, nextSettings) }
+                    val image = wallpapers[slot]
+                    val winner = when {
+                        remote == null -> image?.meta ?: continue
+                        image == null || image.meta.fileName != null && image.bytes == null -> remote
+                        else -> mergeWallpaper(image.meta, remote)
+                    }
+                    if (image == null || winner != image.meta || winner.fileName != null && image.bytes == null) {
+                        wallpapers[slot] = downloadWallpaper(credentials, winner)
+                        if (winner.fileName != null) downloaded++
+                    }
+                    if (winner != remote) {
+                        uploaded += uploadWallpaper(credentials, wallpapers.getValue(slot))
+                    } else if (!raw.has("slot")) {
+                        putWallpaperMeta(credentials, winner)
                         uploaded++
                     }
-                } else {
-                    nextWallpaperBytes = null
-                }
-                if (remoteWallMeta == null || nextWallpaper != remoteWallMeta) {
-                    client.putBytes(
-                        credentials,
-                        FILE_WALLPAPER_META,
-                        serializeWallpaperMetaJson(nextWallpaper).toByteArray(Charsets.UTF_8),
-                        MEDIA_TYPE_JSON,
-                    ).getOrThrow()
-                    uploaded++
                 }
             }
 
@@ -363,8 +343,7 @@ class WebDavSyncEngine(
                     avatarBytes = nextAvatarBytes,
                     userscripts = nextUserscripts,
                     quickDials = nextQuickDials,
-                    wallpaper = nextWallpaper,
-                    wallpaperBytes = nextWallpaperBytes,
+                    wallpapers = wallpapers,
                     history = nextHistory,
                 ),
                 uploadedCount = uploaded,
@@ -443,22 +422,7 @@ class WebDavSyncEngine(
                     MEDIA_TYPE_JSON,
                 ).getOrThrow()
                 uploaded++
-                client.putBytes(
-                    credentials,
-                    FILE_WALLPAPER_META,
-                    serializeWallpaperMetaJson(local.wallpaper).toByteArray(Charsets.UTF_8),
-                    MEDIA_TYPE_JSON,
-                ).getOrThrow()
-                uploaded++
-                if (local.wallpaper.fileName != null && local.wallpaperBytes != null) {
-                    client.putBytes(
-                        credentials,
-                        FILE_WALLPAPER,
-                        local.wallpaperBytes,
-                        MEDIA_TYPE_JPEG,
-                    ).getOrThrow()
-                    uploaded++
-                }
+                for (image in local.wallpapers.values) uploaded += uploadWallpaper(credentials, image)
             }
             if (scope.syncHistory) {
                 client.putBytes(
@@ -503,8 +467,7 @@ class WebDavSyncEngine(
             var nextAvatarBytes = local.avatarBytes
             var nextUserscripts = local.userscripts
             var nextQuickDials = local.quickDials
-            var nextWallpaper = local.wallpaper
-            var nextWallpaperBytes = local.wallpaperBytes
+            val wallpapers = local.wallpapers.toMutableMap()
             var nextHistory = local.history
 
             if (scope.syncSettings) {
@@ -547,21 +510,11 @@ class WebDavSyncEngine(
                     nextQuickDials = parseQuickDialsJson(dialBytes.toString(Charsets.UTF_8))
                     downloaded++
                 }
-                val wallMetaBytes = client.getBytes(credentials, FILE_WALLPAPER_META).getOrThrow()
-                if (wallMetaBytes != null) {
-                    nextWallpaper = parseWallpaperMetaJson(wallMetaBytes.toString(Charsets.UTF_8))
-                    downloaded++
-                    if (nextWallpaper.fileName != null) {
-                        val imgBytes = client.getBytes(credentials, FILE_WALLPAPER).getOrThrow()
-                        if (imgBytes != null) {
-                            nextWallpaperBytes = imgBytes
-                            downloaded++
-                        } else {
-                            nextWallpaperBytes = null
-                        }
-                    } else {
-                        nextWallpaperBytes = null
-                    }
+                for (slot in WallpaperSlot.entries) {
+                    val bytes = client.getBytes(credentials, slot.metaName, maxBytes = 64 * 1024).getOrThrow() ?: continue
+                    val meta = parseWallpaperMetaJson(JSONObject(bytes.toString(Charsets.UTF_8)), slot, nextSettings)
+                    wallpapers[slot] = downloadWallpaper(credentials, meta)
+                    downloaded += if (meta.fileName == null) 1 else 2
                 }
             }
 
@@ -581,8 +534,7 @@ class WebDavSyncEngine(
                     avatarBytes = nextAvatarBytes,
                     userscripts = nextUserscripts,
                     quickDials = nextQuickDials,
-                    wallpaper = nextWallpaper,
-                    wallpaperBytes = nextWallpaperBytes,
+                    wallpapers = wallpapers,
                     history = nextHistory,
                 ),
                 uploadedCount = 0,
@@ -683,6 +635,28 @@ class WebDavSyncEngine(
         }
     }
 
+    private fun wallpaperError() = WebDavClientException(msg(R.string.webdav_wallpaper_error, "Missing or invalid wallpaper"))
+
+    private suspend fun downloadWallpaper(config: ResolvedWebDavCredentials, meta: HomeWallpaperSyncPayload): SyncedWallpaper {
+        if (meta.fileName == null) return SyncedWallpaper(meta, null)
+        val bytes = client.getBytes(config, meta.slot.fileName, maxBytes = 32 * 1024 * 1024).getOrThrow()
+        if (bytes == null || bytes.isEmpty()) throw wallpaperError()
+        return SyncedWallpaper(meta, bytes)
+    }
+
+    private suspend fun putWallpaperMeta(config: ResolvedWebDavCredentials, meta: HomeWallpaperSyncPayload) {
+        client.putBytes(config, meta.slot.metaName, serializeWallpaperMetaJson(meta).toByteArray(), MEDIA_TYPE_JSON).getOrThrow()
+    }
+
+    private suspend fun uploadWallpaper(config: ResolvedWebDavCredentials, image: SyncedWallpaper): Int {
+        if (image.meta.fileName != null) {
+            val bytes = image.bytes ?: throw wallpaperError()
+            client.putBytes(config, image.meta.slot.fileName, bytes, MEDIA_TYPE_JPEG).getOrThrow()
+        }
+        putWallpaperMeta(config, image.meta)
+        return if (image.meta.fileName == null) 1 else 2
+    }
+
     private inline fun <T> runSafe(block: () -> T): Result<T> {
         return try {
             Result.success(block())
@@ -699,8 +673,6 @@ class WebDavSyncEngine(
         const val FILE_PROFILE = "profile.json"
         const val FILE_USERSCRIPTS = "userscripts.json"
         const val FILE_QUICK_DIALS = "quick_dials.json"
-        const val FILE_WALLPAPER_META = "home_wallpaper.json"
-        const val FILE_WALLPAPER = "home_wallpaper.jpg"
         const val FILE_HISTORY = "history.json"
         const val FILE_ACCOUNTS = "accounts.json"
         const val DEFAULT_ACCOUNT_ID = "default"
@@ -1012,17 +984,26 @@ class WebDavSyncEngine(
 
         fun serializeWallpaperMetaJson(payload: HomeWallpaperSyncPayload): String {
             return JSONObject()
-                .put("version", 1)
+                .put("version", 2)
+                .put("slot", payload.slot.id)
+                .put("opacity", payload.opacity)
                 .put("fileName", payload.fileName ?: JSONObject.NULL)
                 .put("updatedAt", payload.updatedAt)
                 .toString(2)
         }
 
-        fun parseWallpaperMetaJson(raw: String): HomeWallpaperSyncPayload {
-            val obj = JSONObject(raw)
+        fun parseWallpaperMetaJson(
+            obj: JSONObject,
+            slot: WallpaperSlot,
+            settings: Map<String, SyncedSetting> = emptyMap(),
+        ): HomeWallpaperSyncPayload {
+            val legacyOpacity = settings["settings.home_wallpaper_opacity"]?.value?.toIntOrNull() ?: 100
+            require(obj.optString("slot", WallpaperSlot.PhonePortrait.id) == slot.id && obj.has("fileName"))
             return HomeWallpaperSyncPayload(
-                fileName = obj.optNullableString("fileName"),
-                updatedAt = obj.optLong("updatedAt", 0L),
+                fileName = obj.optNullableString("fileName")?.let { slot.fileName },
+                updatedAt = obj.getLong("updatedAt").also { require(it >= 0L) },
+                slot = slot,
+                opacity = obj.optInt("opacity", if (obj.has("slot")) 100 else legacyOpacity).coerceIn(0, 100),
             )
         }
 

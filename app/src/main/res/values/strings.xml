@@ -781,7 +781,7 @@
     <string name="help_faq_webdav_custom_question">How does sync work with a custom WebDAV server?</string>
     <string name="help_faq_webdav_custom_answer">• In Account &amp; Sync, select a preset or Custom WebDAV, then enter the full WebDAV root URL and a remote folder name (Yuuka by default).\n• Two-way sync merges settings, the bookmark tree, the profile avatar, and userscripts using per-record timestamps and tombstone deletion markers (LWW). Deleting an item on one device will not bring old bookmarks back to life.\n• You can also choose which data types to include, or run a one-way Upload backup or Restore from cloud when needed.</string>
     <string name="help_faq_home_editor_question">How do I adjust the home wallpaper and search bar?</string>
-    <string name="help_faq_home_editor_answer">Touch and hold an empty area of the home page, then drag the preview to move the wallpaper or pinch to zoom. Tap Wallpaper to fine-tune its horizontal and vertical position and opacity, or tap the reset button next to zoom to reframe it.\nTap Search to adjust the corner radius, background opacity, height, width, and outline. Text color and size are under Text. Tap the active category again to collapse the panel, then tap Apply to save.\nYuuka keeps an uncropped copy of the wallpaper on this device and deletes it when you remove the wallpaper. WebDAV syncs only the cropped result. For older wallpapers or wallpapers restored from the cloud, reselect the original image if you need to show content outside the current crop.</string>
+    <string name="help_faq_home_editor_answer">Phones and tablets have separate portrait and landscape wallpapers. Rotate to the desired orientation, touch and hold an empty area of the homepage, check the device and orientation label and choose an image. Drag to move, pinch to zoom or tap Wallpaper to adjust its position and opacity. Tap Apply to save.\nUse Search to style the search bar and Text to adjust text color and size.\nEnable homepage icon and wallpaper sync to sync all four crops and their opacity. Untagged older wallpapers are treated as phone portrait. Original images and framing stay on this device and are deleted with the wallpaper. To reframe a cloud wallpaper, select the original image again.</string>
     <string name="help_faq_image_picker_question">How do I change a home shortcut icon using an image URL or a file manager?</string>
     <string name="help_faq_image_picker_answer">Add or edit a shortcut on the home page, then tap Custom Icon or Change Image. Select Image URL, enter a direct image link up to 16 MB, and crop and save it after it loads. Only the cropped result is stored; the icon does not update when the original URL changes.\nWhen changing an icon, avatar, or wallpaper, you can pick an image from the system gallery or a file manager. Tap Other Apps to choose a third-party file manager that supports image selection.</string>
     <string name="help_faq_bookmarks_import_question">How do I import Chrome, Firefox, or Safari bookmarks and manage nested folders?</string>
@@ -805,4 +805,9 @@
     <string name="settings_builtin_home">Built-in homepage</string>
     <string name="settings_invalid_home">Enter a valid HTTP or HTTPS URL</string>
     <string name="tabs_save_failed">Could not save tabs</string>
+    <string name="wallpaper_phone_portrait">Phone · Portrait</string>
+    <string name="wallpaper_phone_landscape">Phone · Landscape</string>
+    <string name="wallpaper_tablet_portrait">Tablet · Portrait</string>
+    <string name="wallpaper_tablet_landscape">Tablet · Landscape</string>
+    <string name="webdav_wallpaper_error">Wallpaper missing or damaged. Check the local and remote files.</string>
 </resources>

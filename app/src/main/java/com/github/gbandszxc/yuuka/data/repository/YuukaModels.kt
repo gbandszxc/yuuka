@@ -183,6 +183,32 @@ data class WallpaperFrame(val zoom: Float, val x: Float, val y: Float) {
 
 class WallpaperEdit(val cropped: ByteArray, val source: ByteArray?, val frame: WallpaperFrame)
 
+enum class WallpaperSlot(val id: String) {
+    PhonePortrait("phone_portrait"),
+    PhoneLandscape("phone_landscape"),
+    TabletPortrait("tablet_portrait"),
+    TabletLandscape("tablet_landscape");
+
+    val suffix get() = if (this == PhonePortrait) "" else "_$id"
+    val fileName get() = "home_wallpaper$suffix.jpg"
+    val metaName get() = "home_wallpaper$suffix.json"
+
+    companion object {
+        fun forScreen(smallestWidthDp: Int, landscape: Boolean) = when {
+            smallestWidthDp >= 600 -> if (landscape) TabletLandscape else TabletPortrait
+            landscape -> PhoneLandscape
+            else -> PhonePortrait
+        }
+    }
+}
+
+data class HomeWallpaper(
+    val fileName: String? = null,
+    val updatedAt: Long = 0,
+    val opacity: Int = 100,
+    val frame: WallpaperFrame? = null,
+)
+
 data class HomeStyle(
     val logoSize: Int = 64,
     val logoOpacity: Int = 100,
@@ -222,14 +248,17 @@ data class BrowserSettings(
     val homeGridColumns: Int = 5,
     val homeGridRows: Int = 3,
     val tabListMode: Boolean = false,
-    val homeWallpaperOpacity: Int = 100,
+    val wallpapers: Map<WallpaperSlot, HomeWallpaper> = emptyMap(),
+    val wallpaperSlot: WallpaperSlot = WallpaperSlot.PhonePortrait,
     val homeTextColor: HomeTextColor = HomeTextColor.Auto,
-    val homeWallpaperFileName: String? = null,
-    val homeWallpaperFrame: WallpaperFrame? = null,
-    val homeWallpaperUpdatedAt: Long = 0L,
     val menuActionIds: List<String> = MenuActionCatalog.defaultIds,
     val updatedAt: Long = 0L,
-)
+) {
+    val wallpaper get() = wallpapers[wallpaperSlot] ?: HomeWallpaper()
+
+    fun withWallpaperOpacity(opacity: Int) =
+        copy(wallpapers = wallpapers + (wallpaperSlot to wallpaper.copy(opacity = opacity)))
+}
 
 data class SyncResult(
     val success: Boolean,

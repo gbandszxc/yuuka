@@ -25,6 +25,7 @@ import com.github.gbandszxc.yuuka.data.db.YuukaDatabase
 import com.github.gbandszxc.yuuka.data.sync.AccountSyncRecord
 import com.github.gbandszxc.yuuka.data.sync.AccountsManifestSyncResult
 import com.github.gbandszxc.yuuka.data.sync.HomeWallpaperSyncPayload
+import com.github.gbandszxc.yuuka.data.sync.SyncedWallpaper
 import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.data.sync.SyncedSetting
 import com.github.gbandszxc.yuuka.data.sync.UserProfileSyncPayload
@@ -808,51 +809,50 @@ class YuukaRepository(context: Context) {
         return file.takeIf { it.exists() && it.isFile }
     }
 
-    fun wallpaperSource(accountId: String): File = File(wallpaperDirFor(accountId), "source/home.jpg")
+    fun wallpaperSource(accountId: String, slot: WallpaperSlot): File =
+        File(wallpaperDirFor(accountId), "source/home${slot.suffix}.jpg")
 
-    suspend fun saveHome(draft: BrowserSettings, image: WallpaperEdit?, remove: Boolean) {
-        val accountId = activeAccountId.value
+    private fun writeWallpaper(file: File, bytes: ByteArray) {
+        file.parentFile?.mkdirs()
+        val temp = File(file.parentFile, "${file.name}.tmp")
+        try {
+            temp.writeBytes(bytes)
+            check(temp.renameTo(file)) { "Wallpaper write failed" }
+        } finally {
+            temp.delete()
+        }
+    }
+
+    suspend fun saveHome(accountId: String, draft: BrowserSettings, image: WallpaperEdit?, remove: Boolean) {
         withContext(Dispatchers.IO) {
             settingsMutex.withLock {
+                val slot = draft.wallpaperSlot
                 val current = getCurrentSettings(accountId)
-                val now = System.currentTimeMillis()
-                if (image != null) {
-                    val target = resolveSafeWallpaperFile(DEFAULT_WALLPAPER_NAME, accountId)
-                    val temp = File(target.parentFile, "home_wallpaper.tmp")
-                    val source = wallpaperSource(accountId)
-                    val pending = File(source.parentFile, "home.tmp")
-                    try {
-                        temp.writeBytes(image.cropped)
-                        if (image.source != null) {
-                            source.parentFile?.mkdirs()
-                            pending.writeBytes(image.source)
-                        }
-                        check(temp.renameTo(target))
-                        if (image.source != null) check(pending.renameTo(source))
-                    } finally {
-                        temp.delete()
-                        pending.delete()
+                val old = current.wallpapers[slot] ?: HomeWallpaper()
+                val now = maxOf(System.currentTimeMillis(), old.updatedAt + 1)
+                val nextWall = when {
+                    remove -> HomeWallpaper(updatedAt = now)
+                    image != null -> {
+                        writeWallpaper(resolveSafeWallpaperFile(slot.fileName, accountId), image.cropped)
+                        image.source?.let { writeWallpaper(wallpaperSource(accountId, slot), it) }
+                        HomeWallpaper(slot.fileName, now, draft.wallpaper.opacity, image.frame)
                     }
+                    draft.wallpaper.opacity != old.opacity && old.fileName != null ->
+                        old.copy(updatedAt = now, opacity = draft.wallpaper.opacity)
+                    else -> old
                 }
                 val next = current.copy(
                     homeStyle = draft.homeStyle,
                     homeGridRows = draft.homeGridRows,
                     homeGridColumns = draft.homeGridColumns,
                     homeShowLogo = draft.homeShowLogo,
-                    homeWallpaperFileName = when {
-                        remove -> null
-                        image != null -> DEFAULT_WALLPAPER_NAME
-                        else -> current.homeWallpaperFileName
-                    },
-                    homeWallpaperFrame = if (remove) null else image?.frame ?: current.homeWallpaperFrame,
-                    homeWallpaperOpacity = if (remove) 100 else draft.homeWallpaperOpacity,
                     homeTextColor = draft.homeTextColor,
-                    homeWallpaperUpdatedAt = if (remove || image != null) now else current.homeWallpaperUpdatedAt,
+                    wallpapers = current.wallpapers + (slot to nextWall),
                 )
                 persistSettingsDiff(accountId, current, next, now)
                 if (remove) {
-                    getWallpaperFile(current.homeWallpaperFileName, accountId)?.delete()
-                    wallpaperSource(accountId).delete()
+                    getWallpaperFile(old.fileName, accountId)?.delete()
+                    wallpaperSource(accountId, slot).delete()
                 }
             }
         }
@@ -1048,13 +1048,18 @@ class YuukaRepository(context: Context) {
             for (account in activeAccounts) {
                 if (!AccountIds.isValid(account.id)) continue
                 val accountCreds = rootCredentials.forAccount(account.id)
-                val localSnapshot = buildLocalSnapshot(account.id)
-                val outcome = accountOp(accountCreds, syncScope, localSnapshot).getOrElse { error ->
+                val outcome = try {
+                    val local = buildLocalSnapshot(account.id, syncScope.syncHome)
+                    val result = accountOp(accountCreds, syncScope, local).getOrThrow()
+                    applySyncedSnapshot(account.id, result.snapshot, syncScope, local.wallpapers)
+                    result
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (error: Exception) {
                     val message = webDavErrorMessage(error, R.string.webdav_error_sync_failed)
                     configDao.upsert(config.copy(lastSyncStatus = message))
                     return@withLock SyncResult(success = false, message = message)
                 }
-                applySyncedSnapshot(account.id, outcome.snapshot, syncScope)
                 val vault = try {
                     passwords.sync(account.id, accountCreds, restoreOnly)
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1136,7 +1141,7 @@ class YuukaRepository(context: Context) {
         }
     }
 
-    private suspend fun buildLocalSnapshot(accountId: String): WebDavSyncSnapshot {
+    private suspend fun buildLocalSnapshot(accountId: String, syncHome: Boolean): WebDavSyncSnapshot {
         val db = dbFor(accountId)
         val settingEntities = db.settingDao().getAll()
         val settingsMap = mapEntitiesToSyncedSettings(settingEntities)
@@ -1154,18 +1159,16 @@ class YuukaRepository(context: Context) {
             updatedAt = profileEntity?.updatedAt ?: 0L,
         )
         val userscripts = db.userscriptDao().getAll()
-        val currentSettings = mapEntitiesToSettings(settingEntities)
         val quickDials = db.quickDialDao().getAll()
-        val wallpaperFile = currentSettings.homeWallpaperFileName?.let { fileName ->
-            getWallpaperFile(fileName, accountId)
+        val wallpapers = if (!syncHome) emptyMap() else withContext(Dispatchers.IO) {
+            settingsMutex.withLock {
+                getCurrentSettings(accountId).wallpapers.mapValues { (slot, wall) ->
+                    val bytes = getWallpaperFile(wall.fileName, accountId)?.readBytes()
+                    val meta = HomeWallpaperSyncPayload(wall.fileName, wall.updatedAt, slot, wall.opacity)
+                    SyncedWallpaper(meta, bytes)
+                }
+            }
         }
-        val wallpaperBytes = withContext(Dispatchers.IO) {
-            wallpaperFile?.takeIf { it.exists() }?.readBytes()
-        }
-        val wallpaperPayload = HomeWallpaperSyncPayload(
-            fileName = if (wallpaperBytes != null) wallpaperFile?.name else null,
-            updatedAt = currentSettings.homeWallpaperUpdatedAt,
-        )
         val history = db.historyDao().getAll()
         return WebDavSyncSnapshot(
             settings = settingsMap,
@@ -1174,8 +1177,7 @@ class YuukaRepository(context: Context) {
             avatarBytes = avatarBytes,
             userscripts = userscripts,
             quickDials = quickDials,
-            wallpaper = wallpaperPayload,
-            wallpaperBytes = wallpaperBytes,
+            wallpapers = wallpapers,
             history = history,
         )
     }
@@ -1184,6 +1186,7 @@ class YuukaRepository(context: Context) {
         accountId: String,
         snapshot: WebDavSyncSnapshot,
         syncScope: WebDavSyncScope,
+        previousWallpapers: Map<WallpaperSlot, SyncedWallpaper>,
     ) {
         val db = dbFor(accountId)
         if (syncScope.syncSettings) {
@@ -1251,39 +1254,34 @@ class YuukaRepository(context: Context) {
             db.quickDialDao().replaceAll(snapshot.quickDials)
             db.settingDao().upsert(SettingEntity(KEY_QUICK_DIAL_SEEDED, "true"))
 
-            val targetWallName = if (snapshot.wallpaper.fileName != null && snapshot.wallpaperBytes != null) {
-                val name = sanitizeFileName(snapshot.wallpaper.fileName, DEFAULT_WALLPAPER_NAME)
-                withContext(Dispatchers.IO) {
-                    resolveSafeWallpaperFile(name, accountId).writeBytes(snapshot.wallpaperBytes)
-                }
-                name
-            } else if (snapshot.wallpaper.fileName == null) {
-                val existingName = getCurrentSettings(accountId).homeWallpaperFileName
-                if (existingName != null) {
-                    withContext(Dispatchers.IO) {
-                        runCatching { resolveSafeWallpaperFile(existingName, accountId).delete() }
+            withContext(Dispatchers.IO) {
+                settingsMutex.withLock {
+                    val current = getCurrentSettings(accountId)
+                    val updated = current.wallpapers.toMutableMap()
+                    val changed = snapshot.wallpapers.filter { (slot, image) ->
+                        val before = previousWallpapers[slot]
+                        image != before && current.wallpapers[slot]?.updatedAt == before?.meta?.updatedAt
+                    }
+                    if (changed.isEmpty()) return@withLock
+                    for (image in changed.values) {
+                        val bytes = image.bytes ?: continue
+                        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                            throw WebDavClientException(appContext.getString(R.string.webdav_wallpaper_error))
+                        }
+                    }
+                    for ((slot, image) in changed) {
+                        val meta = image.meta
+                        image.bytes?.let { writeWallpaper(resolveSafeWallpaperFile(slot.fileName, accountId), it) }
+                        updated[slot] = HomeWallpaper(meta.fileName, meta.updatedAt, meta.opacity)
+                    }
+                    persistSettingsDiff(accountId, current, current.copy(wallpapers = updated), System.currentTimeMillis())
+                    for ((slot, image) in changed) {
+                        wallpaperSource(accountId, slot).delete()
+                        if (image.meta.fileName == null) getWallpaperFile(current.wallpapers[slot]?.fileName, accountId)?.delete()
                     }
                 }
-                null
-            } else {
-                sanitizeFileName(snapshot.wallpaper.fileName, DEFAULT_WALLPAPER_NAME)
-            }
-
-            settingsMutex.withLock {
-                val ts = snapshot.wallpaper.updatedAt
-                val frame = db.settingDao().getByKey(KEY_LOCAL_WALLPAPER_FRAME)?.value
-                if (targetWallName == null || WallpaperFrame.decode(frame, ts) == null) {
-                    db.settingDao().deleteByKey(KEY_LOCAL_WALLPAPER_FRAME)
-                    withContext(Dispatchers.IO) { wallpaperSource(accountId).delete() }
-                }
-                db.settingDao().upsertAll(
-                    listOf(
-                        SettingEntity(KEY_HOME_WALLPAPER_FILE, targetWallName.orEmpty()),
-                        SettingEntity("$SETTING_TS_PREFIX$KEY_HOME_WALLPAPER_FILE", ts.toString()),
-                        SettingEntity(KEY_HOME_WALLPAPER_UPDATED_AT, ts.toString()),
-                        SettingEntity("$SETTING_TS_PREFIX$KEY_HOME_WALLPAPER_UPDATED_AT", ts.toString()),
-                    ),
-                )
             }
         }
         if (syncScope.syncHistory) {
@@ -1456,19 +1454,31 @@ class YuukaRepository(context: Context) {
             KEY_TAB_LIST_MODE to settings.tabListMode.toString(),
             KEY_STARTUP_MODE to settings.startupMode.name,
             KEY_HOME_URL to settings.homeUrl,
-            KEY_HOME_WALLPAPER_OPACITY to settings.homeWallpaperOpacity.coerceIn(0, 100).toString(),
             KEY_HOME_TEXT_COLOR to settings.homeTextColor.name,
-            KEY_LOCAL_WALLPAPER_FRAME to settings.homeWallpaperFrame?.encode(settings.homeWallpaperUpdatedAt).orEmpty(),
-            KEY_HOME_WALLPAPER_FILE to settings.homeWallpaperFileName.orEmpty(),
-            KEY_HOME_WALLPAPER_UPDATED_AT to settings.homeWallpaperUpdatedAt.toString(),
             KEY_MENU_ACTIONS to settings.menuActionIds.joinToString(","),
-        )
+        ) + buildMap {
+            for ((slot, wall) in settings.wallpapers) {
+                put(KEY_HOME_WALLPAPER_FILE + slot.suffix, wall.fileName.orEmpty())
+                put(KEY_HOME_WALLPAPER_UPDATED_AT + slot.suffix, wall.updatedAt.toString())
+                put(KEY_HOME_WALLPAPER_OPACITY + slot.suffix, wall.opacity.toString())
+                put(KEY_LOCAL_WALLPAPER_FRAME + slot.suffix, wall.frame?.encode(wall.updatedAt).orEmpty())
+            }
+        }
     }
 
     private fun mapEntitiesToSettings(entities: List<SettingEntity>): BrowserSettings {
         val map = entities.associate { it.key to it.value }
         val defaults = BrowserSettings()
-        val wallpaperUpdatedAt = map[KEY_HOME_WALLPAPER_UPDATED_AT]?.toLongOrNull() ?: defaults.homeWallpaperUpdatedAt
+        val wallpapers = buildMap {
+            for (slot in WallpaperSlot.entries) {
+                val name = map[KEY_HOME_WALLPAPER_FILE + slot.suffix]?.takeIf { it.isNotBlank() }
+                val time = map[KEY_HOME_WALLPAPER_UPDATED_AT + slot.suffix]?.toLongOrNull() ?: 0L
+                if (name == null && time == 0L) continue
+                val opacity = map[KEY_HOME_WALLPAPER_OPACITY + slot.suffix]?.toIntOrNull()?.coerceIn(0, 100) ?: 100
+                val frame = WallpaperFrame.decode(map[KEY_LOCAL_WALLPAPER_FRAME + slot.suffix], time)
+                put(slot, HomeWallpaper(name, time, opacity, frame))
+            }
+        }
         val maxTs = SETTING_KEYS.maxOfOrNull { key ->
             map["$SETTING_TS_PREFIX$key"]?.toLongOrNull() ?: 0L
         } ?: 0L
@@ -1517,11 +1527,8 @@ class YuukaRepository(context: Context) {
             tabListMode = map[KEY_TAB_LIST_MODE]?.toBooleanStrictOrNull() ?: defaults.tabListMode,
             startupMode = enumOrDefault(map[KEY_STARTUP_MODE], StartupMode.Restore),
             homeUrl = map[KEY_HOME_URL]?.takeIf { it.isNotBlank() }?.let { QuickDialSite.address(it)?.toString() }.orEmpty(),
-            homeWallpaperOpacity = map[KEY_HOME_WALLPAPER_OPACITY]?.toIntOrNull()?.coerceIn(0, 100) ?: defaults.homeWallpaperOpacity,
+            wallpapers = wallpapers,
             homeTextColor = enumOrDefault(map[KEY_HOME_TEXT_COLOR], defaults.homeTextColor),
-            homeWallpaperFileName = map[KEY_HOME_WALLPAPER_FILE]?.takeIf { it.isNotBlank() },
-            homeWallpaperFrame = WallpaperFrame.decode(map[KEY_LOCAL_WALLPAPER_FRAME], wallpaperUpdatedAt),
-            homeWallpaperUpdatedAt = wallpaperUpdatedAt,
             menuActionIds = menuIds,
             updatedAt = maxTs,
         )
@@ -1680,10 +1687,7 @@ class YuukaRepository(context: Context) {
             KEY_SCRIPT_INTERVAL,
             KEY_SEARCH_PREVIEW,
             KEY_TAB_LIST_MODE,
-            KEY_HOME_WALLPAPER_OPACITY,
             KEY_HOME_TEXT_COLOR,
-            KEY_HOME_WALLPAPER_FILE,
-            KEY_HOME_WALLPAPER_UPDATED_AT,
             KEY_MENU_ACTIONS,
         )
 

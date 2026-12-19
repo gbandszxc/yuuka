@@ -3,17 +3,69 @@ package com.github.gbandszxc.yuuka.data
 import com.github.gbandszxc.yuuka.data.db.BookmarkEntity
 import com.github.gbandszxc.yuuka.data.db.HistoryEntity
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
+import com.github.gbandszxc.yuuka.data.repository.WallpaperSlot
+import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
+import com.github.gbandszxc.yuuka.data.sync.SyncedWallpaper
+import com.github.gbandszxc.yuuka.data.sync.WebDavClient
+import com.github.gbandszxc.yuuka.data.sync.WebDavSyncScope
+import com.github.gbandszxc.yuuka.data.sync.WebDavSyncSnapshot
 import com.github.gbandszxc.yuuka.data.sync.AccountSyncRecord
 import com.github.gbandszxc.yuuka.data.sync.HomeWallpaperSyncPayload
 import com.github.gbandszxc.yuuka.data.sync.SyncedSetting
 import com.github.gbandszxc.yuuka.data.sync.UserProfileSyncPayload
 import com.github.gbandszxc.yuuka.data.sync.WebDavSyncEngine
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import org.junit.Test
 
 class WebDavMergeTest {
+    @Test
+    fun legacyWallpaperAndEachOrientationSyncIndependently() = runBlocking {
+        val cloud = mutableMapOf(
+            "home_wallpaper.json" to """{"fileName":"home_wallpaper.jpg","updatedAt":2}""".toByteArray(),
+            "home_wallpaper.jpg" to byteArrayOf(42),
+        )
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val name = request.url.pathSegments.last()
+            if (request.method == "PUT") cloud[name] = Buffer().also { request.body!!.writeTo(it) }.readByteArray()
+            val bytes = cloud[name]
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(if (bytes == null) 404 else 200).message("OK")
+                .body((bytes ?: byteArrayOf()).toResponseBody()).build()
+        }.build()
+        val engine = WebDavSyncEngine(WebDavClient(client))
+        val server = ResolvedWebDavCredentials("https://example.org/", "", "", "")
+        val scope = WebDavSyncScope(false, false, false, false, syncHistory = false)
+        val empty = WebDavSyncSnapshot(emptyMap(), emptyList(), UserProfileSyncPayload("", "", null, 0), null, emptyList())
+        val phone = WallpaperSlot.forScreen(390, false)
+        val tablet = WallpaperSlot.forScreen(600, true)
+        val others = listOf(WallpaperSlot.forScreen(390, true), WallpaperSlot.forScreen(600, false), tablet)
+        val local = empty.copy(wallpapers = others.associateWith { slot ->
+            SyncedWallpaper(HomeWallpaperSyncPayload(slot.fileName, 3, slot, 80), slot.id.toByteArray())
+        })
+        val result = engine.syncBidirectional(server, scope, local).getOrThrow().snapshot
+        assertEquals(4, result.wallpapers.size)
+        assertEquals(SyncedWallpaper(HomeWallpaperSyncPayload(phone.fileName, 2), byteArrayOf(42)), result.wallpapers[phone])
+        assertEquals(true, cloud.getValue("home_wallpaper.json").decodeToString().contains("phone_portrait"))
+        assertEquals(local.wallpapers, result.wallpapers - phone)
+        val removal = SyncedWallpaper(HomeWallpaperSyncPayload(null, 5, tablet), null)
+        val removed = result.copy(wallpapers = result.wallpapers + (tablet to removal))
+        engine.uploadBackup(server, scope, removed).getOrThrow()
+        assertEquals(removed.wallpapers, engine.restoreBackup(server, scope, empty).getOrThrow().snapshot.wallpapers)
+        assertEquals(removed.wallpapers, engine.syncBidirectional(server, scope, result).getOrThrow().snapshot.wallpapers)
+        cloud.remove(phone.fileName)
+        assertEquals(true, engine.restoreBackup(server, scope, empty).isFailure)
+        assertEquals(empty, engine.syncBidirectional(server, scope.copy(syncHome = false), empty).getOrThrow().snapshot)
+    }
+
     @Test
     fun mergeBookmarksRespectsTombstonesAndTimestampConflicts() {
         val local = listOf(
@@ -179,7 +231,7 @@ class WebDavMergeTest {
 
         val wall = HomeWallpaperSyncPayload(fileName = "home_wallpaper.jpg", updatedAt = 888L)
         val parsedWall = WebDavSyncEngine.parseWallpaperMetaJson(
-            WebDavSyncEngine.serializeWallpaperMetaJson(wall),
+            org.json.JSONObject(WebDavSyncEngine.serializeWallpaperMetaJson(wall)), wall.slot,
         )
         assertEquals(wall, parsedWall)
     }

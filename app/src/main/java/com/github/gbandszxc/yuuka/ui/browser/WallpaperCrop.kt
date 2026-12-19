@@ -58,11 +58,13 @@ import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
 import com.github.gbandszxc.yuuka.data.repository.HomeTextColor
 import com.github.gbandszxc.yuuka.data.repository.WallpaperEdit
 import com.github.gbandszxc.yuuka.data.repository.WallpaperFrame
+import com.github.gbandszxc.yuuka.data.repository.WallpaperSlot
 import com.github.gbandszxc.yuuka.i18n.AppLocale
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
+import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCard
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
@@ -308,7 +310,7 @@ internal fun HomeEditor(
     var removed by remember { mutableStateOf(false) }
     LaunchedEffect(path) {
         if (path != null) {
-            val frame = draft.homeWallpaperFrame
+            val frame = draft.wallpaper.frame
             val full = frame?.let { decodeHomeImage { ImageDecoder.createSource(source) } }
             if (full != null) restoredFrame = frame
             original = full ?: decodeHomeImage { ImageDecoder.createSource(File(path)) }
@@ -317,7 +319,7 @@ internal fun HomeEditor(
         }
     }
     val pick = rememberImagePicker {
-        if (image == null) draft = draft.copy(homeWallpaperOpacity = 100)
+        if (image == null) draft = draft.withWallpaperOpacity(100)
         tool = HomeTool.Wallpaper
         image = it
         removed = false
@@ -334,7 +336,7 @@ internal fun HomeEditor(
     ) {
         val view = LocalView.current
         val darkIcons = if (expanded && crop != null) {
-            crop.bitmap.homeTextColor(HomeTextColor.Auto, colors.canvas, draft.homeWallpaperOpacity,
+            crop.bitmap.homeTextColor(HomeTextColor.Auto, colors.canvas, draft.wallpaper.opacity,
                 crop.left, crop.top, crop.width, crop.height) == Color.Black
         } else !colors.isDark
         LaunchedEffect(view, darkIcons) {
@@ -399,6 +401,13 @@ internal fun HomeEditor(
                             if (it == HomeTool.Wallpaper && crop == null) pick()
                             else tool = if (it == tool) null else it
                         }
+                        val slotLabel = when (draft.wallpaperSlot) {
+                            WallpaperSlot.PhonePortrait -> R.string.wallpaper_phone_portrait
+                            WallpaperSlot.PhoneLandscape -> R.string.wallpaper_phone_landscape
+                            WallpaperSlot.TabletPortrait -> R.string.wallpaper_tablet_portrait
+                            WallpaperSlot.TabletLandscape -> R.string.wallpaper_tablet_landscape
+                        }
+                        ValueChip(stringResource(slotLabel))
                         if (crop == null) {
                             GlassButton(
                                 stringResource(
@@ -439,7 +448,7 @@ internal fun HomeEditor(
                     removing = false
                     removed = true
                     tool = null
-                    draft = draft.copy(homeTextColor = HomeTextColor.Auto, homeWallpaperOpacity = 100)
+                    draft = draft.withWallpaperOpacity(100)
                     image = null
                 },
                 confirmLabel = stringResource(R.string.common_remove),
@@ -547,8 +556,8 @@ private fun HomeParameters(
                         GlassCircleButton(YuukaIcons.Refresh, stringResource(R.string.home_editor_reset_crop), { crop.reset() }, enabled = enabled, shadowElevation = 2.dp)
                     }
                 }
-                HomeItem.Opacity -> SliderRow(draft.homeWallpaperOpacity.toFloat(), opacity = true, enabled = enabled) {
-                    onChange(draft.copy(homeWallpaperOpacity = it.roundToInt()))
+                HomeItem.Opacity -> SliderRow(draft.wallpaper.opacity.toFloat(), opacity = true, enabled = enabled) {
+                    onChange(draft.withWallpaperOpacity(it.roundToInt()))
                 }
                 HomeItem.Horizontal, HomeItem.Vertical -> if (crop != null) {
                     val horizontal = item == HomeItem.Horizontal
@@ -656,7 +665,7 @@ private fun HomePreview(
     expanded: Boolean = false,
 ) {
     val colors = LocalYuukaColors.current
-    val opacity = draft.homeWallpaperOpacity
+    val opacity = draft.wallpaper.opacity
     val tint = crop?.run {
         bitmap.homeTextColor(draft.homeTextColor, colors.canvas, opacity, left, top, width, height)
     } ?: draft.homeTextColor.onCanvas(colors.textPrimary)

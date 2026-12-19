@@ -136,7 +136,7 @@ fun HomePage(
     var editingDial by remember { mutableStateOf<QuickDialEntity?>(null) }
 
     val style = state.settings.homeStyle
-    val opacity = state.settings.homeWallpaperOpacity / 100f
+    val opacity = state.settings.wallpaper.opacity / 100f
     val hasWallpaper = wallpaper != null && opacity >= 0.55f
 
     val cols = state.settings.homeGridColumns.coerceIn(4, 6)

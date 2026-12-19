@@ -767,7 +767,7 @@
     <string name="help_faq_webdav_custom_question">自定义 WebDAV 的同步策略是什么？</string>
     <string name="help_faq_webdav_custom_answer">• 在「账号与同步」选择对应预设或「自定义 WebDAV」，输入完整的 WebDAV 根地址与远程目录名称（默认 Yuuka）。\n• 双向同步基于各条记录的时间戳与墓碑删除标记（LWW）自动合并设置、书签树、个人资料头像与油猴脚本，不会因单端删除而误复活旧书签。\n• 你也可以勾选需要参与同步的数据类型，或按需执行单向「上传备份」与「从云端恢复」。</string>
     <string name="help_faq_home_editor_question">如何重新调整主页壁纸和搜索框？</string>
-    <string name="help_faq_home_editor_answer">长按主页空白处，拖动预览移动壁纸，双指缩放。点「壁纸」可以微调水平、垂直位置和不透明度，点缩放旁的重置按钮可重新取景。\n点「搜索框」可调整圆角、底色不透明度、高度、宽度和描边。文字颜色和字号在「文字」里。再点一次当前分类可收起面板，点「应用」保存。\n本机会保留一份未裁切的壁纸，移除壁纸后一起删除。WebDAV 只同步裁切结果。旧版或从云端恢复的壁纸如需显示裁切范围外的内容，请重新选择原图。</string>
+    <string name="help_faq_home_editor_answer">手机和平板的横屏、竖屏分别保存壁纸。先切换到要设置的屏幕方向，长按主页空白处，确认编辑器中的设备和方向，再选择壁纸。拖动预览移动壁纸，双指缩放，点「壁纸」调整位置和不透明度，点「应用」保存。\n「搜索框」可调整圆角、底色、高度、宽度和描边，颜色与字号在「文字」中。\n在账号与同步中开启「主页图标与壁纸」，即可同步四套壁纸的裁切结果和不透明度。无标记的旧壁纸归入手机竖屏。原图和取景位置只保存在本机，移除壁纸时一起删除。如需重新裁切云端壁纸，请重新选择原图。</string>
     <string name="help_faq_image_picker_question">如何用图片网址或文件管理器更换首页图标？</string>
     <string name="help_faq_image_picker_answer">在首页添加或编辑快捷方式，点「自定义图标」或「更换图片」。选择「图片网址」，输入不超过 16 MB 的图片直链，加载后裁切并保存。图标只保存裁切结果，不会跟随原网址更新。\n更换图标、头像和壁纸时，可以从系统相册或文件管理器选图。点「其他应用」可选择支持选图的第三方文件管理器。</string>
     <string name="help_faq_bookmarks_import_question">如何导入 Chrome / Firefox / Safari 书签并管理多级目录？</string>
@@ -791,4 +791,9 @@
     <string name="settings_builtin_home">内置主页</string>
     <string name="settings_invalid_home">请输入有效的 HTTP 或 HTTPS 网址</string>
     <string name="tabs_save_failed">无法保存标签页</string>
+    <string name="wallpaper_phone_portrait">手机竖屏</string>
+    <string name="wallpaper_phone_landscape">手机横屏</string>
+    <string name="wallpaper_tablet_portrait">平板竖屏</string>
+    <string name="wallpaper_tablet_landscape">平板横屏</string>
+    <string name="webdav_wallpaper_error">壁纸文件缺失或损坏，请检查本机和云端文件</string>
 </resources>
