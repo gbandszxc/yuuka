@@ -12,16 +12,41 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
-fun loginOrigin(url: String?): String? {
+private fun isPrivateIpv4(host: String): Boolean {
+    val parts = host.split('.')
+    if (parts.size != 4 || parts.any { it.toIntOrNull() !in 0..255 || it.startsWith('0') && it.length > 1 }) return false
+    return when (parts[0]) {
+        "10" -> true
+        "172" -> parts[1].toInt() in 16..31
+        "192" -> parts[1] == "168"
+        else -> false
+    }
+}
+
+private fun canonicalLoginOrigin(url: String?): String? {
     val site = url?.toHttpUrlOrNull() ?: return null
-    if (!site.isHttps || site.username.isNotEmpty() || site.password.isNotEmpty()) return null
+    if (site.username.isNotEmpty() || site.password.isNotEmpty()) return null
+    if (!site.isHttps && !isPrivateIpv4(site.host)) return null
     return site.newBuilder().encodedPath("/").query(null).fragment(null).build().toString().dropLast(1)
 }
 
-fun manualLoginOrigin(website: String): String? {
+fun loginOrigin(url: String?, allowedLan: Set<String> = emptySet()): String? =
+    canonicalLoginOrigin(url)?.takeIf { it.startsWith("https://") || it in allowedLan }
+
+fun lanLoginOrigin(address: String): String? {
+    val value = address.trim().removePrefix("http://").removeSuffix("/")
+    if (!Regex("""[0-9.]+:[0-9]{1,5}""").matches(value)) return null
+    return canonicalLoginOrigin("http://$value")
+}
+
+fun displayLoginOrigin(origin: String): String =
+    if (origin.startsWith("http://") && ':' !in origin.removePrefix("http://")) "$origin:80" else origin
+
+fun manualLoginOrigin(website: String, allowedLan: Set<String> = emptySet()): String? {
     val value = website.trim()
     if (value.isEmpty() || value.startsWith('/') || '\\' in value || value.any { it.isISOControl() }) return null
-    return loginOrigin(if ("://" in value) value else "https://$value")
+    if ("://" !in value) lanLoginOrigin(value)?.let { return it.takeIf(allowedLan::contains) }
+    return loginOrigin(if ("://" in value) value else "https://$value", allowedLan)
 }
 
 class SiteLogin(
@@ -34,7 +59,7 @@ class SiteLogin(
     init {
         require(id.isNotBlank() && updatedAt > 0)
         require(if (origin.isEmpty()) username.isEmpty() && password.isEmpty()
-            else loginOrigin(origin) == origin && password.isNotEmpty())
+            else canonicalLoginOrigin(origin) == origin && password.isNotEmpty())
     }
 
     fun edit(user: String, secret: String) = SiteLogin(origin, user, secret, id, nextTimestamp(updatedAt))

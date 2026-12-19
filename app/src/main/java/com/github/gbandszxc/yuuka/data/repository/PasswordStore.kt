@@ -4,6 +4,9 @@ import com.github.gbandszxc.yuuka.data.crypto.PasswordVault
 import com.github.gbandszxc.yuuka.data.crypto.SealedVault
 import com.github.gbandszxc.yuuka.data.crypto.SecretCrypto
 import com.github.gbandszxc.yuuka.data.crypto.SiteLogin
+import com.github.gbandszxc.yuuka.data.crypto.displayLoginOrigin
+import com.github.gbandszxc.yuuka.data.crypto.lanLoginOrigin
+import com.github.gbandszxc.yuuka.data.crypto.loginOrigin
 import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.data.db.SettingDao
 import com.github.gbandszxc.yuuka.data.db.SettingEntity
@@ -24,6 +27,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private const val VAULT = "password_vault_v1"
+private const val LAN_PERMISSIONS = "password_lan_permissions"
 private const val FILE = "passwords.v1.json"
 
 class PasswordState(
@@ -32,6 +36,7 @@ class PasswordState(
     val enabled: Boolean = false,
     val pending: Boolean = false,
     val vault: PasswordVault? = null,
+    val allowedLan: Set<String> = emptySet(),
 ) {
     val locked get() = exists && vault == null
 }
@@ -63,18 +68,31 @@ class PasswordStore internal constructor(
     private val mutex: Mutex,
     private val registerAccount: suspend (ResolvedWebDavCredentials, String) -> Unit,
 ) {
+    private fun permissions(id: String, value: String?): Set<String> {
+        val lines = SecretCrypto.vault.decrypt(value.orEmpty()).lines()
+        if (lines.first() != id) return emptySet()
+        return lines.drop(1).mapNotNull(::lanLoginOrigin).toSet()
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val states = account.flatMapLatest { id ->
-        dao(id).observeAll().map { rows -> rows.firstOrNull { it.key == VAULT }?.value }
-            .distinctUntilChanged().map { value ->
-                try {
-                    val local = readVault(value)
-                    val vault = local?.key()?.let { local.file.open(id, it) }
-                    PasswordState(id, local != null, local?.file?.enabled == true, local?.pending == true, vault)
-                } catch (_: Exception) {
-                    PasswordState(id, exists = true)
-                }
+        dao(id).observeAll().map { rows ->
+            rows.firstOrNull { it.key == VAULT }?.value to rows.firstOrNull { it.key == LAN_PERMISSIONS }?.value
+        }.distinctUntilChanged().map { (value, grants) ->
+            try {
+                val local = readVault(value)
+                PasswordState(
+                    account = id,
+                    exists = local != null,
+                    enabled = local?.file?.enabled == true,
+                    pending = local?.pending == true,
+                    vault = local?.key()?.let { local.file.open(id, it) },
+                    allowedLan = permissions(id, grants),
+                )
+            } catch (_: Exception) {
+                PasswordState(id, exists = true)
             }
+        }
     }.flowOn(Dispatchers.IO)
 
     private suspend fun local(id: String) = readVault(dao(id).getByKey(VAULT)?.value)
@@ -143,12 +161,31 @@ class PasswordStore internal constructor(
 
     suspend fun select(id: String, enabled: Boolean) = change(id) { it.select(enabled) }
 
+    suspend fun setLanPermission(id: String, address: String, allow: Boolean) = run(id) {
+        val origin = lanLoginOrigin(address) ?: error("请输入局域网 IPv4 地址和端口")
+        val settings = dao(id)
+        val current = permissions(id, settings.getByKey(LAN_PERMISSIONS)?.value)
+        val next = if (allow) current + origin else current - origin
+        if (next.isEmpty()) {
+            settings.deleteByKey(LAN_PERMISSIONS)
+        } else {
+            val wrapped = SecretCrypto.vault.encrypt(id + "\n" + next.joinToString("\n", transform = ::displayLoginOrigin))
+            check(wrapped.isNotBlank()) { "无法保存本机授权" }
+            settings.upsert(SettingEntity(LAN_PERMISSIONS, wrapped))
+        }
+        SyncResult(true, if (allow) "本机已允许该地址" else "已撤销该地址的授权")
+    }
+
     suspend fun save(id: String, login: SiteLogin) = change(id) {
         check(it.enabled) { "请先开启 Yuuka 密码管理器" }
+        if (login.origin.startsWith("http://")) {
+            val allowed = permissions(id, dao(id).getByKey(LAN_PERMISSIONS)?.value)
+            check(loginOrigin(login.origin, allowed) != null) { "请先授权该局域网地址" }
+        }
         it.update(login)
     }
 
-    private suspend fun change(id: String, edit: (PasswordVault) -> PasswordVault) = run(id) {
+    private suspend fun change(id: String, edit: suspend (PasswordVault) -> PasswordVault) = run(id) {
         val local = local(id) ?: error("找不到密码库")
         val key = local.key() ?: error("请先解锁密码库")
         val changed = edit(local.file.open(id, key))

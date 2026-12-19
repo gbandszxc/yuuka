@@ -4,6 +4,8 @@ import com.github.gbandszxc.yuuka.data.crypto.PasswordVault
 import com.github.gbandszxc.yuuka.data.crypto.SealedVault
 import com.github.gbandszxc.yuuka.data.crypto.SiteLogin
 import com.github.gbandszxc.yuuka.data.crypto.loginOrigin
+import com.github.gbandszxc.yuuka.data.crypto.lanLoginOrigin
+import com.github.gbandszxc.yuuka.data.crypto.displayLoginOrigin
 import com.github.gbandszxc.yuuka.data.crypto.manualLoginOrigin
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -53,6 +55,31 @@ class PasswordVaultTest {
         assertFails { vault.update(SiteLogin(alice.origin, "alice", "other")) }
         assertFails { vault.update(bob.edit("alice", "other")) }
         assertEquals(1, vault.update(alice.delete()).logins.size)
+    }
+
+    @Test
+    fun lanPasswordsRequireAnExplicitPrivateIpAndMatchOnlyTheGrantedOrigin() {
+        val origin = "http://192.168.31.233:8096"
+        val granted = setOf(origin)
+        assertEquals(origin, lanLoginOrigin("192.168.31.233:8096"))
+        assertEquals(origin, loginOrigin("$origin/web/index.html#!/login", granted))
+        assertEquals(origin, manualLoginOrigin("192.168.31.233:8096", granted))
+        assertNull(loginOrigin(origin))
+        assertNull(manualLoginOrigin("192.168.31.233:8096"))
+        assertNull(loginOrigin("http://192.168.31.233:8097", granted))
+        assertNull(loginOrigin("http://192.168.31.232:8096", granted))
+        assertNull(loginOrigin("http://192.168.31.233:8096@192.168.31.234", granted))
+        assertEquals("https://192.168.31.233:8096", loginOrigin("https://192.168.31.233:8096", granted))
+        for (ip in listOf("10.0.0.1", "172.16.0.1", "172.31.255.254", "192.168.1.1")) {
+            assertEquals("http://$ip:80", displayLoginOrigin(checkNotNull(lanLoginOrigin("$ip:80"))))
+        }
+        for (address in listOf("192.168.1.1", "172.15.1.1:80", "172.32.1.1:80", "8.8.8.8:80",
+            "192.168.0.1.example.org:80", "10.0.0.1:65536", "10.0.0.1:0", "10.0.0.01:80", "10.0.0.1:80/web",
+            "10.0.0.1:80@external.test:80", "https://10.0.0.1:80", "localhost:8080", "10.0.0.256:80")) {
+            assertNull(lanLoginOrigin(address), address)
+        }
+        val backup = PasswordVault().update(SiteLogin(origin, "user", "secret")).encode()
+        assertNull(loginOrigin(PasswordVault.decode(backup).logins.single().origin))
     }
 
     @Test
