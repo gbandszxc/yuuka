@@ -33,6 +33,7 @@
 
 ```powershell
 .\dev.ps1 devices
+.\dev.ps1 lint
 .\dev.ps1 test
 .\dev.ps1 start -MuMu
 .\dev.ps1 logs -MuMu -Follow

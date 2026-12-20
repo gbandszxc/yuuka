@@ -18,12 +18,23 @@
 2. UI、ViewModel、Browser 层禁止直接操作 Room DAO、`SharedPreferences`、`DataStore` 或私有配置文件；一律通过 `YuukaRepository` 读写。
 3. WebDAV 密码等敏感凭证必须经过 Android Keystore (`SecretCrypto`) 加密后再写入 SQLite，禁止明文存储或打印到日志。
 
+## 导航与动效约束
+
+所有页面转场、返回手势与悬浮层必须遵循 [DESIGN.md](DESIGN.md) §3（由 `:app:lintMotionDesign` 与单元测试强制校验）：
+
+1. 全屏页面统一归入 `RouteNavigator` 单一路由栈，在 `MainActivity.kt` 中通过 `rememberRouteNavigator` + `RouteLayerHost` 按 `key(entry.id)` 渲染；禁止使用 `AnimatedContent` 切换顶层路由或引入 `ProfileSync` 等路由特判。
+2. 每个 `RouteStackEntry` 压栈时绑定不可变 `RouteTransitionStyle`（工具菜单入口用 `Menu`，设置与子页入口用 `Settings`），共享子页必须按调用方样式进入并原路退回上一级栈帧。
+3. 禁止在 `ui/screens/*.kt` 中编写 `PredictiveBackHandler` 或无条件的 `BackHandler`（必须带 `enabled =` 且受 `isInteractiveTop` 约束）；每个顶层 `*Screen` 必须自带 `yuukaCanvasBackdrop()` 与 `GlassTopBar(...)`。
+4. 锚定悬浮面板统一使用 `GlassAnchoredSheet` 的单一 `Animatable<Float>` 进度与 `rememberGraphicsLayer()` 快照收起方案，禁止 `AnimatedVisibility` 拆离缩放/透明度、禁止 `clickable(enabled = false)` 与关闭 `delay(...)`；`BrowserWorkspace` 中 `chromeModalOpen` 不得包含工具菜单显示状态。
+5. 影响页面纵向高度与行数的仓库状态（如 `PasswordStore.states`）必须以 `StateFlow` + `SharingStarted.Eagerly` 共享，禁止 UI 层使用会导致首帧塌陷的默认兜底参数。
+
 ## 开发与验证脚本
 
 - `.\dev.ps1 devices`：列出连接的设备与模拟器
 - `.\dev.ps1 start [-Serial <序列号>] [-MuMu]`：编译 Debug APK 并覆盖安装启动（`-MuMu` 默认目标 `127.0.0.1:16448`）
 - `.\dev.ps1 build <debug|release>`：打包 `arm64-v8a` 与 `universal` APK
-- `.\dev.ps1 test`：运行 JVM 单元测试
+- `.\dev.ps1 lint`：运行动效与导航规范静态检查（`:app:lintMotionDesign`）
+- `.\dev.ps1 test`：运行动效规范静态检查与 JVM 单元测试
 - `.\dev.ps1 logs [-Serial <序列号>] [-MuMu] [-Follow]`：查看运行日志
 
 ## 交付要求
