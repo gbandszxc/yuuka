@@ -755,7 +755,7 @@ private fun YuukaRootHost(
                 if (route == AppRoute.Browser) return
                 saveableStateHolder.SaveableStateProvider(routeStateKey(route)) {
                     val settingsTransition = routeTransitionStyle == RouteTransitionStyle.Settings
-                    val backScale = if (outgoing && !settingsTransition) {
+                    val backScale = if (outgoing && !settingsTransition && currentRoute != AppRoute.ProfileSync) {
                         1f - predictiveBackProgress * 0.04f
                     } else {
                         1f
@@ -938,6 +938,7 @@ private fun YuukaRootHost(
                                 onCheckAppUpdate = checkAppUpdate,
                                 onShowToast = { app.showToast(it) },
                                 onBack = { popRoute() },
+                                backEnabled = route == currentRoute,
                             )
 
                             AppRoute.ProfileSync -> ProfileSyncScreen(
@@ -1012,11 +1013,15 @@ private fun YuukaRootHost(
                                 EnterTransition.None togetherWith (fadeOut(motion.effectsTween(150)) + slideOutHorizontally(
                                     animationSpec = motion.spatialSpring<IntOffset>(),
                                     targetOffsetX = { exitTo * it / 2 },
-                                ) + scaleOut(
-                                    animationSpec = motion.spatialSpring(),
-                                    targetScale = 0.95f,
-                                    transformOrigin = TransformOrigin.Center,
-                                ))
+                                ) + if (initialState == AppRoute.ProfileSync) {
+                                    ExitTransition.None
+                                } else {
+                                    scaleOut(
+                                        animationSpec = motion.spatialSpring(),
+                                        targetScale = 0.95f,
+                                        transformOrigin = TransformOrigin.Center,
+                                    )
+                                })
                             } else {
                                 (fadeIn(motion.effectsTween(180)) + slideInHorizontally(
                                     animationSpec = motion.spatialSpring<IntOffset>(),

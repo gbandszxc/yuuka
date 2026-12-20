@@ -168,8 +168,8 @@ fun BrowserMenuSheet(
             }
         }
     }
-    BackHandler(enabled = visible && !showScripts, onBack = ::back)
-    PredictiveBackHandler(enabled = visible && showScripts) { progress ->
+    BackHandler(enabled = visible && !closing && !showScripts, onBack = ::back)
+    PredictiveBackHandler(enabled = visible && !closing && showScripts) { progress ->
         try {
             progress.collect { levelBackProgress = it.progress }
             levelBackProgress = 1f

@@ -170,6 +170,7 @@ fun SettingsHubScreen(
     onCheckAppUpdate: () -> Unit,
     onShowToast: (String) -> Unit,
     onBack: () -> Unit,
+    backEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalYuukaColors.current
@@ -191,7 +192,7 @@ fun SettingsHubScreen(
         categoryTransitionDirection = -1
         selectedName = null
     }
-    PredictiveBackHandler(enabled = showCredits || showDetailOnly) { progress ->
+    PredictiveBackHandler(enabled = backEnabled && (showCredits || showDetailOnly)) { progress ->
         try {
             progress.collect { backProgress = it.progress }
             backProgress = 1f

@@ -168,9 +168,11 @@ fun BrowserWorkspace(
         animationSpec = motion.effectsTween(180),
         label = "menu-backdrop",
     )
-    val anyModalOpen = otherModalOpen || menuSheetVisible
+    val menuModalOpen = menuSheetVisible && !menuSheetClosing
+    val anyModalOpen = otherModalOpen || menuModalOpen
     val chromeModalOpen = omniboxVisible ||
         tabSwitcherVisible ||
+        menuModalOpen ||
         siteVisible ||
         readerVisible ||
         devToolsVisible ||
