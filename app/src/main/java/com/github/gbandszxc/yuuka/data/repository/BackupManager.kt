@@ -31,13 +31,16 @@ class BackupManager internal constructor(
 
     private data class Pending(
         val summary: BackupSummary,
-        val bundle: BackupBundle,
+        val file: File,
+        val encrypted: Boolean,
+        val password: String?,
         val endpoint: String? = null,
         val head: String? = null,
     )
 
     @Volatile private var pending: Pending? = null
     private val cache get() = File(context.cacheDir, "webdav-current.zip")
+    private fun previewTempFile(id: String) = File(context.cacheDir, "backup-preview-$id.zip")
     private val device get() = Build.MODEL.ifBlank { Build.MANUFACTURER }
 
     private fun fail(message: Int): Nothing = throw WebDavClientException(context.getString(message))
@@ -80,21 +83,22 @@ class BackupManager internal constructor(
         return digest.digest().hex()
     }
 
-    private fun BackupBundle.summary(file: File, manual: Boolean) = BackupSummary(
-        UUID.randomUUID().toString(), createdAt, device, file.length(), file.sha256(),
-        BackupArchive.isEncrypted(file), active.size, counts(), manual,
+    private fun BackupBundle.summary(file: File, manual: Boolean, hash: String = file.sha256(), encrypted: Boolean = BackupArchive.isEncrypted(file)) = BackupSummary(
+        UUID.randomUUID().toString(), createdAt, device, file.length(), hash,
+        encrypted, active.size, counts(), manual,
     )
 
     private suspend fun remote(
         config: ResolvedWebDavCredentials,
         item: BackupSummary,
         password: String?,
+        target: File = cache,
     ): BackupBundle {
         if (item.encrypted && password.isNullOrEmpty()) throw BackupPasswordException()
-        val file = cache
-        if (!file.isFile || file.length() != item.size || file.sha256() != item.sha256) cloud.download(config, item, file)
-        require(BackupArchive.isEncrypted(file) == item.encrypted)
-        val bundle = BackupArchive.read(file, password)
+        if (!target.isFile || target.length() != item.size || target.sha256() != item.sha256) {
+            cloud.download(config, item, target)
+        }
+        val bundle = BackupArchive.read(target, password, expectEncrypted = item.encrypted)
         require(bundle.createdAt == item.createdAt && bundle.device == item.device && bundle.active.size == item.accounts)
         require(bundle.counts() == item.counts && Vault !in item.counts)
         return bundle
@@ -148,8 +152,11 @@ class BackupManager internal constructor(
         val head = index.backups.firstOrNull()
         val generation = meta.getValue(config.endpoint())
         if (!overwrite && head != null && generation != null && generation != index.generation && accepted != head.id) {
-            val local = BackupBundle(System.currentTimeMillis(), device, repo.backupAccounts(head.counts.keys))
-            throw GenerationChangedException(head, local.counts(), generation == LOCAL_RESTORE)
+            val counts = repo.backupCounts(head.counts.keys).values
+                .flatMap { it.entries }
+                .groupBy({ it.key }, { it.value })
+                .mapValues { (_, list) -> list.sum() }
+            throw GenerationChangedException(head, counts, generation == LOCAL_RESTORE)
         }
         val local = BackupBundle(System.currentTimeMillis(), device, repo.backupAccounts(parts))
         val remote = head?.let { remote(config, it, password) }
@@ -199,6 +206,7 @@ class BackupManager internal constructor(
 
     suspend fun previewLocal(uri: Uri, password: String? = null): BackupPreview = operation {
         val file = File.createTempFile("import-", ".zip", context.cacheDir)
+        var handedOff = false
         try {
             requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
                 file.outputStream().use { output ->
@@ -213,11 +221,19 @@ class BackupManager internal constructor(
                     }
                 }
             }
+            val encrypted = BackupArchive.isEncrypted(file)
             val bundle = BackupArchive.read(file, password)
-            if (Vault in bundle.counts()) require(BackupArchive.isEncrypted(file))
-            prepare(Pending(bundle.summary(file, true), bundle))
+            if (Vault in bundle.counts()) require(encrypted)
+            val summary = bundle.summary(file, true, encrypted = encrypted)
+            val keptFile = previewTempFile(summary.id)
+            if (!file.renameTo(keptFile)) {
+                file.copyTo(keptFile, overwrite = true)
+            } else {
+                handedOff = true
+            }
+            prepare(Pending(summary, keptFile, encrypted, password), bundle)
         } finally {
-            file.delete()
+            if (!handedOff) file.delete()
         }
     }
 
@@ -225,21 +241,30 @@ class BackupManager internal constructor(
         val config = credentials()
         val index = cloud.list(config)
         val item = index.backups.firstOrNull { it.id == id } ?: throw BackupConflictException()
-        prepare(Pending(item, remote(config, item, password), config.endpoint(), index.backups.first().id))
+        val file = cache
+        val bundle = remote(config, item, password, file)
+        prepare(Pending(item, file, item.encrypted, password, config.endpoint(), index.backups.first().id), bundle)
     }
 
-    private suspend fun prepare(value: Pending): BackupPreview {
-        val local = repo.backupAccounts(value.summary.counts.keys).associateBy { it.record.id }
-        val accounts = value.bundle.active.map { account ->
+    private suspend fun prepare(value: Pending, bundle: BackupBundle): BackupPreview {
+        pending?.let { old ->
+            if (old.file != value.file && old.file != cache) old.file.delete()
+        }
+        val localCounts = repo.backupCounts(value.summary.counts.keys)
+        val accounts = bundle.active.map { account ->
             val record = account.record
-            BackupAccountPreview(record.id, record.nickname, account.counts(), local[record.id]?.counts().orEmpty())
+            BackupAccountPreview(record.id, record.nickname, account.counts(), localCounts[record.id].orEmpty())
         }
         pending = value
         return BackupPreview(value.summary, accounts)
     }
 
     fun discardPreview(id: String) {
-        if (pending?.summary?.id == id) pending = null
+        val current = pending ?: return
+        if (current.summary.id == id) {
+            pending = null
+            if (current.file != cache) current.file.delete()
+        }
     }
 
     suspend fun restore(
@@ -251,10 +276,11 @@ class BackupManager internal constructor(
         currentPassword: String? = null,
     ): SyncResult = operation {
         val preview = pending?.takeIf { it.summary.id == id } ?: fail(R.string.snapshot_expired)
+        val bundle = BackupArchive.read(preview.file, preview.password)
         val cloudSource = preview.endpoint != null
         require(!publish || cloudSource)
         require(Vault !in parts || !cloudSource && replace)
-        val selected = preview.bundle.active.filter { it.record.id in accountIds }.map { account ->
+        val selected = bundle.active.filter { it.record.id in accountIds }.map { account ->
             val data = account.select(parts)
             if (cloudSource || Userscripts !in data.parts) data
             else data.copy(data = data.data.copy(userscripts = data.data.userscripts.map { it.copy(enabled = false) }))
@@ -276,17 +302,17 @@ class BackupManager internal constructor(
             val head = index.backups.firstOrNull() ?: throw BackupConflictException()
             if (preview.head != head.id) throw BackupConflictException()
             val next = if (publish) {
-                val base = if (head.id == id && !head.encrypted) preview.bundle else remote(config, head, currentPassword)
+                val base = if (head.id == id && !head.encrypted) bundle else remote(config, head, currentPassword)
                 val accounts = base.accounts.associateBy { it.record.id }.toMutableMap()
                 for (update in updates) {
                     val old = accounts[update.record.id]?.takeIf { it.record.deletedAt == null }
                     accounts[update.record.id] = old?.receive(update, replace = true) ?: update
                 }
-                val bundle = BackupBundle(System.currentTimeMillis(), device, accounts.values.toList())
-                publish(config, index, bundle, currentPassword.takeIf { head.encrypted }, manual = true, reset = true)
+                val newBundle = BackupBundle(System.currentTimeMillis(), device, accounts.values.toList())
+                publish(config, index, newBundle, currentPassword.takeIf { head.encrypted }, manual = true, reset = true)
             } else index
             repo.applyBackup(updates, local, parts)
-            val complete = preview.bundle.active.all {
+            val complete = bundle.active.all {
                 it.record.id in accountIds && (it.parts intersect standardParts).all(parts::contains)
             }
             if (publish || head.id == id && complete) {

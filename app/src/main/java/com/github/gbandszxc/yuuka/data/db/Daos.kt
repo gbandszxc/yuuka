@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface SessionTabDao {
+    @Query("SELECT COUNT(*) FROM session_tabs")
+    suspend fun count(): Int
+
     @Query("SELECT * FROM session_tabs ORDER BY position")
     suspend fun load(): List<SessionTabEntity>
 
@@ -29,6 +32,18 @@ interface SessionTabDao {
 
 @Dao
 interface SettingDao {
+    @Query("SELECT * FROM settings WHERE `key` NOT IN ('password_vault_v1', 'password_lan_permissions')")
+    fun observeNonVault(): Flow<List<SettingEntity>>
+
+    @Query("SELECT * FROM settings WHERE `key` = :key LIMIT 1")
+    fun observeByKey(key: String): Flow<SettingEntity?>
+
+    @Query("SELECT * FROM settings WHERE `key` IN (:keys)")
+    fun observeByKeys(keys: List<String>): Flow<List<SettingEntity>>
+
+    @Query("SELECT * FROM settings WHERE `key` LIKE :prefix || '%'")
+    fun observeByPrefix(prefix: String): Flow<List<SettingEntity>>
+
     @Query("SELECT * FROM settings")
     fun observeAll(): Flow<List<SettingEntity>>
 
@@ -67,6 +82,9 @@ interface BookmarkDao {
 
     @Query("SELECT * FROM bookmarks WHERE deletedAt IS NULL ORDER BY position ASC, createdAt ASC")
     suspend fun getActive(): List<BookmarkEntity>
+
+    @Query("SELECT COUNT(*) FROM bookmarks WHERE deletedAt IS NULL")
+    suspend fun countActive(): Int
 
     @Query("SELECT * FROM bookmarks ORDER BY position ASC, createdAt ASC")
     suspend fun getAll(): List<BookmarkEntity>
@@ -139,11 +157,20 @@ interface HistoryDao {
     @Query("SELECT * FROM history ORDER BY visitedAt DESC, id DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<HistoryEntity>>
 
-    @Query(
-        "DELETE FROM history WHERE visitedAt < :cutoff OR id IN " +
-            "(SELECT id FROM history ORDER BY visitedAt DESC, id DESC LIMIT -1 OFFSET :limit)",
-    )
-    suspend fun prune(cutoff: Long = HistoryEntity.cutoff(), limit: Int = HistoryEntity.LIMIT)
+    @Query("DELETE FROM history WHERE visitedAt < :cutoff")
+    suspend fun deleteOlderThan(cutoff: Long)
+
+    @Query("SELECT COUNT(*) FROM history")
+    suspend fun count(): Int
+
+    @Query("DELETE FROM history WHERE id IN (SELECT id FROM history ORDER BY visitedAt DESC, id DESC LIMIT -1 OFFSET :limit)")
+    suspend fun trimExcess(limit: Int)
+
+    @Transaction
+    suspend fun prune(cutoff: Long = HistoryEntity.cutoff(), limit: Int = HistoryEntity.LIMIT) {
+        deleteOlderThan(cutoff)
+        if (count() > limit) trimExcess(limit)
+    }
 
     @Query(
         "SELECT * FROM history WHERE title LIKE '%' || :query || '%' OR url LIKE '%' || :query || '%' ORDER BY visitedAt DESC LIMIT :limit",
@@ -162,7 +189,6 @@ interface HistoryDao {
     @Transaction
     suspend fun record(entity: HistoryEntity) {
         insert(entity)
-        prune()
     }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -209,6 +235,9 @@ interface QuickDialDao {
 
     @Query("SELECT * FROM quick_dials WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): QuickDialEntity?
+
+    @Query("SELECT COUNT(*) FROM quick_dials WHERE deletedAt IS NULL")
+    suspend fun countActive(): Int
 
     @Query("SELECT COUNT(*) FROM quick_dials")
     suspend fun count(): Int
@@ -266,6 +295,9 @@ interface UserscriptDao {
 
     @Query("SELECT * FROM userscripts WHERE enabled = 1 ORDER BY installedAt ASC")
     fun observeEnabled(): Flow<List<UserscriptEntity>>
+
+    @Query("SELECT COUNT(*) FROM userscripts")
+    suspend fun count(): Int
 
     @Query("SELECT * FROM userscripts ORDER BY installedAt DESC")
     suspend fun getAll(): List<UserscriptEntity>

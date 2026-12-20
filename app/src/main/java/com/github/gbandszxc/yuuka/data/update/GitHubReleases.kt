@@ -5,6 +5,9 @@ import android.os.Build
 import android.os.Process
 import androidx.core.content.pm.PackageInfoCompat
 import com.github.gbandszxc.yuuka.BuildConfig
+import com.github.gbandszxc.yuuka.data.net.SharedHttp
+import java.util.concurrent.TimeUnit
+import okhttp3.Request
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -100,18 +103,24 @@ internal object GitHubReleases {
             PackageInfoCompat.getLongVersionCode(info) > BuildConfig.VERSION_CODE
     }
 
+    private val httpClient by lazy {
+        SharedHttp.client.newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+    }
+
     private inline fun <T> read(path: String, consume: (InputStream, Long?) -> T): T {
-        val connection = URL("$GITHUB$path").openConnection() as HttpsURLConnection
-        try {
-            connection.instanceFollowRedirects = true
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
-            connection.setRequestProperty("User-Agent", "Yuuka/${BuildConfig.VERSION_NAME}")
-            check(connection.responseCode == 200) { "GitHub HTTP ${connection.responseCode}" }
-            val contentLength = connection.getHeaderField("Content-Length")?.toLongOrNull()?.takeIf { it > 0 }
-            return connection.inputStream.use { consume(it, contentLength) }
-        } finally {
-            connection.disconnect()
+        val request = Request.Builder()
+            .url("$GITHUB$path")
+            .header("User-Agent", "Yuuka/${BuildConfig.VERSION_NAME}")
+            .build()
+        return httpClient.newCall(request).execute().use { response ->
+            check(response.code == 200) { "GitHub HTTP ${response.code}" }
+            val body = checkNotNull(response.body)
+            val contentLength = body.contentLength().takeIf { it > 0L }
+            body.byteStream().use { consume(it, contentLength) }
         }
     }
 }
@@ -139,6 +148,7 @@ internal fun findNewerRelease(
         matches.forEach { match ->
             candidates.putIfAbsent(match.groupValues[2], match.groupValues[1])
         }
+        if (matches.all { versionNumber(it.groupValues[2]) <= currentNumber }) break
         path = nextPage.find(html)?.groupValues?.get(1)
     }
     val newerVersions = candidates.entries

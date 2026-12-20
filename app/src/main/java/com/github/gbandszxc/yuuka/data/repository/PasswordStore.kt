@@ -85,7 +85,7 @@ class PasswordStore internal constructor(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val states: StateFlow<PasswordState> = account.flatMapLatest { id ->
-        dao(id).observeAll().map { rows ->
+        dao(id).observeByKeys(listOf(VAULT, LAN_PERMISSIONS)).map { rows ->
             rows.firstOrNull { it.key == VAULT }?.value to rows.firstOrNull { it.key == LAN_PERMISSIONS }?.value
         }.distinctUntilChanged().map { (value, grants) ->
             try {
@@ -117,8 +117,8 @@ class PasswordStore internal constructor(
         existing.key()?.let { incoming.authenticate(id, it) }
     }
 
-    internal suspend fun importSealed(id: String, encoded: String) {
-        checkImport(id, encoded)
+    internal suspend fun importSealed(id: String, encoded: String, verified: Boolean = false) {
+        if (!verified) checkImport(id, encoded)
         dao(id).upsert(LocalVault(SealedVault.decode(encoded), pending = true).entity())
     }
 

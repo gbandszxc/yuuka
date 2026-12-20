@@ -414,18 +414,17 @@ object BookmarkHtmlCodec {
         return SiteInfo(title, icon)
     }
 
-    private fun tokenize(html: String): List<HtmlToken> {
-        val tokens = mutableListOf<HtmlToken>()
+    private fun tokenize(html: String): Sequence<HtmlToken> = sequence {
         val len = html.length
         var i = 0
         while (i < len) {
             val lt = html.indexOf('<', i)
             if (lt < 0) {
-                if (i < len) tokens.add(HtmlToken.Text(html.substring(i)))
+                if (i < len) yield(HtmlToken.Text(html.substring(i)))
                 break
             }
             if (lt > i) {
-                tokens.add(HtmlToken.Text(html.substring(i, lt)))
+                yield(HtmlToken.Text(html.substring(i, lt)))
             }
             if (html.startsWith("<!--", lt)) {
                 val endComment = html.indexOf("-->", lt + 4)
@@ -439,7 +438,7 @@ object BookmarkHtmlCodec {
             }
             val gt = findTagEnd(html, lt + 1)
             if (gt < 0) {
-                tokens.add(HtmlToken.Text(html.substring(lt)))
+                yield(HtmlToken.Text(html.substring(lt)))
                 break
             }
             val rawTag = html.substring(lt + 1, gt).trim()
@@ -449,18 +448,17 @@ object BookmarkHtmlCodec {
                 val nameEnd = rawTag.indexOfFirst { it.isWhitespace() }.let { if (it < 0) rawTag.length else it }
                 val name = rawTag.substring(1, nameEnd).lowercase()
                 if (name.isNotEmpty()) {
-                    tokens.add(HtmlToken.EndTag(name))
+                    yield(HtmlToken.EndTag(name))
                 }
             } else {
                 val selfClosing = rawTag.endsWith("/")
                 val body = if (selfClosing) rawTag.dropLast(1).trimEnd() else rawTag
                 val parsed = parseStartTag(body, selfClosing)
                 if (parsed != null) {
-                    tokens.add(parsed)
+                    yield(parsed)
                 }
             }
         }
-        return tokens
     }
 
     private fun findTagEnd(html: String, startIndex: Int): Int {
@@ -488,6 +486,8 @@ object BookmarkHtmlCodec {
         while (pos < len && !body[pos].isWhitespace()) pos++
         val tagName = body.substring(0, pos).lowercase()
         if (tagName.isEmpty()) return null
+        while (pos < len && body[pos].isWhitespace()) pos++
+        if (pos >= len) return HtmlToken.StartTag(tagName, emptyMap(), selfClosing)
 
         val attrs = LinkedHashMap<String, String>()
         while (pos < len) {

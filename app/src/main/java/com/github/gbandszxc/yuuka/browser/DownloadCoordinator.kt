@@ -9,6 +9,7 @@ import android.content.Intent
 import android.net.Uri
 import android.webkit.URLUtil
 import com.github.gbandszxc.yuuka.R
+import com.github.gbandszxc.yuuka.data.net.SharedHttp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -552,7 +553,7 @@ class DownloadCoordinator(
     companion object {
         private const val PROGRESS_THROTTLE_MS = 120L
 
-        fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        fun defaultOkHttpClient(): OkHttpClient = SharedHttp.client.newBuilder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)

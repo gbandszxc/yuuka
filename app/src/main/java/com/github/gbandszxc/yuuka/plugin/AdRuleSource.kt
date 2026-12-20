@@ -1,5 +1,8 @@
 package com.github.gbandszxc.yuuka.plugin
 
+import com.github.gbandszxc.yuuka.data.net.MaxBytesExceededException
+import com.github.gbandszxc.yuuka.data.net.SharedHttp
+import com.github.gbandszxc.yuuka.data.net.SharedHttp.readBodyBytesCapped
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
@@ -22,8 +25,11 @@ internal enum class AdRuleSource(val url: String) {
         val request = Request.Builder().url(url).build()
         return client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw AdRuleException(this, AdRuleError.Http, response.code)
-            val raw = response.peekBody(4_000_001).bytes()
-            if (raw.size > 4_000_000) throw AdRuleException(this, AdRuleError.FileTooLarge)
+            val raw = try {
+                response.readBodyBytesCapped(4_000_000L)
+            } catch (_: MaxBytesExceededException) {
+                throw AdRuleException(this, AdRuleError.FileTooLarge)
+            }
             val domains = raw.decodeToString().lineSequence().mapNotNull(::domain).toSet()
             if (domains.isEmpty()) throw AdRuleException(this, AdRuleError.EmptyDomains)
             domains
@@ -31,7 +37,9 @@ internal enum class AdRuleSource(val url: String) {
     }
 
     companion object {
-        private val client by lazy { OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).followSslRedirects(false).build() }
+        private val client by lazy {
+            SharedHttp.client.newBuilder().callTimeout(20, TimeUnit.SECONDS).followSslRedirects(false).build()
+        }
         private val rule = Regex("""(?:\|\|([a-z0-9.-]+)\^|(?:0\.0\.0\.0|127\.0\.0\.1)\s+([a-z0-9.-]+))""")
 
         fun domain(line: String): String? {

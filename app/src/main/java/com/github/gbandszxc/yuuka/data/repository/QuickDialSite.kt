@@ -3,6 +3,8 @@ package com.github.gbandszxc.yuuka.data.repository
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.github.gbandszxc.yuuka.data.bookmark.BookmarkHtmlCodec
+import com.github.gbandszxc.yuuka.data.net.SharedHttp
+import com.github.gbandszxc.yuuka.data.net.SharedHttp.readBodyBytesCapped
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.concurrent.TimeUnit
@@ -13,7 +15,7 @@ import okhttp3.Request
 
 internal object QuickDialSite {
     private val client by lazy {
-        OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).followSslRedirects(false).build()
+        SharedHttp.client.newBuilder().callTimeout(5, TimeUnit.SECONDS).followSslRedirects(false).build()
     }
 
     fun address(input: String): HttpUrl? {
@@ -28,7 +30,7 @@ internal object QuickDialSite {
         val info = runCatching {
             client.newCall(Request.Builder().url(url).build()).execute().use { response ->
                 base = response.request.url
-                if (response.isSuccessful) BookmarkHtmlCodec.siteInfo(response.peekBody(131072).string()) else null
+                if (response.isSuccessful) BookmarkHtmlCodec.siteInfo(response.readBodyBytesCapped(131072).decodeToString()) else null
             }
         }.getOrNull()
         val declared = info?.icon?.let(base::resolve)
@@ -39,7 +41,7 @@ internal object QuickDialSite {
             runCatching {
                 client.newCall(Request.Builder().url(target).build()).execute().use { response ->
                     if (!response.isSuccessful) return@use null
-                    val bitmap = decode(response.peekBody(524288).bytes()) ?: return@use null
+                    val bitmap = decode(response.readBodyBytesCapped(524288)) ?: return@use null
                     val output = ByteArrayOutputStream()
                     if (!bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, output)) return@use null
                     Base64.getEncoder().encodeToString(output.toByteArray())
@@ -58,8 +60,8 @@ internal object QuickDialSite {
             check(response.isSuccessful)
             val body = checkNotNull(response.body)
             check(body.contentLength() <= MAX_IMAGE_BYTES)
-            response.peekBody(MAX_IMAGE_BYTES + 1).bytes().also {
-                check(it.isNotEmpty() && it.size <= MAX_IMAGE_BYTES)
+            response.readBodyBytesCapped(MAX_IMAGE_BYTES).also {
+                check(it.isNotEmpty())
             }
         }
     }

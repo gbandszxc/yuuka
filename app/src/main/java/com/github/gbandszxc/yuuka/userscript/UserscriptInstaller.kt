@@ -1,5 +1,6 @@
 package com.github.gbandszxc.yuuka.userscript
 
+import com.github.gbandszxc.yuuka.data.net.SharedHttp
 import java.io.IOException
 import java.nio.charset.Charset
 import java.util.Base64
@@ -32,7 +33,7 @@ class UserscriptException(val error: UserscriptError) : IllegalStateException(er
 
 class UserscriptInstaller(
     private val store: UserscriptStore,
-    private val okHttpClient: OkHttpClient = OkHttpClient(),
+    private val okHttpClient: OkHttpClient = SharedHttp.client,
 ) {
     private val anchorTagRegex = Regex("<a\\b([^>]*)>", RegexOption.IGNORE_CASE)
     private val classAttrRegex = Regex("\\bclass\\s*=\\s*[\"']([^\"']*)[\"']", RegexOption.IGNORE_CASE)

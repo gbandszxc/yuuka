@@ -273,11 +273,12 @@ object WebDavSyncEngine {
         return JSONObject()
             .put("version", 1)
             .put("items", itemsObj)
-            .toString(2)
+            .toString()
     }
 
-    fun parseSettingsJson(raw: String): Map<String, SyncedSetting> {
-        val root = JSONObject(raw)
+    fun parseSettingsJson(raw: String): Map<String, SyncedSetting> = parseSettingsJson(JSONObject(raw))
+
+    fun parseSettingsJson(root: JSONObject): Map<String, SyncedSetting> {
         val itemsObj = root.optJSONObject("items") ?: return emptyMap()
         val result = LinkedHashMap<String, SyncedSetting>()
         val keys = itemsObj.keys()
@@ -312,11 +313,12 @@ object WebDavSyncEngine {
         return JSONObject()
             .put("version", 1)
             .put("items", itemsArr)
-            .toString(2)
+            .toString()
     }
 
-    fun parseBookmarksJson(raw: String): List<BookmarkEntity> {
-        val root = JSONObject(raw)
+    fun parseBookmarksJson(raw: String): List<BookmarkEntity> = parseBookmarksJson(JSONObject(raw))
+
+    fun parseBookmarksJson(root: JSONObject): List<BookmarkEntity> {
         val arr = root.optJSONArray("items") ?: return emptyList()
         val result = ArrayList<BookmarkEntity>(arr.length())
         for (i in 0 until arr.length()) {
@@ -347,7 +349,7 @@ object WebDavSyncEngine {
             .put("bio", profile.bio)
             .put("avatarFileName", profile.avatarFileName ?: JSONObject.NULL)
             .put("updatedAt", profile.updatedAt)
-            .toString(2)
+            .toString()
     }
 
     fun serializeQuickDialsJson(dials: List<QuickDialEntity>): String {
@@ -367,11 +369,12 @@ object WebDavSyncEngine {
         return JSONObject()
             .put("version", 1)
             .put("items", arr)
-            .toString(2)
+            .toString()
     }
 
-    fun parseQuickDialsJson(raw: String): List<QuickDialEntity> {
-        val root = JSONObject(raw)
+    fun parseQuickDialsJson(raw: String): List<QuickDialEntity> = parseQuickDialsJson(JSONObject(raw))
+
+    fun parseQuickDialsJson(root: JSONObject): List<QuickDialEntity> {
         val arr = root.getJSONArray("items")
         val result = ArrayList<QuickDialEntity>(arr.length())
         for (i in 0 until arr.length()) {
@@ -400,7 +403,7 @@ object WebDavSyncEngine {
             .put("opacity", payload.opacity)
             .put("fileName", payload.fileName ?: JSONObject.NULL)
             .put("updatedAt", payload.updatedAt)
-            .toString(2)
+            .toString()
     }
 
     fun parseWallpaperMetaJson(
@@ -429,11 +432,12 @@ object WebDavSyncEngine {
         return JSONObject()
             .put("version", 1)
             .put("items", arr)
-            .toString(2)
+            .toString()
     }
 
-    fun parseHistoryJson(raw: String): List<HistoryEntity> {
-        val root = JSONObject(raw)
+    fun parseHistoryJson(raw: String): List<HistoryEntity> = parseHistoryJson(JSONObject(raw))
+
+    fun parseHistoryJson(root: JSONObject): List<HistoryEntity> {
         val arr = root.optJSONArray("items") ?: return emptyList()
         val result = ArrayList<HistoryEntity>(arr.length())
         for (i in 0 until arr.length()) {
@@ -469,11 +473,12 @@ object WebDavSyncEngine {
         return JSONObject()
             .put("version", 1)
             .put("items", arr)
-            .toString(2)
+            .toString()
     }
 
-    fun parseAccountsJson(raw: String): List<AccountSyncRecord> {
-        val root = JSONObject(raw)
+    fun parseAccountsJson(raw: String): List<AccountSyncRecord> = parseAccountsJson(JSONObject(raw))
+
+    fun parseAccountsJson(root: JSONObject): List<AccountSyncRecord> {
         val arr = root.optJSONArray("items") ?: return emptyList()
         val result = ArrayList<AccountSyncRecord>(arr.length())
         for (i in 0 until arr.length()) {
@@ -495,8 +500,9 @@ object WebDavSyncEngine {
         return result
     }
 
-    fun parseProfileJson(raw: String): UserProfileSyncPayload {
-        val obj = JSONObject(raw)
+    fun parseProfileJson(raw: String): UserProfileSyncPayload = parseProfileJson(JSONObject(raw))
+
+    fun parseProfileJson(obj: JSONObject): UserProfileSyncPayload {
         return UserProfileSyncPayload(
             nickname = obj.optString("nickname", "Yuuka"),
             bio = obj.optString("bio", ""),
@@ -540,11 +546,12 @@ object WebDavSyncEngine {
         return JSONObject()
             .put("version", 1)
             .put("items", arr)
-            .toString(2)
+            .toString()
     }
 
-    fun parseUserscriptsJson(raw: String): List<UserscriptEntity> {
-        val root = JSONObject(raw)
+    fun parseUserscriptsJson(raw: String): List<UserscriptEntity> = parseUserscriptsJson(JSONObject(raw))
+
+    fun parseUserscriptsJson(root: JSONObject): List<UserscriptEntity> {
         val arr = root.optJSONArray("items") ?: return emptyList()
         val result = ArrayList<UserscriptEntity>(arr.length())
         for (i in 0 until arr.length()) {

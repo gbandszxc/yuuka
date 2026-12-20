@@ -62,10 +62,13 @@ object BackupArchive {
         Files.move(source.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }
 
-    fun read(file: File, password: String?): BackupBundle {
+    fun read(file: File, password: String?, expectEncrypted: Boolean? = null): BackupBundle {
         require(file.length() in 1L..MAX_BYTES.toLong())
         return ZipFile(file).use { zip ->
-            val entry = zip.getEntry(ENCRYPTED) ?: return@use unpack(zip)
+            val entry = zip.getEntry(ENCRYPTED)
+            val isEncrypted = entry != null
+            if (expectEncrypted != null) require(isEncrypted == expectEncrypted)
+            if (entry == null) return@use unpack(zip)
             require(zip.size() == 1 && entry.size in 1L..MAX_BYTES.toLong())
             if (password.isNullOrEmpty()) throw BackupPasswordException()
             val plain = File.createTempFile("unsealed-", ".tmp", file.absoluteFile.parentFile)
@@ -252,9 +255,9 @@ object BackupArchive {
             var vault: String? = null
             for (part in parts) when (part) {
                 BackupPart.Settings -> {
-                    val raw = json("settings.json")
-                    val settings = Codec.parseSettingsJson(raw)
-                    require(settings.size == jsonV1(raw).getJSONObject("items").length())
+                    val root = jsonV1(json("settings.json"))
+                    val settings = Codec.parseSettingsJson(root)
+                    require(settings.size == root.getJSONObject("items").length())
                     data = data.copy(settings = settings)
                 }
                 BackupPart.Bookmarks -> data = data.copy(bookmarks = rows(json("bookmarks.json"), Codec::parseBookmarksJson) { it.id })
@@ -263,9 +266,9 @@ object BackupArchive {
                 BackupPart.Tabs -> tabs = decodeTabs(json("tabs.json"))
                 BackupPart.Vault -> vault = vaultText(json("vault.json"))
                 BackupPart.Profile -> {
-                    val raw = json("profile.json")
-                    require(jsonV1(raw).has("avatarFileName"))
-                    val profile = Codec.parseProfileJson(raw)
+                    val root = jsonV1(json("profile.json"))
+                    require(root.has("avatarFileName"))
+                    val profile = Codec.parseProfileJson(root)
                     checkAvatarName(profile.avatarFileName)
                     data = data.copy(profile = profile, avatarBytes = profile.avatarFileName?.let { verified(prefix + it) })
                 }
@@ -294,9 +297,10 @@ object BackupArchive {
 
     private fun jsonV1(raw: String) = JSONObject(raw).also { require(it.getInt("version") == 1) }
 
-    private fun <T> rows(raw: String, parse: (String) -> List<T>, id: ((T) -> String)? = null): List<T> {
-        val count = jsonV1(raw).getJSONArray("items").length()
-        val result = parse(raw)
+    private fun <T> rows(raw: String, parse: (JSONObject) -> List<T>, id: ((T) -> String)? = null): List<T> {
+        val root = jsonV1(raw)
+        val count = root.getJSONArray("items").length()
+        val result = parse(root)
         require(result.size == count)
         if (id != null) {
             val seen = mutableSetOf<String>()

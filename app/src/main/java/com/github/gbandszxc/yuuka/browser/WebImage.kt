@@ -17,13 +17,16 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import com.github.gbandszxc.yuuka.data.net.SharedHttp
 import okhttp3.Request
 import okio.ByteString.Companion.encodeUtf8
 import org.json.JSONObject
 import org.json.JSONTokener
 
 private const val MAX_BYTES = 32 * 1024 * 1024
-private val client = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).followSslRedirects(false).build()
+private val client by lazy {
+    SharedHttp.client.newBuilder().callTimeout(30, TimeUnit.SECONDS).followSslRedirects(false).build()
+}
 
 internal fun imageRuleKey(url: String): String =
     url.substringBefore('#').encodeUtf8().sha256().hex()

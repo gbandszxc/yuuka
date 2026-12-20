@@ -9,6 +9,7 @@ import androidx.webkit.ScriptHandler
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.github.gbandszxc.yuuka.data.net.SharedHttp
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.lang.ref.WeakReference
@@ -47,7 +48,7 @@ class UserscriptRuntimeBridge(
     private val store: UserscriptStore,
     private val hostActions: UserscriptHostActions,
     private val activeAccountId: StateFlow<String>,
-    private val okHttpClient: OkHttpClient = OkHttpClient(),
+    private val okHttpClient: OkHttpClient = SharedHttp.client,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val localeTagProvider: () -> String = {
         AppLocale.userscriptLocaleTag(java.util.Locale.getDefault())
@@ -348,16 +349,16 @@ class UserscriptRuntimeBridge(
                 if (!bridge || typeof bridge.postMessage !== "function") return false;
                 const reqId = "blob_" + (++c);
                 if (href.startsWith("data:")) {
-                  bridge.postMessage(JSON.stringify({ token, type: "gm_download_blob", reqId, name, dataUrl: href }));
+                  bridge.postMessage(JSON.stringify({ token, type: "gm_download_blob", reqId, filename: name, mimeType: "application/octet-stream", base64: href }));
                   return true;
                 }
                 fetch(href).then(r => r.blob()).then(b => new Promise((res, rej) => {
                   const fr = new FileReader();
-                  fr.onload = () => res(String(fr.result || ""));
+                  fr.onload = () => res([b.type || "application/octet-stream", String(fr.result || "")]);
                   fr.onerror = rej;
                   fr.readAsDataURL(b);
-                })).then(dataUrl => {
-                  bridge.postMessage(JSON.stringify({ token, type: "gm_download_blob", reqId, name, dataUrl }));
+                })).then(([mimeType, dataUrl]) => {
+                  bridge.postMessage(JSON.stringify({ token, type: "gm_download_blob", reqId, filename: name, mimeType, base64: dataUrl }));
                 }).catch(() => {});
                 return true;
               }

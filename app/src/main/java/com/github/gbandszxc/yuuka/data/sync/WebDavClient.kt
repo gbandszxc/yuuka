@@ -12,6 +12,9 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.github.gbandszxc.yuuka.data.net.MaxBytesExceededException
+import com.github.gbandszxc.yuuka.data.net.SharedHttp
+import com.github.gbandszxc.yuuka.data.net.SharedHttp.readBodyBytesCapped
 import okhttp3.Credentials
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -208,16 +211,16 @@ class WebDavClient(
                     response.isSuccessful -> {
                         onVersion?.invoke(response.header("ETag"))
                         if (maxBytes == null) response.body?.bytes() ?: ByteArray(0)
-                        else response.peekBody(maxBytes + 1L).bytes().also {
-                            if (it.size > maxBytes) {
-                                throw WebDavClientException(
-                                    msg(
-                                        R.string.webdav_error_file_too_large,
-                                        "Cloud file $fileName is too large; sync stopped",
-                                        fileName,
-                                    ),
-                                )
-                            }
+                        else try {
+                            response.readBodyBytesCapped(maxBytes.toLong())
+                        } catch (_: MaxBytesExceededException) {
+                            throw WebDavClientException(
+                                msg(
+                                    R.string.webdav_error_file_too_large,
+                                    "Cloud file $fileName is too large; sync stopped",
+                                    fileName,
+                                ),
+                            )
                         }
                     }
                     else -> throw WebDavClientException(
@@ -479,7 +482,7 @@ class WebDavClient(
             "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/></d:prop></d:propfind>"
 
         private fun defaultClient(): OkHttpClient {
-            return OkHttpClient.Builder()
+            return SharedHttp.client.newBuilder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(30, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)

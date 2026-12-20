@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -94,10 +95,8 @@ class YuukaRepository(context: Context) {
     }
 
     val notificationAccess = activeAccountId.flatMapLatest { account ->
-        dbFor(account).settingDao().observeAll().map { settings ->
-            NotificationAccess(account, settings.mapNotNull {
-                if (it.key.startsWith(NOTIFICATION_PREFIX)) it.key.removePrefix(NOTIFICATION_PREFIX) else null
-            }.toSet())
+        dbFor(account).settingDao().observeByPrefix(NOTIFICATION_PREFIX).map { settings ->
+            NotificationAccess(account, settings.mapTo(mutableSetOf()) { it.key.removePrefix(NOTIFICATION_PREFIX) })
         }
     }.stateIn(scope, SharingStarted.Eagerly, NotificationAccess())
 
@@ -219,7 +218,7 @@ class YuukaRepository(context: Context) {
 
     fun observeSettings(): Flow<BrowserSettings> {
         return activeAccountId.flatMapLatest { accountId ->
-            dbFor(accountId).settingDao().observeAll().map(::mapEntitiesToSettings)
+            dbFor(accountId).settingDao().observeNonVault().map(::mapEntitiesToSettings)
         }
     }
 
@@ -391,9 +390,7 @@ class YuukaRepository(context: Context) {
 
     fun observeHistory(limit: Int = HistoryEntity.LIMIT): Flow<List<HistoryEntity>> {
         return activeAccountId.flatMapLatest { accountId ->
-            val dao = dbFor(accountId).historyDao()
-            dao.prune()
-            dao.observeRecent(limit)
+            dbFor(accountId).historyDao().observeRecent(limit)
         }
     }
 
@@ -403,6 +400,8 @@ class YuukaRepository(context: Context) {
             dbFor(accountId).historyDao().search(trimmed, limit)
         }
     }
+
+    private val historyInsertCounter = java.util.concurrent.atomic.AtomicInteger(0)
 
     suspend fun recordHistory(url: String, title: String) {
         val cleanUrl = url.trim()
@@ -424,6 +423,9 @@ class YuukaRepository(context: Context) {
             return
         }
         dao.record(HistoryEntity(url = cleanUrl, title = cleanTitle, visitedAt = now))
+        if ((historyInsertCounter.incrementAndGet() and 31) == 0) {
+            dao.prune()
+        }
     }
 
     suspend fun deleteHistoryItem(id: Long) {
@@ -440,15 +442,17 @@ class YuukaRepository(context: Context) {
         selection: ClearDataSelection,
     ): Set<String> = withContext(Dispatchers.IO) {
         val db = dbFor(accountId)
-        if (selection.clearHistory) {
-            val history = db.historyDao()
-            history.getUrls().filter { siteHost(it) == host }.chunked(500).forEach { history.deleteUrls(it) }
+        db.withTransaction {
+            if (selection.clearHistory) {
+                val history = db.historyDao()
+                history.getUrls().filter { siteHost(it) == host }.chunked(500).forEach { history.deleteUrls(it) }
+            }
+            if (!selection.clearDownloadRecords) return@withTransaction emptySet()
+            val downloads = db.downloadDao()
+            val ids = downloads.getFinished().filter { siteHost(it.url) == host }.map { it.id }
+            ids.chunked(500).forEach { downloads.deleteFinished(it) }
+            ids.toSet()
         }
-        if (!selection.clearDownloadRecords) return@withContext emptySet()
-        val downloads = db.downloadDao()
-        val ids = downloads.getFinished().filter { siteHost(it.url) == host }.map { it.id }
-        ids.chunked(500).forEach { downloads.deleteFinished(it) }
-        ids.toSet()
     }
 
     fun observeQuickDials(): Flow<List<QuickDialEntity>> {
@@ -519,11 +523,14 @@ class YuukaRepository(context: Context) {
     }
 
     fun observeScriptUpdates(): Flow<Map<String, String>> = activeAccountId.flatMapLatest { account ->
-        dbFor(account).settingDao().observeAll().map { settings ->
-            val raw = settings.firstOrNull { it.key == KEY_SCRIPT_UPDATES }?.value ?: return@map emptyMap()
-            val json = org.json.JSONObject(raw)
-            json.keys().asSequence().associateWith { json.getString(it) }
-        }
+        dbFor(account).settingDao().observeByKey(KEY_SCRIPT_UPDATES)
+            .map { it?.value }
+            .distinctUntilChanged()
+            .map { raw ->
+                if (raw == null) return@map emptyMap()
+                val json = org.json.JSONObject(raw)
+                json.keys().asSequence().associateWith { json.getString(it) }
+            }
     }
 
     suspend fun saveScriptUpdates(account: String, updates: Map<String, String>) {
@@ -576,10 +583,12 @@ class YuukaRepository(context: Context) {
 
     suspend fun deleteUserscript(id: String) {
         val db = dbFor()
-        db.settingDao().deleteByKey(NOTIFICATION_PREFIX + NotificationAccess.script(id))
-        db.userscriptDao().deleteById(id)
-        db.userscriptValueDao().deleteByScript(id)
-        db.userscriptResourceDao().deleteByScript(id)
+        db.withTransaction {
+            db.settingDao().deleteByKey(NOTIFICATION_PREFIX + NotificationAccess.script(id))
+            db.userscriptDao().deleteById(id)
+            db.userscriptValueDao().deleteByScript(id)
+            db.userscriptResourceDao().deleteByScript(id)
+        }
     }
 
     fun observeUserscriptValues(scriptId: String): Flow<List<UserscriptValueEntity>> {
@@ -674,10 +683,13 @@ class YuukaRepository(context: Context) {
     }
 
     suspend fun clearDownloads(account: String): Set<String> {
-        val dao = dbFor(account).downloadDao()
-        val ids = dao.getFinished().map { it.id }
-        ids.chunked(500).forEach { dao.deleteFinished(it) }
-        return ids.toSet()
+        val db = dbFor(account)
+        return db.withTransaction {
+            val dao = db.downloadDao()
+            val ids = dao.getFinished().map { it.id }
+            ids.chunked(500).forEach { dao.deleteFinished(it) }
+            ids.toSet()
+        }
     }
 
     fun observePluginStates(): Flow<List<PluginStateEntity>> {
@@ -1003,6 +1015,27 @@ class YuukaRepository(context: Context) {
 
     internal fun backupConfig() = globalDb().webDavConfigDao()
 
+    internal suspend fun backupCounts(parts: Set<BackupPart>): Map<String, Map<BackupPart, Int>> {
+        awaitInitialized()
+        return registryDb.accountDao().getActive().associate { account ->
+            val db = dbFor(account.id)
+            val counts = buildMap {
+                if (Settings in parts) put(Settings, SETTING_KEYS.size)
+                if (Bookmarks in parts) put(Bookmarks, db.bookmarkDao().countActive())
+                if (Profile in parts) put(Profile, 1)
+                if (Userscripts in parts) put(Userscripts, db.userscriptDao().count())
+                if (Home in parts) {
+                    val wallpapersCount = getCurrentSettings(account.id).wallpapers.count { it.value.fileName != null }
+                    put(Home, db.quickDialDao().countActive() + wallpapersCount)
+                }
+                if (History in parts) put(History, db.historyDao().count())
+                if (Tabs in parts) put(Tabs, backups.readTabs?.invoke(account.id)?.size ?: db.sessionTabDao().count())
+                if (Vault in parts && db.settingDao().getByKey("password_vault_v1") != null) put(Vault, 1)
+            }
+            account.id to counts
+        }
+    }
+
     internal suspend fun backupAccounts(parts: Set<BackupPart>): List<BackupAccount> {
         awaitInitialized()
         return registryDb.accountDao().getAll().map { account ->
@@ -1054,9 +1087,32 @@ class YuukaRepository(context: Context) {
             val baseline = old?.takeIf { it.record.deletedAt == null }?.data ?: buildLocalSnapshot(id, account.parts)
             settingsMutex.withLock {
                 val db = dbFor(id)
+                val avatarWrite = if (Profile in account.parts &&
+                    (account.data.profile != baseline.profile || !account.data.avatarBytes.contentEquals(baseline.avatarBytes))
+                ) {
+                    val name = account.data.profile.avatarFileName
+                    if (name != null) writeImage(resolveSafeAvatarFile(name, id), requireNotNull(account.data.avatarBytes))
+                    else baseline.profile.avatarFileName?.let { getAvatarFile(it, id)?.delete() }
+                    true
+                } else false
+                val wallpaperUpdates = if (Home in account.parts) {
+                    val current = getCurrentSettings(id)
+                    val updated = current.wallpapers.toMutableMap()
+                    for (slot in account.data.wallpapers.keys + baseline.wallpapers.keys) {
+                        val before = baseline.wallpapers[slot]
+                        val image = account.data.wallpapers[slot]
+                        if (image == before || current.wallpapers[slot]?.updatedAt != before?.meta?.updatedAt) continue
+                        val meta = image?.meta ?: HomeWallpaperSyncPayload(null, 0, slot)
+                        image?.bytes?.let { writeImage(resolveSafeWallpaperFile(slot.fileName, id), it) }
+                        updated[slot] = HomeWallpaper(meta.fileName, meta.updatedAt, meta.opacity)
+                        wallpaperSource(id, slot).delete()
+                        if (meta.fileName == null) getWallpaperFile(current.wallpapers[slot]?.fileName, id)?.delete()
+                    }
+                    if (updated != current.wallpapers) current to updated else null
+                } else null
                 db.withTransaction {
-                    applySyncedSnapshot(id, account.data, account.parts, baseline)
-                    account.vault?.let { passwords.importSealed(id, it) }
+                    applySyncedSnapshot(id, account.data, account.parts, baseline, avatarWrite, wallpaperUpdates)
+                    account.vault?.let { passwords.importSealed(id, it, verified = true) }
                     if (Tabs in account.parts && getCurrentSettings(id).startupMode == StartupMode.Restore) {
                         db.sessionTabDao().replace(account.tabs)
                     }
@@ -1146,6 +1202,8 @@ class YuukaRepository(context: Context) {
         snapshot: WebDavSyncSnapshot,
         parts: Set<BackupPart>,
         previous: WebDavSyncSnapshot,
+        avatarUpdated: Boolean,
+        wallpaperUpdates: Pair<BrowserSettings, Map<WallpaperSlot, HomeWallpaper>>?,
     ) {
         val db = dbFor(accountId)
         if (Settings in parts) {
@@ -1163,19 +1221,13 @@ class YuukaRepository(context: Context) {
             if (current != previous.bookmarks) throw BackupConflictException()
             db.bookmarkDao().replaceAll(snapshot.bookmarks)
         }
-        if (Profile in parts && (snapshot.profile != previous.profile || !snapshot.avatarBytes.contentEquals(previous.avatarBytes))) {
-            val name = snapshot.profile.avatarFileName
-            if (name != null) {
-                writeImage(resolveSafeAvatarFile(name, accountId), requireNotNull(snapshot.avatarBytes))
-            } else {
-                previous.profile.avatarFileName?.let { getAvatarFile(it, accountId)?.delete() }
-            }
+        if (avatarUpdated) {
             db.userProfileDao().upsert(
                 UserProfileEntity(
                     id = 1,
                     nickname = snapshot.profile.nickname.ifBlank { "Yuuka" },
                     bio = snapshot.profile.bio,
-                    avatarFileName = name,
+                    avatarFileName = snapshot.profile.avatarFileName,
                     updatedAt = snapshot.profile.updatedAt,
                 ),
             )
@@ -1187,20 +1239,8 @@ class YuukaRepository(context: Context) {
         if (Home in parts) {
             db.quickDialDao().applySync(previous.quickDials, snapshot.quickDials)
             db.settingDao().upsert(SettingEntity(KEY_QUICK_DIAL_SEEDED, "true"))
-            val current = getCurrentSettings(accountId)
-            val updated = current.wallpapers.toMutableMap()
-            for (slot in snapshot.wallpapers.keys + previous.wallpapers.keys) {
-                val before = previous.wallpapers[slot]
-                val image = snapshot.wallpapers[slot]
-                if (image == before || current.wallpapers[slot]?.updatedAt != before?.meta?.updatedAt) continue
-                val meta = image?.meta ?: HomeWallpaperSyncPayload(null, 0, slot)
-                image?.bytes?.let { writeImage(resolveSafeWallpaperFile(slot.fileName, accountId), it) }
-                updated[slot] = HomeWallpaper(meta.fileName, meta.updatedAt, meta.opacity)
-                wallpaperSource(accountId, slot).delete()
-                if (meta.fileName == null) getWallpaperFile(current.wallpapers[slot]?.fileName, accountId)?.delete()
-            }
-            if (updated != current.wallpapers) {
-                persistSettingsDiff(accountId, current, current.copy(wallpapers = updated), System.currentTimeMillis())
+            if (wallpaperUpdates != null) {
+                persistSettingsDiff(accountId, wallpaperUpdates.first, wallpaperUpdates.first.copy(wallpapers = wallpaperUpdates.second), System.currentTimeMillis())
             }
         }
         if (History in parts && snapshot.history != previous.history) {

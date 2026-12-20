@@ -19,20 +19,31 @@ class SecretCrypto private constructor(private val alias: String) {
         private const val GCM_TAG_BITS = 128
     }
 
+    private val keyCache = java.util.concurrent.ConcurrentHashMap<String, SecretKey>()
+
     fun encrypt(plain: String): String {
         if (plain.isEmpty()) return ""
         return try {
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-            val iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
-            val encrypted = Base64.encodeToString(
-                cipher.doFinal(plain.toByteArray(Charsets.UTF_8)),
-                Base64.NO_WRAP,
-            )
-            "$FORMAT_PREFIX:$iv:$encrypted"
+            encryptWith(getOrCreateKey(), plain)
         } catch (_: Throwable) {
-            ""
+            keyCache.remove(alias)
+            try {
+                encryptWith(getOrCreateKey(), plain)
+            } catch (_: Throwable) {
+                ""
+            }
         }
+    }
+
+    private fun encryptWith(key: SecretKey, plain: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
+        val encrypted = Base64.encodeToString(
+            cipher.doFinal(plain.toByteArray(Charsets.UTF_8)),
+            Base64.NO_WRAP,
+        )
+        return "$FORMAT_PREFIX:$iv:$encrypted"
     }
 
     fun decrypt(cipherText: String): String {
@@ -41,21 +52,32 @@ class SecretCrypto private constructor(private val alias: String) {
         if (parts.size != 3 || parts[0] != FORMAT_PREFIX) return ""
         return try {
             val key = getExistingKey() ?: return ""
-            val iv = Base64.decode(parts[1], Base64.NO_WRAP)
-            val payload = Base64.decode(parts[2], Base64.NO_WRAP)
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-            String(cipher.doFinal(payload), Charsets.UTF_8)
+            decryptWith(key, parts[1], parts[2])
         } catch (_: Throwable) {
-            ""
+            keyCache.remove(alias)
+            try {
+                val key = getExistingKey() ?: return ""
+                decryptWith(key, parts[1], parts[2])
+            } catch (_: Throwable) {
+                ""
+            }
         }
+    }
+
+    private fun decryptWith(key: SecretKey, ivEncoded: String, payloadEncoded: String): String {
+        val iv = Base64.decode(ivEncoded, Base64.NO_WRAP)
+        val payload = Base64.decode(payloadEncoded, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        return String(cipher.doFinal(payload), Charsets.UTF_8)
     }
 
     @Synchronized
     private fun getExistingKey(): SecretKey? {
+        keyCache[alias]?.let { return it }
         val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
         val entry = keyStore.getEntry(alias, null) as? KeyStore.SecretKeyEntry
-        return entry?.secretKey
+        return entry?.secretKey?.also { keyCache[alias] = it }
     }
 
     @Synchronized
@@ -72,6 +94,6 @@ class SecretCrypto private constructor(private val alias: String) {
             .setRandomizedEncryptionRequired(true)
             .build()
         generator.init(spec)
-        return generator.generateKey()
+        return generator.generateKey().also { keyCache[alias] = it }
     }
 }
