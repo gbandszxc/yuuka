@@ -134,6 +134,8 @@ fun BrowserWorkspace(
     var tabSwitcherVisible by remember { mutableStateOf(false) }
     var siteVisible by remember(activeTab?.id, activeTab?.url) { mutableStateOf(false) }
     var menuSheetVisible by remember { mutableStateOf(false) }
+    var menuSheetClosing by remember { mutableStateOf(false) }
+    var menuOpenRequest by remember { mutableIntStateOf(0) }
     var findBarVisible by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
     var readerVisible by remember { mutableStateOf(false) }
@@ -154,14 +156,19 @@ fun BrowserWorkspace(
         }
     }
 
-    val anyModalOpen = omniboxVisible ||
-        tabSwitcherVisible ||
-        menuSheetVisible || siteVisible ||
+    val otherModalOpen = omniboxVisible ||
+        tabSwitcherVisible || siteVisible ||
         readerVisible ||
         devToolsVisible ||
         clearDataVisible ||
         state.pendingLinkContext != null ||
         state.pendingJsDialog != null
+    val menuBackdropProgress by animateFloatAsState(
+        targetValue = if (menuSheetVisible && !menuSheetClosing) 1f else 0f,
+        animationSpec = motion.effectsTween(180),
+        label = "menu-backdrop",
+    )
+    val anyModalOpen = otherModalOpen || menuSheetVisible
     val chromeModalOpen = omniboxVisible ||
         tabSwitcherVisible ||
         siteVisible ||
@@ -205,7 +212,7 @@ fun BrowserWorkspace(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .yuukaModalBackdropBlur(anyModalOpen),
+                .yuukaModalBackdropBlur(if (otherModalOpen) 1f else menuBackdropProgress),
         ) {
             var pullProgress by remember { mutableStateOf(0f) }
             AndroidView(
@@ -288,7 +295,10 @@ fun BrowserWorkspace(
                             actions.onCaptureThumbnail()
                             tabSwitcherVisible = true
                         },
-                        onOpenMenu = { menuSheetVisible = true },
+                        onOpenMenu = {
+                            menuSheetVisible = true
+                            menuOpenRequest++
+                        },
                     )
                 }
             } else {
@@ -313,7 +323,10 @@ fun BrowserWorkspace(
                             tabSwitcherVisible = true
                         },
                         onOpenSite = { siteVisible = true },
-                        onOpenMenu = { menuSheetVisible = true },
+                        onOpenMenu = {
+                            menuSheetVisible = true
+                            menuOpenRequest++
+                        },
                     )
                 }
             }
@@ -376,9 +389,11 @@ fun BrowserWorkspace(
 
         BrowserMenuSheet(
             visible = menuSheetVisible,
+            openRequest = menuOpenRequest,
             state = state,
             actions = actions,
             onDismiss = { menuSheetVisible = false },
+            onClosingChanged = { menuSheetClosing = it },
             onOpenFindInPage = { findBarVisible = true },
             onOpenReader = {
                 readerVisible = true

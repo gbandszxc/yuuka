@@ -85,6 +85,7 @@ import com.github.gbandszxc.yuuka.userscript.RegisteredMenuCommand
 import kotlin.math.roundToInt
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private data class MenuActionSpec(
@@ -100,9 +101,11 @@ private data class MenuActionSpec(
 @Composable
 fun BrowserMenuSheet(
     visible: Boolean,
+    openRequest: Int,
     state: BrowserWorkspaceState,
     actions: BrowserWorkspaceActions,
     onDismiss: () -> Unit,
+    onClosingChanged: (Boolean) -> Unit,
     onOpenFindInPage: () -> Unit,
     onOpenReader: () -> Unit,
     onOpenDevTools: (initialTab: Int) -> Unit,
@@ -120,25 +123,34 @@ fun BrowserMenuSheet(
     val blockedCount = tab?.blockedAdsCount ?: 0
     var showCustomizeDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var closeJob by remember(tab?.id) { mutableStateOf<Job?>(null) }
     var sheetVisible by remember(tab?.id) { mutableStateOf(visible) }
     var closing by remember(tab?.id) { mutableStateOf(false) }
-    LaunchedEffect(visible) {
+    LaunchedEffect(visible, openRequest) {
         if (visible) {
+            closeJob?.cancel()
+            closeJob = null
             sheetVisible = true
             closing = false
+            onClosingChanged(false)
         } else if (!closing) {
             sheetVisible = false
+            onClosingChanged(false)
         }
     }
     fun collapse() {
         if (!visible || closing) return
         closing = true
-        onDismiss()
-        scope.launch {
+        onClosingChanged(true)
+        closeJob?.cancel()
+        closeJob = scope.launch {
+            sheetVisible = false
             val closeDelay = if (motion.systemAnimationsEnabled) motion.effectsDuration(300) + 80 else 0
             delay(closeDelay.toLong())
-            sheetVisible = false
             closing = false
+            onClosingChanged(false)
+            onDismiss()
+            closeJob = null
         }
     }
 
@@ -338,6 +350,7 @@ fun BrowserMenuSheet(
         enterScale = if (state.isCompactWidth) 0.82f else 0.88f,
         exitScale = if (state.isCompactWidth) 0.82f else 0.88f,
         slideOffsetRatioX = if (state.isCompactWidth) 0.12f else 0.08f,
+        interactive = !closing,
     ) {
         AnimatedContent(
             targetState = showScripts && groups.isNotEmpty(),

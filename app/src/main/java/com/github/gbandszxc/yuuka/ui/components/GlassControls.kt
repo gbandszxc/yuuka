@@ -924,6 +924,7 @@ fun GlassAnchoredSheet(
     enterScale: Float = 0.88f,
     exitScale: Float = 0.88f,
     slideOffsetRatioX: Float = 0f,
+    interactive: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalYuukaColors.current
@@ -939,6 +940,7 @@ fun GlassAnchoredSheet(
                     .fillMaxSize()
                     .background(colors.scrim)
                     .clickable(
+                        enabled = interactive,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = onDismiss,
@@ -962,6 +964,7 @@ fun GlassAnchoredSheet(
                     )
                     .clip(YuukaShapes.sheet)
                     .clickable(
+                        enabled = interactive,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {},

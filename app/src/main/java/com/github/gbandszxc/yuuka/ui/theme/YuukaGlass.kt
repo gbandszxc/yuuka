@@ -141,6 +141,9 @@ fun Modifier.yuukaCanvasBackdrop(): Modifier {
 fun Modifier.yuukaModalBackdropBlur(blurred: Boolean): Modifier =
     if (blurred) this.blur(18.dp) else this
 
+fun Modifier.yuukaModalBackdropBlur(progress: Float): Modifier =
+    if (progress > 0f) this.blur(18.dp * progress.coerceIn(0f, 1f)) else this
+
 @Composable
 fun Modifier.yuukaTopSystemInsets(): Modifier =
     windowInsetsPadding(
