@@ -68,62 +68,42 @@ object BookmarkHtmlCodec {
         var activeLinkCreatedAt = defaultCreatedAtMillis
         var activeFolderCreatedAt = defaultCreatedAtMillis
 
+        fun flushPendingFolder() {
+            val pf = pendingFolder ?: return
+            pendingFolder = null
+            stack.last().children.add(BookmarkNode(pf.title, null, isFolder = true, createdAt = pf.createdAt))
+        }
+
+        fun popFolderFrame() {
+            val frame = stack.removeLast()
+            if (frame.title != null) {
+                stack.last().children.add(
+                    BookmarkNode(frame.title, null, isFolder = true, createdAt = frame.createdAt, children = frame.children.toList()),
+                )
+            } else {
+                stack.last().children.addAll(frame.children)
+            }
+        }
+
         fun flushActiveCapture() {
             when (captureMode) {
                 CaptureMode.LINK -> {
                     val href = activeLinkHref
                     if (href != null) {
-                        pendingFolder?.let { pf ->
-                            pendingFolder = null
-                            stack.last().children.add(
-                                BookmarkNode(
-                                    title = pf.title,
-                                    url = null,
-                                    isFolder = true,
-                                    createdAt = pf.createdAt,
-                                ),
-                            )
-                        }
-                        val title = unescapeHtml(captureBuffer.toString())
-                            .trim()
-                            .ifEmpty { href }
-                        stack.last().children.add(
-                            BookmarkNode(
-                                title = title,
-                                url = href,
-                                isFolder = false,
-                                createdAt = activeLinkCreatedAt,
-                            ),
-                        )
+                        flushPendingFolder()
+                        val title = unescapeHtml(captureBuffer.toString()).trim().ifEmpty { href }
+                        stack.last().children.add(BookmarkNode(title, href, isFolder = false, createdAt = activeLinkCreatedAt))
                     }
                     activeLinkHref = null
                 }
                 CaptureMode.FOLDER_TITLE -> {
-                    val title = unescapeHtml(captureBuffer.toString())
-                        .trim()
-                        .ifEmpty { "Untitled" }
-                    pendingFolder = PendingFolder(
-                        title = title,
-                        createdAt = activeFolderCreatedAt,
-                    )
+                    val title = unescapeHtml(captureBuffer.toString()).trim().ifEmpty { "Untitled" }
+                    pendingFolder = PendingFolder(title, activeFolderCreatedAt)
                 }
                 CaptureMode.NONE -> Unit
             }
             captureBuffer.clear()
             captureMode = CaptureMode.NONE
-        }
-
-        fun flushPendingFolder() {
-            val pf = pendingFolder ?: return
-            pendingFolder = null
-            stack.last().children.add(
-                BookmarkNode(
-                    title = pf.title,
-                    url = null,
-                    isFolder = true,
-                    createdAt = pf.createdAt,
-                ),
-            )
         }
 
         for (token in tokenize(html)) {
@@ -209,22 +189,7 @@ object BookmarkHtmlCodec {
                         "dl" -> {
                             flushActiveCapture()
                             flushPendingFolder()
-                            if (stack.size > 1) {
-                                val frame = stack.removeLast()
-                                if (frame.title != null) {
-                                    stack.last().children.add(
-                                        BookmarkNode(
-                                            title = frame.title,
-                                            url = null,
-                                            isFolder = true,
-                                            createdAt = frame.createdAt,
-                                            children = frame.children.toList(),
-                                        ),
-                                    )
-                                } else {
-                                    stack.last().children.addAll(frame.children)
-                                }
-                            }
+                            if (stack.size > 1) popFolderFrame()
                         }
                         "h3" -> {
                             if (captureMode == CaptureMode.FOLDER_TITLE) {
@@ -246,22 +211,7 @@ object BookmarkHtmlCodec {
 
         flushActiveCapture()
         flushPendingFolder()
-        while (stack.size > 1) {
-            val frame = stack.removeLast()
-            if (frame.title != null) {
-                stack.last().children.add(
-                    BookmarkNode(
-                        title = frame.title,
-                        url = null,
-                        isFolder = true,
-                        createdAt = frame.createdAt,
-                        children = frame.children.toList(),
-                    ),
-                )
-            } else {
-                stack.last().children.addAll(frame.children)
-            }
-        }
+        while (stack.size > 1) popFolderFrame()
 
         val roots = stack.first().children.toList()
         if (roots.size == 1 && roots[0].isFolder && roots[0].children.isNotEmpty()) {

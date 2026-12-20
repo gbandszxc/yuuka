@@ -410,9 +410,6 @@ class UserscriptRuntimeBridge(
         }
     }
 
-    fun onPageStarted(tabId: String) {
-    }
-
     fun clearMenuCommands(tabId: String) {
         _menuCommandsByTab.update { current ->
             if (tabId in current) current - tabId else current

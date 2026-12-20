@@ -265,43 +265,29 @@ class YuukaRepository(context: Context) {
         }
     }
 
-    suspend fun saveSettings(settings: BrowserSettings) {
-        val accountId = _activeAccountId.value
-        settingsMutex.withLock {
-            val current = getCurrentSettings(accountId)
-            val timestamp = if (settings.updatedAt > 0L) settings.updatedAt else System.currentTimeMillis()
-            persistSettingsDiff(accountId, current, settings, timestamp)
-        }
-    }
+    fun observeActiveBookmarks(): Flow<List<BookmarkEntity>> = observeCurrent { it.bookmarkDao().observeActive() }
 
-    fun observeActiveBookmarks(): Flow<List<BookmarkEntity>> {
-        return activeAccountId.flatMapLatest { accountId ->
-            dbFor(accountId).bookmarkDao().observeActive()
-        }
-    }
+    private fun <T> observeCurrent(block: (YuukaDatabase) -> Flow<T>): Flow<T> =
+        activeAccountId.flatMapLatest { block(dbFor(it)) }
 
-    fun observeAllBookmarks(): Flow<List<BookmarkEntity>> {
-        return activeAccountId.flatMapLatest { accountId ->
-            dbFor(accountId).bookmarkDao().observeAll()
-        }
-    }
-
-    suspend fun addBookmark(
+    private suspend fun addBookmarkNode(
         title: String,
-        url: String,
-        parentId: String? = null,
-        faviconUrl: String? = null,
+        url: String?,
+        isFolder: Boolean,
+        parentId: String?,
+        faviconUrl: String?,
     ): BookmarkEntity {
         val dao = dbFor().bookmarkDao()
         val now = System.currentTimeMillis()
-        val siblings = dao.getActiveByParent(parentId)
-        val nextPos = (siblings.maxOfOrNull { it.position } ?: -1) + 1
+        val nextPos = (dao.getActiveByParent(parentId).maxOfOrNull { it.position } ?: -1) + 1
         val entity = BookmarkEntity(
             id = UUID.randomUUID().toString(),
             parentId = parentId,
-            title = title.trim().ifEmpty { url.trim() },
-            url = url.trim(),
-            isFolder = false,
+            title = title.trim().ifEmpty {
+                if (isFolder) appContext.getString(R.string.repo_new_folder) else url.orEmpty().trim()
+            },
+            url = if (isFolder) null else url?.trim(),
+            isFolder = isFolder,
             position = nextPos,
             faviconUrl = faviconUrl,
             createdAt = now,
@@ -312,26 +298,15 @@ class YuukaRepository(context: Context) {
         return entity
     }
 
-    suspend fun addFolder(title: String, parentId: String? = null): BookmarkEntity {
-        val dao = dbFor().bookmarkDao()
-        val now = System.currentTimeMillis()
-        val siblings = dao.getActiveByParent(parentId)
-        val nextPos = (siblings.maxOfOrNull { it.position } ?: -1) + 1
-        val entity = BookmarkEntity(
-            id = UUID.randomUUID().toString(),
-            parentId = parentId,
-            title = title.trim().ifEmpty { appContext.getString(R.string.repo_new_folder) },
-            url = null,
-            isFolder = true,
-            position = nextPos,
-            faviconUrl = null,
-            createdAt = now,
-            updatedAt = now,
-            deletedAt = null,
-        )
-        dao.upsert(entity)
-        return entity
-    }
+    suspend fun addBookmark(
+        title: String,
+        url: String,
+        parentId: String? = null,
+        faviconUrl: String? = null,
+    ): BookmarkEntity = addBookmarkNode(title, url, isFolder = false, parentId = parentId, faviconUrl = faviconUrl)
+
+    suspend fun addFolder(title: String, parentId: String? = null): BookmarkEntity =
+        addBookmarkNode(title, url = null, isFolder = true, parentId = parentId, faviconUrl = null)
 
     suspend fun updateBookmark(id: String, title: String, url: String?, parentId: String?): Boolean =
         dbFor().bookmarkDao().updateBookmarks(setOf(id), parentId, title, url)
@@ -351,12 +326,6 @@ class YuukaRepository(context: Context) {
 
     suspend fun deleteBookmarks(ids: Set<String>) {
         dbFor().bookmarkDao().deleteBookmarks(ids)
-    }
-
-    suspend fun isBookmarked(url: String): Boolean {
-        val trimmed = url.trim()
-        if (trimmed.isEmpty()) return false
-        return dbFor().bookmarkDao().getActiveByUrl(trimmed).isNotEmpty()
     }
 
     suspend fun importBookmarksHtml(html: String, targetParentId: String? = null): Int {
@@ -388,18 +357,8 @@ class YuukaRepository(context: Context) {
         return BookmarkHtmlCodec.serialize(tree)
     }
 
-    fun observeHistory(limit: Int = HistoryEntity.LIMIT): Flow<List<HistoryEntity>> {
-        return activeAccountId.flatMapLatest { accountId ->
-            dbFor(accountId).historyDao().observeRecent(limit)
-        }
-    }
-
-    fun searchHistory(query: String, limit: Int = 100): Flow<List<HistoryEntity>> {
-        val trimmed = query.trim()
-        return activeAccountId.flatMapLatest { accountId ->
-            dbFor(accountId).historyDao().search(trimmed, limit)
-        }
-    }
+    fun observeHistory(limit: Int = HistoryEntity.LIMIT): Flow<List<HistoryEntity>> =
+        observeCurrent { it.historyDao().observeRecent(limit) }
 
     private val historyInsertCounter = java.util.concurrent.atomic.AtomicInteger(0)
 
@@ -478,7 +437,7 @@ class YuukaRepository(context: Context) {
         val target = site?.toString() ?: url.trim()
         val item = QuickDialEntity(
             id = id ?: UUID.randomUUID().toString(),
-            title = title.trim().ifEmpty { HomeQuickDialPresets.byUrl(target)?.title ?: site?.host ?: target },
+            title = title.trim().ifEmpty { HomeQuickDialPresets.byUrl(target)?.titleRes?.let(appContext::getString) ?: site?.host ?: target },
             url = target,
             position = previous?.position ?: ((dao.getActive().maxOfOrNull { it.position } ?: -1) + 1),
             updatedAt = System.currentTimeMillis(),
@@ -545,17 +504,7 @@ class YuukaRepository(context: Context) {
         }
     }
 
-    fun observeUserscripts(): Flow<List<UserscriptEntity>> {
-        return activeAccountId.flatMapLatest { accountId ->
-            dbFor(accountId).userscriptDao().observeAll()
-        }
-    }
-
-    fun observeEnabledUserscripts(): Flow<List<UserscriptEntity>> {
-        return activeAccountId.flatMapLatest { accountId ->
-            dbFor(accountId).userscriptDao().observeEnabled()
-        }
-    }
+    fun observeUserscripts(): Flow<List<UserscriptEntity>> = observeCurrent { it.userscriptDao().observeAll() }
 
     suspend fun getUserscripts(): List<UserscriptEntity> {
         return dbFor().userscriptDao().getAll()
@@ -567,10 +516,6 @@ class YuukaRepository(context: Context) {
 
     suspend fun getUserscript(id: String): UserscriptEntity? {
         return dbFor().userscriptDao().getById(id)
-    }
-
-    suspend fun findUserscript(name: String, namespace: String): UserscriptEntity? {
-        return dbFor().userscriptDao().findByNameAndNamespace(name, namespace)
     }
 
     suspend fun saveUserscript(script: UserscriptEntity) {
@@ -591,12 +536,6 @@ class YuukaRepository(context: Context) {
         }
     }
 
-    fun observeUserscriptValues(scriptId: String): Flow<List<UserscriptValueEntity>> {
-        return activeAccountId.flatMapLatest { accountId ->
-            dbFor(accountId).userscriptValueDao().observeByScript(scriptId)
-        }
-    }
-
     suspend fun getUserscriptValues(scriptId: String): Map<String, String> {
         return dbFor().userscriptValueDao().getByScript(scriptId)
             .associate { it.key to it.valueJson }
@@ -607,10 +546,6 @@ class YuukaRepository(context: Context) {
         return dbFor().userscriptValueDao().getByScripts(scriptIds)
             .groupBy { it.scriptId }
             .mapValues { (_, list) -> list.associate { it.key to it.valueJson } }
-    }
-
-    suspend fun getUserscriptValue(scriptId: String, key: String): String? {
-        return dbFor().userscriptValueDao().getValue(scriptId, key)?.valueJson
     }
 
     suspend fun setUserscriptValue(scriptId: String, key: String, valueJson: String) {
@@ -627,16 +562,6 @@ class YuukaRepository(context: Context) {
         dbFor().userscriptValueDao().deleteValue(scriptId, key)
     }
 
-    suspend fun clearUserscriptValues(scriptId: String) {
-        dbFor().userscriptValueDao().deleteByScript(scriptId)
-    }
-
-    fun observeUserscriptResources(scriptId: String): Flow<List<UserscriptResourceEntity>> {
-        return activeAccountId.flatMapLatest { accountId ->
-            dbFor(accountId).userscriptResourceDao().observeByScript(scriptId)
-        }
-    }
-
     suspend fun getUserscriptResources(scriptId: String): List<UserscriptResourceEntity> {
         return dbFor().userscriptResourceDao().getByScript(scriptId)
     }
@@ -644,12 +569,6 @@ class YuukaRepository(context: Context) {
     suspend fun getUserscriptResourcesBatch(scriptIds: List<String>): Map<String, List<UserscriptResourceEntity>> {
         if (scriptIds.isEmpty()) return emptyMap()
         return dbFor().userscriptResourceDao().getByScripts(scriptIds).groupBy { it.scriptId }
-    }
-
-    suspend fun saveUserscriptResources(resources: List<UserscriptResourceEntity>) {
-        if (resources.isNotEmpty()) {
-            dbFor().userscriptResourceDao().upsertAll(resources)
-        }
     }
 
     suspend fun replaceUserscriptResources(scriptId: String, resources: List<UserscriptResourceEntity>) {
@@ -674,10 +593,6 @@ class YuukaRepository(context: Context) {
         dbFor(account).downloadDao().upsert(download)
     }
 
-    suspend fun getDownload(id: String): DownloadEntity? {
-        return dbFor().downloadDao().getById(id)
-    }
-
     suspend fun deleteDownload(id: String, account: String) {
         dbFor(account).downloadDao().deleteById(id)
     }
@@ -692,69 +607,36 @@ class YuukaRepository(context: Context) {
         }
     }
 
-    fun observePluginStates(): Flow<List<PluginStateEntity>> {
-        return activeAccountId.flatMapLatest { accountId ->
-            dbFor(accountId).pluginStateDao().observeAll()
-        }
-    }
+    fun observePluginStates(): Flow<List<PluginStateEntity>> = observeCurrent { it.pluginStateDao().observeAll() }
 
-    fun observePluginEnabled(pluginId: String): Flow<Boolean> {
-        return activeAccountId.flatMapLatest { accountId ->
-            dbFor(accountId).pluginStateDao().observeAll().map { states ->
-                states.firstOrNull { it.pluginId == pluginId }?.enabled ?: false
-            }
-        }
-    }
-
-    suspend fun isPluginEnabled(pluginId: String): Boolean {
-        return dbFor().pluginStateDao().getById(pluginId)?.enabled ?: false
-    }
-
-    suspend fun getPluginState(pluginId: String): PluginStateEntity {
-        return dbFor().pluginStateDao().getById(pluginId) ?: PluginStateEntity(
-            pluginId = pluginId,
-            enabled = false,
-            configJson = "{}",
-        )
-    }
-
-    suspend fun setPluginEnabled(pluginId: String, enabled: Boolean) {
+    private suspend fun updatePluginState(pluginId: String, transform: (PluginStateEntity) -> PluginStateEntity) {
         val dao = dbFor().pluginStateDao()
         val current = dao.getById(pluginId) ?: PluginStateEntity(pluginId, false, "{}")
-        dao.upsert(current.copy(enabled = enabled))
+        dao.upsert(transform(current))
     }
 
-    suspend fun updatePluginConfig(pluginId: String, configJson: String) {
-        val dao = dbFor().pluginStateDao()
-        val current = dao.getById(pluginId) ?: PluginStateEntity(pluginId, false, "{}")
-        dao.upsert(current.copy(configJson = configJson))
+    suspend fun setPluginEnabled(pluginId: String, enabled: Boolean) =
+        updatePluginState(pluginId) { it.copy(enabled = enabled) }
+
+    suspend fun updatePluginConfig(pluginId: String, configJson: String) =
+        updatePluginState(pluginId) { it.copy(configJson = configJson) }
+
+    fun observeUserProfile(): Flow<UserProfile> = activeAccountId.flatMapLatest { accountId ->
+        dbFor(accountId).userProfileDao().observe().map { entity -> mapEntityToProfile(entity, accountId) }
     }
 
-    fun observeUserProfile(): Flow<UserProfile> {
-        return activeAccountId.flatMapLatest { accountId ->
-            dbFor(accountId).userProfileDao().observe().map { entity -> mapEntityToProfile(entity, accountId) }
-        }
-    }
-
-    suspend fun getUserProfile(accountId: String = _activeAccountId.value): UserProfile {
-        return mapEntityToProfile(dbFor(accountId).userProfileDao().get(), accountId)
-    }
-
-    suspend fun updateUserProfile(nickname: String) {
-        ensureInitialized()
-        val accountId = _activeAccountId.value
+    private suspend fun updateProfileRecord(
+        accountId: String,
+        nicknameTransform: (UserProfileEntity?) -> String = { it?.nickname ?: "Yuuka" },
+        avatarTransform: (UserProfileEntity?) -> String? = { it?.avatarFileName },
+    ) {
         val existing = dbFor(accountId).userProfileDao().get()
         val now = System.currentTimeMillis()
-        val cleanNickname = nickname.trim().ifEmpty { "Yuuka" }
+        val cleanNickname = nicknameTransform(existing).trim().ifEmpty { "Yuuka" }
         val cleanBio = existing?.bio.orEmpty()
+        val nextAvatar = avatarTransform(existing)
         dbFor(accountId).userProfileDao().upsert(
-            UserProfileEntity(
-                id = 1,
-                nickname = cleanNickname,
-                bio = cleanBio,
-                avatarFileName = existing?.avatarFileName,
-                updatedAt = now,
-            ),
+            UserProfileEntity(id = 1, nickname = cleanNickname, bio = cleanBio, avatarFileName = nextAvatar, updatedAt = now),
         )
         val regAcc = registryDb.accountDao().getById(accountId)
         registryDb.accountDao().upsert(
@@ -762,7 +644,7 @@ class YuukaRepository(context: Context) {
                 id = accountId,
                 nickname = cleanNickname,
                 bio = cleanBio,
-                avatarFileName = existing?.avatarFileName,
+                avatarFileName = nextAvatar,
                 position = regAcc?.position ?: 0,
                 createdAt = regAcc?.createdAt ?: now,
                 updatedAt = now,
@@ -771,42 +653,22 @@ class YuukaRepository(context: Context) {
         )
     }
 
+    suspend fun updateUserProfile(nickname: String) {
+        ensureInitialized()
+        updateProfileRecord(_activeAccountId.value, nicknameTransform = { nickname })
+    }
+
     suspend fun saveAvatarBytes(bytes: ByteArray, fileName: String = DEFAULT_AVATAR_NAME): String {
         ensureInitialized()
         val accountId = _activeAccountId.value
         return withContext(Dispatchers.IO) {
             val safeName = sanitizeAvatarFileName(fileName)
-            val target = resolveSafeAvatarFile(safeName, accountId)
             val existing = dbFor(accountId).userProfileDao().get()
             if (existing?.avatarFileName != null && existing.avatarFileName != safeName) {
                 runCatching { resolveSafeAvatarFile(existing.avatarFileName, accountId).delete() }
             }
-            target.writeBytes(bytes)
-            val now = System.currentTimeMillis()
-            val cleanNickname = existing?.nickname ?: "Yuuka"
-            val cleanBio = existing?.bio ?: ""
-            dbFor(accountId).userProfileDao().upsert(
-                UserProfileEntity(
-                    id = 1,
-                    nickname = cleanNickname,
-                    bio = cleanBio,
-                    avatarFileName = safeName,
-                    updatedAt = now,
-                ),
-            )
-            val regAcc = registryDb.accountDao().getById(accountId)
-            registryDb.accountDao().upsert(
-                AccountEntity(
-                    id = accountId,
-                    nickname = cleanNickname,
-                    bio = cleanBio,
-                    avatarFileName = safeName,
-                    position = regAcc?.position ?: 0,
-                    createdAt = regAcc?.createdAt ?: now,
-                    updatedAt = now,
-                    deletedAt = null,
-                ),
-            )
+            resolveSafeAvatarFile(safeName, accountId).writeBytes(bytes)
+            updateProfileRecord(accountId, avatarTransform = { safeName })
             safeName
         }
     }
@@ -819,35 +681,11 @@ class YuukaRepository(context: Context) {
             if (existing?.avatarFileName != null) {
                 runCatching { resolveSafeAvatarFile(existing.avatarFileName, accountId).delete() }
             }
-            val now = System.currentTimeMillis()
-            val cleanNickname = existing?.nickname ?: "Yuuka"
-            val cleanBio = existing?.bio ?: ""
-            dbFor(accountId).userProfileDao().upsert(
-                UserProfileEntity(
-                    id = 1,
-                    nickname = cleanNickname,
-                    bio = cleanBio,
-                    avatarFileName = null,
-                    updatedAt = now,
-                ),
-            )
-            val regAcc = registryDb.accountDao().getById(accountId)
-            registryDb.accountDao().upsert(
-                AccountEntity(
-                    id = accountId,
-                    nickname = cleanNickname,
-                    bio = cleanBio,
-                    avatarFileName = null,
-                    position = regAcc?.position ?: 0,
-                    createdAt = regAcc?.createdAt ?: now,
-                    updatedAt = now,
-                    deletedAt = null,
-                ),
-            )
+            updateProfileRecord(accountId, avatarTransform = { null })
         }
     }
 
-    fun getAvatarFile(
+    private fun getAvatarFile(
         fileName: String? = null,
         accountId: String = _activeAccountId.value,
     ): File? {
@@ -951,40 +789,28 @@ class YuukaRepository(context: Context) {
         )
     }
 
-    suspend fun saveWebDavConfig(
-        presetId: String,
-        serverUrl: String,
-        remotePath: String,
-        username: String,
-        password: String?,
-        syncSettings: Boolean,
-        syncBookmarks: Boolean,
-        syncProfile: Boolean,
-        syncUserscripts: Boolean,
-        syncHome: Boolean = true,
-        syncHistory: Boolean = true,
-    ) = syncMutex.withLock {
+    suspend fun saveWebDavConfig(input: WebDavConfigInput) = syncMutex.withLock {
         val dao = globalDb().webDavConfigDao()
         val existing = dao.get()
         val encryptedPassword = when {
-            password == null -> existing.encryptedPasswordFor(serverUrl, username)
-            password.isEmpty() -> ""
-            else -> SecretCrypto.webDav.encrypt(password)
+            input.password == null -> existing.encryptedPasswordFor(input.serverUrl, input.username)
+            input.password.isEmpty() -> ""
+            else -> SecretCrypto.webDav.encrypt(input.password)
         }
         dao.upsert(
             WebDavConfigEntity(
                 id = 1,
-                presetId = presetId,
-                serverUrl = serverUrl.trim(),
-                remotePath = remotePath.trim().ifEmpty { "Yuuka" },
-                username = username.trim(),
+                presetId = input.presetId,
+                serverUrl = input.serverUrl.trim(),
+                remotePath = input.remotePath.trim().ifEmpty { "Yuuka" },
+                username = input.username.trim(),
                 encryptedPassword = encryptedPassword,
-                syncSettings = syncSettings,
-                syncBookmarks = syncBookmarks,
-                syncProfile = syncProfile,
-                syncUserscripts = syncUserscripts,
-                syncHome = syncHome,
-                syncHistory = syncHistory,
+                syncSettings = input.syncSettings,
+                syncBookmarks = input.syncBookmarks,
+                syncProfile = input.syncProfile,
+                syncUserscripts = input.syncUserscripts,
+                syncHome = input.syncHome,
+                syncHistory = input.syncHistory,
                 lastSyncAt = existing?.lastSyncAt,
                 lastSyncStatus = existing?.lastSyncStatus,
             ),
@@ -1377,42 +1203,9 @@ class YuukaRepository(context: Context) {
         }
     }
 
-    private fun settingsToValueMap(settings: BrowserSettings): Map<String, String> {
-        return mapOf(
-            KEY_APP_LANGUAGE to settings.appLanguage.name,
-            KEY_THEME_MODE to settings.themeMode.name,
-            KEY_MOTION_PRESET to settings.motionPreset.name,
-            KEY_SEARCH_ENGINE to settings.searchEngine.name,
-            KEY_CUSTOM_SEARCH_URL to settings.customSearchUrl,
-            KEY_DEFAULT_UA_MODE to settings.defaultUaMode.name,
-            KEY_CUSTOM_UA to settings.customUa,
-            KEY_TEXT_ZOOM_PERCENT to settings.textZoomPercent.coerceIn(50, 200).toString(),
-            KEY_JAVASCRIPT_ENABLED to settings.javaScriptEnabled.toString(),
-            KEY_ACCEPT_COOKIES to settings.acceptCookies.toString(),
-            KEY_DO_NOT_TRACK to settings.doNotTrack.toString(),
-            KEY_BLOCK_THIRD_PARTY_COOKIES to settings.blockThirdPartyCookies.toString(),
-            KEY_HOME_LOGO_SIZE to settings.homeStyle.logoSize.toString(),
-            KEY_HOME_LOGO_OPACITY to settings.homeStyle.logoOpacity.toString(),
-            KEY_HOME_SEARCH_RADIUS to settings.homeStyle.searchRadius.toString(),
-            KEY_HOME_SEARCH_OPACITY to settings.homeStyle.searchOpacity.toString(),
-            KEY_HOME_SEARCH_HEIGHT to settings.homeStyle.searchHeight.toString(),
-            KEY_HOME_SEARCH_WIDTH to settings.homeStyle.searchWidth.toString(),
-            KEY_HOME_SEARCH_RIM to settings.homeStyle.searchRim.toString(),
-            KEY_HOME_SEARCH_FONT_SIZE to settings.homeStyle.searchFontSize.toString(),
-            KEY_HOME_ICON_SIZE to settings.homeStyle.iconSize.toString(),
-            KEY_HOME_ICON_RADIUS to settings.homeStyle.iconRadius.toString(),
-            KEY_HOME_LABEL_SIZE to settings.homeStyle.labelSize.toString(),
-            KEY_HOME_SHOW_LOGO to settings.homeShowLogo.toString(),
-            KEY_HOME_GRID_COLUMNS to settings.homeGridColumns.coerceIn(4, 6).toString(),
-            KEY_HOME_GRID_ROWS to settings.homeGridRows.coerceIn(3, 4).toString(),
-            KEY_SCRIPT_INTERVAL to settings.scriptCheckInterval.name,
-            KEY_SEARCH_PREVIEW to settings.searchPreview.name,
-            KEY_TAB_LIST_MODE to settings.tabListMode.toString(),
-            KEY_STARTUP_MODE to settings.startupMode.name,
-            KEY_HOME_URL to settings.homeUrl,
-            KEY_HOME_TEXT_COLOR to settings.homeTextColor.name,
-            KEY_MENU_ACTIONS to settings.menuActionIds.joinToString(","),
-        ) + buildMap {
+    private fun settingsToValueMap(settings: BrowserSettings): Map<String, String> =
+        buildMap(SETTING_SPECS.size + settings.wallpapers.size * 4) {
+            for (spec in SETTING_SPECS) put(spec.key, spec.write(settings))
             for ((slot, wall) in settings.wallpapers) {
                 put(KEY_HOME_WALLPAPER_FILE + slot.suffix, wall.fileName.orEmpty())
                 put(KEY_HOME_WALLPAPER_UPDATED_AT + slot.suffix, wall.updatedAt.toString())
@@ -1420,7 +1213,6 @@ class YuukaRepository(context: Context) {
                 put(KEY_LOCAL_WALLPAPER_FRAME + slot.suffix, wall.frame?.encode(wall.updatedAt).orEmpty())
             }
         }
-    }
 
     private fun mapEntitiesToSettings(entities: List<SettingEntity>): BrowserSettings {
         val map = entities.associate { it.key to it.value }
@@ -1438,66 +1230,27 @@ class YuukaRepository(context: Context) {
         val maxTs = SETTING_KEYS.maxOfOrNull { key ->
             map["$SETTING_TS_PREFIX$key"]?.toLongOrNull() ?: 0L
         } ?: 0L
-        val menuIds = if (map.containsKey(KEY_MENU_ACTIONS)) {
-            MenuActionCatalog.sanitize(map[KEY_MENU_ACTIONS].orEmpty())
-        } else {
-            defaults.menuActionIds
-        }
-        return BrowserSettings(
+        val base = defaults.copy(
             sites = entities.filter { it.key.startsWith(SITE_PREFIX) }
                 .associate { it.key.removePrefix(SITE_PREFIX) to SiteSettings.decode(it.value) },
-            appLanguage = enumOrDefault(map[KEY_APP_LANGUAGE], defaults.appLanguage),
-            themeMode = enumOrDefault(map[KEY_THEME_MODE], defaults.themeMode),
-            motionPreset = enumOrDefault(map[KEY_MOTION_PRESET], defaults.motionPreset),
-            searchEngine = enumOrDefault(map[KEY_SEARCH_ENGINE], defaults.searchEngine),
-            customSearchUrl = map[KEY_CUSTOM_SEARCH_URL] ?: defaults.customSearchUrl,
-            defaultUaMode = enumOrDefault(map[KEY_DEFAULT_UA_MODE], defaults.defaultUaMode),
-            customUa = map[KEY_CUSTOM_UA] ?: defaults.customUa,
-            textZoomPercent = (map[KEY_TEXT_ZOOM_PERCENT]?.toIntOrNull() ?: defaults.textZoomPercent)
-                .coerceIn(50, 200),
-            javaScriptEnabled = map[KEY_JAVASCRIPT_ENABLED]?.toBooleanStrictOrNull() ?: defaults.javaScriptEnabled,
-            acceptCookies = map[KEY_ACCEPT_COOKIES]?.toBooleanStrictOrNull() ?: defaults.acceptCookies,
-            doNotTrack = map[KEY_DO_NOT_TRACK]?.toBooleanStrictOrNull() ?: defaults.doNotTrack,
-            blockThirdPartyCookies = map[KEY_BLOCK_THIRD_PARTY_COOKIES]?.toBooleanStrictOrNull()
-                ?: defaults.blockThirdPartyCookies,
-            homeStyle = HomeStyle(
-                logoSize = map[KEY_HOME_LOGO_SIZE]?.toIntOrNull()?.coerceIn(32, 96) ?: defaults.homeStyle.logoSize,
-                logoOpacity = map[KEY_HOME_LOGO_OPACITY]?.toIntOrNull()?.coerceIn(0, 100) ?: defaults.homeStyle.logoOpacity,
-                searchRadius = map[KEY_HOME_SEARCH_RADIUS]?.toIntOrNull()?.coerceIn(0, 100) ?: defaults.homeStyle.searchRadius,
-                searchOpacity = map[KEY_HOME_SEARCH_OPACITY]?.toIntOrNull()?.coerceIn(0, 100) ?: defaults.homeStyle.searchOpacity,
-                searchHeight = map[KEY_HOME_SEARCH_HEIGHT]?.toIntOrNull()?.coerceIn(48, 76) ?: defaults.homeStyle.searchHeight,
-                searchWidth = map[KEY_HOME_SEARCH_WIDTH]?.toIntOrNull()?.coerceIn(60, 100) ?: defaults.homeStyle.searchWidth,
-                searchRim = map[KEY_HOME_SEARCH_RIM]?.toIntOrNull()?.coerceIn(0, 30) ?: defaults.homeStyle.searchRim,
-                searchFontSize = map[KEY_HOME_SEARCH_FONT_SIZE]?.toIntOrNull()?.coerceIn(12, 22) ?: defaults.homeStyle.searchFontSize,
-                iconSize = map[KEY_HOME_ICON_SIZE]?.toIntOrNull()?.coerceIn(32, 56) ?: defaults.homeStyle.iconSize,
-                iconRadius = map[KEY_HOME_ICON_RADIUS]?.toIntOrNull()?.coerceIn(0, 100) ?: defaults.homeStyle.iconRadius,
-                labelSize = map[KEY_HOME_LABEL_SIZE]?.toIntOrNull()?.coerceIn(10, 16) ?: defaults.homeStyle.labelSize,
-            ),
-            homeShowLogo = map[KEY_HOME_SHOW_LOGO]?.toBooleanStrictOrNull() ?: defaults.homeShowLogo,
-            homeGridColumns = (map[KEY_HOME_GRID_COLUMNS]?.toIntOrNull() ?: defaults.homeGridColumns)
-                .coerceIn(4, 6),
-            homeGridRows = (map[KEY_HOME_GRID_ROWS]?.toIntOrNull() ?: defaults.homeGridRows)
-                .coerceIn(3, 4),
-            scriptCheckInterval = enumOrDefault(map[KEY_SCRIPT_INTERVAL], defaults.scriptCheckInterval),
-            searchPreview = enumOrDefault(map[KEY_SEARCH_PREVIEW], defaults.searchPreview),
-            tabListMode = map[KEY_TAB_LIST_MODE]?.toBooleanStrictOrNull() ?: defaults.tabListMode,
             startupMode = enumOrDefault(map[KEY_STARTUP_MODE], StartupMode.Restore),
             homeUrl = map[KEY_HOME_URL]?.takeIf { it.isNotBlank() }?.let { QuickDialSite.address(it)?.toString() }.orEmpty(),
             wallpapers = wallpapers,
-            homeTextColor = enumOrDefault(map[KEY_HOME_TEXT_COLOR], defaults.homeTextColor),
-            menuActionIds = menuIds,
             updatedAt = maxTs,
         )
+        return SETTING_SPECS.fold(base) { acc, spec ->
+            map[spec.key]?.let { spec.read(acc, it) } ?: acc
+        }
     }
 
     private fun mapEntitiesToSyncedSettings(entities: List<SettingEntity>): Map<String, SyncedSetting> {
         val map = entities.associate { it.key to it.value }
-        val currentValues = settingsToValueMap(mapEntitiesToSettings(entities))
-        val synced = LinkedHashMap<String, SyncedSetting>(SETTING_KEYS.size)
-        for (key in SETTING_KEYS) {
-            val value = map[key] ?: currentValues[key] ?: continue
-            val ts = map["$SETTING_TS_PREFIX$key"]?.toLongOrNull() ?: 0L
-            synced[key] = SyncedSetting(value = value, updatedAt = ts)
+        val defaults = BrowserSettings()
+        val synced = LinkedHashMap<String, SyncedSetting>(SETTING_SPECS.size)
+        for (spec in SETTING_SPECS) {
+            val value = map[spec.key] ?: spec.write(defaults)
+            val ts = map["$SETTING_TS_PREFIX${spec.key}"]?.toLongOrNull() ?: 0L
+            synced[spec.key] = SyncedSetting(value = value, updatedAt = ts)
         }
         return synced
     }
@@ -1514,23 +1267,13 @@ class YuukaRepository(context: Context) {
         )
     }
 
-    private fun avatarDirFor(accountId: String): File {
-        return if (accountId == AccountIds.DEFAULT) {
-            legacyAvatarDir
-        } else {
-            val accountDir = resolveSafeFile(accountsRootDir, sanitizeFileName(accountId, AccountIds.DEFAULT))
-            File(accountDir, AVATARS_DIR).apply { mkdirs() }
-        }
-    }
+    private fun accountSubDir(accountId: String, dirName: String, legacyDir: File): File =
+        if (accountId == AccountIds.DEFAULT) legacyDir
+        else File(resolveSafeFile(accountsRootDir, sanitizeFileName(accountId, AccountIds.DEFAULT)), dirName).apply { mkdirs() }
 
-    private fun wallpaperDirFor(accountId: String): File {
-        return if (accountId == AccountIds.DEFAULT) {
-            legacyWallpaperDir
-        } else {
-            val accountDir = resolveSafeFile(accountsRootDir, sanitizeFileName(accountId, AccountIds.DEFAULT))
-            File(accountDir, WALLPAPERS_DIR).apply { mkdirs() }
-        }
-    }
+    private fun avatarDirFor(accountId: String): File = accountSubDir(accountId, AVATARS_DIR, legacyAvatarDir)
+
+    private fun wallpaperDirFor(accountId: String): File = accountSubDir(accountId, WALLPAPERS_DIR, legacyWallpaperDir)
 
     private fun sanitizeFileName(raw: String?, fallback: String): String {
         val base = raw?.let { File(it).name }?.trim().orEmpty()
@@ -1573,85 +1316,113 @@ class YuukaRepository(context: Context) {
         private const val KEY_QUICK_DIAL_SEEDED = "internal.quick_dial_seeded"
         private const val SETTING_TS_PREFIX = "settings_ts."
 
-        private const val KEY_APP_LANGUAGE = "settings.app_language"
-        private const val KEY_THEME_MODE = "settings.theme_mode"
-        private const val KEY_MOTION_PRESET = "settings.motion_preset"
-        private const val KEY_SEARCH_ENGINE = "settings.search_engine"
-        private const val KEY_CUSTOM_SEARCH_URL = "settings.custom_search_url"
-        private const val KEY_DEFAULT_UA_MODE = "settings.default_ua_mode"
-        private const val KEY_CUSTOM_UA = "settings.custom_ua"
-        private const val KEY_TEXT_ZOOM_PERCENT = "settings.text_zoom_percent"
-        private const val KEY_JAVASCRIPT_ENABLED = "settings.javascript_enabled"
-        private const val KEY_ACCEPT_COOKIES = "settings.accept_cookies"
-        private const val KEY_DO_NOT_TRACK = "settings.do_not_track"
-        private const val KEY_BLOCK_THIRD_PARTY_COOKIES = "settings.block_third_party_cookies"
-        private const val KEY_HOME_LOGO_SIZE = "settings.home_logo_size"
-        private const val KEY_HOME_LOGO_OPACITY = "settings.home_logo_opacity"
-        private const val KEY_HOME_SEARCH_RADIUS = "settings.home_search_radius"
-        private const val KEY_HOME_SEARCH_OPACITY = "settings.home_search_opacity"
-        private const val KEY_HOME_SEARCH_HEIGHT = "settings.home_search_height"
-        private const val KEY_HOME_SEARCH_WIDTH = "settings.home_search_width"
-        private const val KEY_HOME_SEARCH_RIM = "settings.home_search_rim"
-        private const val KEY_HOME_SEARCH_FONT_SIZE = "settings.home_search_font_size"
-        private const val KEY_HOME_ICON_SIZE = "settings.home_icon_size"
-        private const val KEY_HOME_ICON_RADIUS = "settings.home_icon_radius"
-        private const val KEY_HOME_LABEL_SIZE = "settings.home_label_size"
-        private const val KEY_HOME_SHOW_LOGO = "settings.home_show_logo"
-        private const val KEY_HOME_GRID_COLUMNS = "settings.home_grid_columns"
-        private const val KEY_HOME_GRID_ROWS = "settings.home_grid_rows"
-        private const val KEY_SCRIPT_INTERVAL = "settings.script_check_interval"
+        private class SettingSpec(
+            val key: String,
+            val write: (BrowserSettings) -> String,
+            val read: (BrowserSettings, String) -> BrowserSettings,
+        )
+
+        private inline fun <reified T : Enum<T>> enumSpec(
+            key: String,
+            crossinline get: (BrowserSettings) -> T,
+            crossinline set: (BrowserSettings, T) -> BrowserSettings,
+        ) = SettingSpec(
+            key = key,
+            write = { get(it).name },
+            read = { s, raw ->
+                val v = enumValues<T>().firstOrNull { it.name.equals(raw, ignoreCase = true) }
+                if (v != null) set(s, v) else s
+            },
+        )
+
+        private fun boolSpec(
+            key: String,
+            get: (BrowserSettings) -> Boolean,
+            set: (BrowserSettings, Boolean) -> BrowserSettings,
+        ) = SettingSpec(
+            key = key,
+            write = { get(it).toString() },
+            read = { s, raw -> raw.toBooleanStrictOrNull()?.let { set(s, it) } ?: s },
+        )
+
+        private fun intSpec(
+            key: String,
+            range: IntRange,
+            get: (BrowserSettings) -> Int,
+            set: (BrowserSettings, Int) -> BrowserSettings,
+        ) = SettingSpec(
+            key = key,
+            write = { get(it).coerceIn(range).toString() },
+            read = { s, raw -> raw.toIntOrNull()?.coerceIn(range)?.let { set(s, it) } ?: s },
+        )
+
+        private fun styleSpec(
+            key: String,
+            range: IntRange,
+            get: (HomeStyle) -> Int,
+            set: (HomeStyle, Int) -> HomeStyle,
+        ) = intSpec(key, range, { get(it.homeStyle) }, { s, v -> s.copy(homeStyle = set(s.homeStyle, v)) })
+
+        private fun stringSpec(
+            key: String,
+            get: (BrowserSettings) -> String,
+            set: (BrowserSettings, String) -> BrowserSettings,
+        ) = SettingSpec(key, get, set)
+
         private const val NOTIFICATION_PREFIX = "local.notification."
         private const val KEY_SCRIPT_UPDATES = "local.script_updates"
         private const val SITE_PREFIX = "local.site."
-        private const val KEY_SEARCH_PREVIEW = "settings.search_preview"
-        private const val KEY_TAB_LIST_MODE = "settings.tab_list_mode"
         private const val KEY_STARTUP_MODE = "local.startup_mode"
         private const val KEY_HOME_URL = "local.home_url"
         private const val KEY_HOME_WALLPAPER_OPACITY = "settings.home_wallpaper_opacity"
-        private const val KEY_HOME_TEXT_COLOR = "settings.home_text_color"
         private const val KEY_LOCAL_WALLPAPER_FRAME = "local.wallpaper_frame"
         private const val KEY_HOME_WALLPAPER_FILE = "settings.home_wallpaper_file"
         private const val KEY_HOME_WALLPAPER_UPDATED_AT = "settings.home_wallpaper_updated_at"
-        private const val KEY_MENU_ACTIONS = "settings.menu_actions"
 
-        private val SETTING_KEYS = listOf(
-            KEY_APP_LANGUAGE,
-            KEY_THEME_MODE,
-            KEY_MOTION_PRESET,
-            KEY_SEARCH_ENGINE,
-            KEY_CUSTOM_SEARCH_URL,
-            KEY_DEFAULT_UA_MODE,
-            KEY_CUSTOM_UA,
-            KEY_TEXT_ZOOM_PERCENT,
-            KEY_JAVASCRIPT_ENABLED,
-            KEY_ACCEPT_COOKIES,
-            KEY_DO_NOT_TRACK,
-            KEY_BLOCK_THIRD_PARTY_COOKIES,
-            KEY_HOME_LOGO_SIZE,
-            KEY_HOME_LOGO_OPACITY,
-            KEY_HOME_SEARCH_RADIUS,
-            KEY_HOME_SEARCH_OPACITY,
-            KEY_HOME_SEARCH_HEIGHT,
-            KEY_HOME_SEARCH_WIDTH,
-            KEY_HOME_SEARCH_RIM,
-            KEY_HOME_SEARCH_FONT_SIZE,
-            KEY_HOME_ICON_SIZE,
-            KEY_HOME_ICON_RADIUS,
-            KEY_HOME_LABEL_SIZE,
-            KEY_HOME_SHOW_LOGO,
-            KEY_HOME_GRID_COLUMNS,
-            KEY_HOME_GRID_ROWS,
-            KEY_SCRIPT_INTERVAL,
-            KEY_SEARCH_PREVIEW,
-            KEY_TAB_LIST_MODE,
-            KEY_HOME_TEXT_COLOR,
-            KEY_MENU_ACTIONS,
+        private val SETTING_SPECS = listOf(
+            enumSpec("settings.app_language", { it.appLanguage }, { s, v -> s.copy(appLanguage = v) }),
+            enumSpec("settings.theme_mode", { it.themeMode }, { s, v -> s.copy(themeMode = v) }),
+            enumSpec("settings.motion_preset", { it.motionPreset }, { s, v -> s.copy(motionPreset = v) }),
+            enumSpec("settings.search_engine", { it.searchEngine }, { s, v -> s.copy(searchEngine = v) }),
+            stringSpec("settings.custom_search_url", { it.customSearchUrl }, { s, v -> s.copy(customSearchUrl = v) }),
+            enumSpec("settings.default_ua_mode", { it.defaultUaMode }, { s, v -> s.copy(defaultUaMode = v) }),
+            stringSpec("settings.custom_ua", { it.customUa }, { s, v -> s.copy(customUa = v) }),
+            intSpec("settings.text_zoom_percent", 50..200, { it.textZoomPercent }, { s, v -> s.copy(textZoomPercent = v) }),
+            boolSpec("settings.javascript_enabled", { it.javaScriptEnabled }, { s, v -> s.copy(javaScriptEnabled = v) }),
+            boolSpec("settings.accept_cookies", { it.acceptCookies }, { s, v -> s.copy(acceptCookies = v) }),
+            boolSpec("settings.do_not_track", { it.doNotTrack }, { s, v -> s.copy(doNotTrack = v) }),
+            boolSpec("settings.block_third_party_cookies", { it.blockThirdPartyCookies }, { s, v -> s.copy(blockThirdPartyCookies = v) }),
+            styleSpec("settings.home_logo_size", 32..96, { it.logoSize }, { h, v -> h.copy(logoSize = v) }),
+            styleSpec("settings.home_logo_opacity", 0..100, { it.logoOpacity }, { h, v -> h.copy(logoOpacity = v) }),
+            styleSpec("settings.home_search_radius", 0..100, { it.searchRadius }, { h, v -> h.copy(searchRadius = v) }),
+            styleSpec("settings.home_search_opacity", 0..100, { it.searchOpacity }, { h, v -> h.copy(searchOpacity = v) }),
+            styleSpec("settings.home_search_height", 48..76, { it.searchHeight }, { h, v -> h.copy(searchHeight = v) }),
+            styleSpec("settings.home_search_width", 60..100, { it.searchWidth }, { h, v -> h.copy(searchWidth = v) }),
+            styleSpec("settings.home_search_rim", 0..30, { it.searchRim }, { h, v -> h.copy(searchRim = v) }),
+            styleSpec("settings.home_search_font_size", 12..22, { it.searchFontSize }, { h, v -> h.copy(searchFontSize = v) }),
+            styleSpec("settings.home_icon_size", 32..56, { it.iconSize }, { h, v -> h.copy(iconSize = v) }),
+            styleSpec("settings.home_icon_radius", 0..100, { it.iconRadius }, { h, v -> h.copy(iconRadius = v) }),
+            styleSpec("settings.home_label_size", 10..16, { it.labelSize }, { h, v -> h.copy(labelSize = v) }),
+            boolSpec("settings.home_show_logo", { it.homeShowLogo }, { s, v -> s.copy(homeShowLogo = v) }),
+            intSpec("settings.home_grid_columns", 4..6, { it.homeGridColumns }, { s, v -> s.copy(homeGridColumns = v) }),
+            intSpec("settings.home_grid_rows", 3..4, { it.homeGridRows }, { s, v -> s.copy(homeGridRows = v) }),
+            enumSpec("settings.script_check_interval", { it.scriptCheckInterval }, { s, v -> s.copy(scriptCheckInterval = v) }),
+            enumSpec("settings.search_preview", { it.searchPreview }, { s, v -> s.copy(searchPreview = v) }),
+            boolSpec("settings.tab_list_mode", { it.tabListMode }, { s, v -> s.copy(tabListMode = v) }),
+            enumSpec("settings.home_text_color", { it.homeTextColor }, { s, v -> s.copy(homeTextColor = v) }),
+            SettingSpec(
+                key = "settings.menu_actions",
+                write = { it.menuActionIds.joinToString(",") },
+                read = { s, raw -> s.copy(menuActionIds = MenuActionCatalog.sanitize(raw)) },
+            ),
         )
+
+        private val SETTING_KEYS = SETTING_SPECS.map(SettingSpec::key)
 
         private fun defaultQuickDials(context: Context) = HomeQuickDialPresets.initial.mapIndexed { index, preset ->
             QuickDialEntity(
                 id = "qd_${preset.id}",
-                title = context.getString(AppLocale.quickDialPresetTitleRes(preset.id)),
+                title = context.getString(preset.titleRes),
                 url = preset.url,
                 position = index,
             )

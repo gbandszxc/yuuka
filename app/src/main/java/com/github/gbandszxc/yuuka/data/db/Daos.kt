@@ -61,24 +61,12 @@ interface SettingDao {
 
     @Query("DELETE FROM settings WHERE `key` = :key")
     suspend fun deleteByKey(key: String)
-
-    @Query("DELETE FROM settings")
-    suspend fun clearAll()
-
-    @Transaction
-    suspend fun replaceAll(entities: List<SettingEntity>) {
-        clearAll()
-        upsertAll(entities)
-    }
 }
 
 @Dao
 interface BookmarkDao {
     @Query("SELECT * FROM bookmarks WHERE deletedAt IS NULL ORDER BY position ASC, createdAt ASC")
     fun observeActive(): Flow<List<BookmarkEntity>>
-
-    @Query("SELECT * FROM bookmarks ORDER BY position ASC, createdAt ASC")
-    fun observeAll(): Flow<List<BookmarkEntity>>
 
     @Query("SELECT * FROM bookmarks WHERE deletedAt IS NULL ORDER BY position ASC, createdAt ASC")
     suspend fun getActive(): List<BookmarkEntity>
@@ -88,12 +76,6 @@ interface BookmarkDao {
 
     @Query("SELECT * FROM bookmarks ORDER BY position ASC, createdAt ASC")
     suspend fun getAll(): List<BookmarkEntity>
-
-    @Query("SELECT * FROM bookmarks WHERE id = :id LIMIT 1")
-    suspend fun getById(id: String): BookmarkEntity?
-
-    @Query("SELECT * FROM bookmarks WHERE deletedAt IS NULL AND isFolder = 0 AND url = :url")
-    suspend fun getActiveByUrl(url: String): List<BookmarkEntity>
 
     @Query(
         "SELECT * FROM bookmarks WHERE deletedAt IS NULL AND ((:parentId IS NULL AND parentId IS NULL) OR parentId = :parentId) ORDER BY position ASC, createdAt ASC",
@@ -139,9 +121,6 @@ interface BookmarkDao {
     @Query("UPDATE bookmarks SET deletedAt = :deletedAt, updatedAt = :updatedAt WHERE id = :id")
     suspend fun markDeleted(id: String, deletedAt: Long, updatedAt: Long)
 
-    @Query("DELETE FROM bookmarks WHERE id = :id")
-    suspend fun deleteHardById(id: String)
-
     @Query("DELETE FROM bookmarks")
     suspend fun clearAll()
 
@@ -172,11 +151,6 @@ interface HistoryDao {
         if (count() > limit) trimExcess(limit)
     }
 
-    @Query(
-        "SELECT * FROM history WHERE title LIKE '%' || :query || '%' OR url LIKE '%' || :query || '%' ORDER BY visitedAt DESC LIMIT :limit",
-    )
-    fun search(query: String, limit: Int = 100): Flow<List<HistoryEntity>>
-
     @Query("SELECT * FROM history ORDER BY visitedAt DESC, id DESC LIMIT 1")
     suspend fun getLatest(): HistoryEntity?
 
@@ -196,9 +170,6 @@ interface HistoryDao {
 
     @Query("DELETE FROM history WHERE id = :id")
     suspend fun deleteById(id: Long)
-
-    @Query("DELETE FROM history WHERE url = :url")
-    suspend fun deleteByUrl(url: String)
 
     @Query("SELECT DISTINCT url FROM history")
     suspend fun getUrls(): List<String>
@@ -228,9 +199,6 @@ interface QuickDialDao {
     suspend fun getActive(): List<QuickDialEntity>
 
     @Query("SELECT * FROM quick_dials ORDER BY position ASC")
-    fun observeAll(): Flow<List<QuickDialEntity>>
-
-    @Query("SELECT * FROM quick_dials ORDER BY position ASC")
     suspend fun getAll(): List<QuickDialEntity>
 
     @Query("SELECT * FROM quick_dials WHERE id = :id LIMIT 1")
@@ -256,9 +224,6 @@ interface QuickDialDao {
 
     @Query("UPDATE quick_dials SET deletedAt = :deletedAt, updatedAt = :updatedAt, favicon = NULL WHERE id = :id")
     suspend fun markDeleted(id: String, deletedAt: Long, updatedAt: Long)
-
-    @Query("DELETE FROM quick_dials WHERE id = :id")
-    suspend fun deleteById(id: String)
 
     @Query("DELETE FROM quick_dials")
     suspend fun clearAll()
@@ -293,9 +258,6 @@ interface UserscriptDao {
     @Query("SELECT * FROM userscripts ORDER BY installedAt DESC")
     fun observeAll(): Flow<List<UserscriptEntity>>
 
-    @Query("SELECT * FROM userscripts WHERE enabled = 1 ORDER BY installedAt ASC")
-    fun observeEnabled(): Flow<List<UserscriptEntity>>
-
     @Query("SELECT COUNT(*) FROM userscripts")
     suspend fun count(): Int
 
@@ -307,9 +269,6 @@ interface UserscriptDao {
 
     @Query("SELECT * FROM userscripts WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): UserscriptEntity?
-
-    @Query("SELECT * FROM userscripts WHERE name = :name AND namespace = :namespace LIMIT 1")
-    suspend fun findByNameAndNamespace(name: String, namespace: String): UserscriptEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: UserscriptEntity)
@@ -336,22 +295,13 @@ interface UserscriptDao {
 @Dao
 interface UserscriptValueDao {
     @Query("SELECT * FROM userscript_values WHERE scriptId = :scriptId")
-    fun observeByScript(scriptId: String): Flow<List<UserscriptValueEntity>>
-
-    @Query("SELECT * FROM userscript_values WHERE scriptId = :scriptId")
     suspend fun getByScript(scriptId: String): List<UserscriptValueEntity>
 
     @Query("SELECT * FROM userscript_values WHERE scriptId IN (:scriptIds)")
     suspend fun getByScripts(scriptIds: List<String>): List<UserscriptValueEntity>
 
-    @Query("SELECT * FROM userscript_values WHERE scriptId = :scriptId AND `key` = :key LIMIT 1")
-    suspend fun getValue(scriptId: String, key: String): UserscriptValueEntity?
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: UserscriptValueEntity)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertAll(entities: List<UserscriptValueEntity>)
 
     @Query("DELETE FROM userscript_values WHERE scriptId = :scriptId AND `key` = :key")
     suspend fun deleteValue(scriptId: String, key: String)
@@ -363,19 +313,10 @@ interface UserscriptValueDao {
 @Dao
 interface UserscriptResourceDao {
     @Query("SELECT * FROM userscript_resources WHERE scriptId = :scriptId")
-    fun observeByScript(scriptId: String): Flow<List<UserscriptResourceEntity>>
-
-    @Query("SELECT * FROM userscript_resources WHERE scriptId = :scriptId")
     suspend fun getByScript(scriptId: String): List<UserscriptResourceEntity>
 
     @Query("SELECT * FROM userscript_resources WHERE scriptId IN (:scriptIds)")
     suspend fun getByScripts(scriptIds: List<String>): List<UserscriptResourceEntity>
-
-    @Query("SELECT * FROM userscript_resources WHERE scriptId = :scriptId AND kind = :kind AND name = :name LIMIT 1")
-    suspend fun getResource(scriptId: String, kind: String, name: String): UserscriptResourceEntity?
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(entity: UserscriptResourceEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(entities: List<UserscriptResourceEntity>)
@@ -395,13 +336,7 @@ interface UserscriptResourceDao {
 @Dao
 interface DownloadDao {
     @Query("SELECT * FROM downloads ORDER BY createdAt DESC")
-    fun observeAll(): Flow<List<DownloadEntity>>
-
-    @Query("SELECT * FROM downloads ORDER BY createdAt DESC")
     suspend fun getAll(): List<DownloadEntity>
-
-    @Query("SELECT * FROM downloads WHERE id = :id LIMIT 1")
-    suspend fun getById(id: String): DownloadEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: DownloadEntity)
@@ -414,9 +349,6 @@ interface DownloadDao {
 
     @Query("DELETE FROM downloads WHERE id IN (:ids) AND status NOT IN ('Pending', 'Running')")
     suspend fun deleteFinished(ids: List<String>)
-
-    @Query("DELETE FROM downloads")
-    suspend fun clearAll()
 }
 
 @Dao
@@ -424,20 +356,11 @@ interface PluginStateDao {
     @Query("SELECT * FROM plugin_states")
     fun observeAll(): Flow<List<PluginStateEntity>>
 
-    @Query("SELECT * FROM plugin_states")
-    suspend fun getAll(): List<PluginStateEntity>
-
     @Query("SELECT * FROM plugin_states WHERE pluginId = :pluginId LIMIT 1")
     suspend fun getById(pluginId: String): PluginStateEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: PluginStateEntity)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertAll(entities: List<PluginStateEntity>)
-
-    @Query("DELETE FROM plugin_states WHERE pluginId = :pluginId")
-    suspend fun deleteById(pluginId: String)
 }
 
 @Dao

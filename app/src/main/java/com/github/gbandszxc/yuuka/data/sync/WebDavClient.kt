@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import com.github.gbandszxc.yuuka.data.net.MaxBytesExceededException
 import com.github.gbandszxc.yuuka.data.net.SharedHttp
 import com.github.gbandszxc.yuuka.data.net.SharedHttp.readBodyBytesCapped
+import com.github.gbandszxc.yuuka.data.net.SharedHttp.toHex
 import okhttp3.Credentials
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -45,88 +46,50 @@ class WebDavClient(
     internal fun msg(@StringRes id: Int, fallback: String, vararg args: Any): String =
         context?.getString(id, *args) ?: fallback
 
+    private fun authHeader(config: ResolvedWebDavCredentials): String =
+        Credentials.basic(config.username, config.password, Charsets.UTF_8)
+
+    private fun checkAuthOrSuccess(code: Int, isSuccessful: Boolean, errorRes: Int, errorFallback: String): String {
+        if (code == 401 || code == 403) {
+            throw WebDavClientException(msg(R.string.webdav_error_auth, "WebDAV authentication failed (HTTP $code)", code))
+        }
+        if (!isSuccessful) {
+            throw WebDavClientException(msg(errorRes, errorFallback, code))
+        }
+        return msg(R.string.webdav_conn_success_http, "Connected (HTTP $code)", code)
+    }
+
     suspend fun testConnection(config: ResolvedWebDavCredentials): Result<String> {
         return executeIo {
             val baseUrl = parseBaseUrl(config.serverUrl)
             val segments = parseRemoteSegments(config.remotePath)
-            val auth = Credentials.basic(config.username, config.password, Charsets.UTF_8)
+            val auth = authHeader(config)
             val targetUrl = buildDirectoryUrl(baseUrl, segments)
 
             probeDirectory(targetUrl, auth).use { response ->
                 when (response.code) {
-                    200, 207 -> return@executeIo msg(
-                        R.string.webdav_conn_success_http,
-                        "Connected (HTTP ${response.code})",
-                        response.code,
-                    )
-                    401, 403 -> throw WebDavClientException(
-                        msg(
-                            R.string.webdav_error_auth,
-                            "WebDAV authentication failed (HTTP ${response.code})",
-                            response.code,
-                        ),
-                    )
+                    200, 207 -> return@executeIo msg(R.string.webdav_conn_success_http, "Connected (HTTP ${response.code})", response.code)
                     404 -> Unit
                     405, 501 -> return@executeIo testWithOptions(baseUrl, auth)
-                    else -> {
-                        if (!response.isSuccessful) {
-                            throw WebDavClientException(
-                                msg(
-                                    R.string.webdav_error_propfind,
-                                    "WebDAV PROPFIND failed (HTTP ${response.code})",
-                                    response.code,
-                                ),
-                            )
-                        }
-                        return@executeIo msg(
-                            R.string.webdav_conn_success_http,
-                            "Connected (HTTP ${response.code})",
-                            response.code,
-                        )
-                    }
+                    else -> return@executeIo checkAuthOrSuccess(
+                        response.code, response.isSuccessful,
+                        R.string.webdav_error_propfind, "WebDAV PROPFIND failed (HTTP ${response.code})",
+                    )
                 }
             }
 
             if (segments.isEmpty()) {
-                throw WebDavClientException(
-                    msg(
-                        R.string.webdav_error_root_unavailable,
-                        "WebDAV root folder unavailable (HTTP 404)",
-                    ),
-                )
+                throw WebDavClientException(msg(R.string.webdav_error_root_unavailable, "WebDAV root folder unavailable (HTTP 404)"))
             }
 
             probeDirectory(buildDirectoryUrl(baseUrl, emptyList()), auth).use { rootResponse ->
                 when (rootResponse.code) {
-                    200, 207 -> msg(
-                        R.string.webdav_conn_success_create_dir,
-                        "Connected; sync folder will be created on first sync",
-                    )
-                    401, 403 -> throw WebDavClientException(
-                        msg(
-                            R.string.webdav_error_auth,
-                            "WebDAV authentication failed (HTTP ${rootResponse.code})",
-                            rootResponse.code,
-                        ),
-                    )
+                    200, 207 -> msg(R.string.webdav_conn_success_create_dir, "Connected; sync folder will be created on first sync")
                     405, 501 -> testWithOptions(baseUrl, auth)
-                    else -> {
-                        if (rootResponse.isSuccessful) {
-                            msg(
-                                R.string.webdav_conn_success_http,
-                                "Connected (HTTP ${rootResponse.code})",
-                                rootResponse.code,
-                            )
-                        } else {
-                            throw WebDavClientException(
-                                msg(
-                                    R.string.webdav_error_server_unavailable,
-                                    "WebDAV server unavailable (HTTP ${rootResponse.code})",
-                                    rootResponse.code,
-                                ),
-                            )
-                        }
-                    }
+                    else -> checkAuthOrSuccess(
+                        rootResponse.code, rootResponse.isSuccessful,
+                        R.string.webdav_error_server_unavailable, "WebDAV server unavailable (HTTP ${rootResponse.code})",
+                    )
                 }
             }
         }
@@ -144,7 +107,7 @@ class WebDavClient(
     private fun missingParent(config: ResolvedWebDavCredentials): Boolean {
         val base = parseBaseUrl(config.serverUrl)
         val segments = parseRemoteSegments(config.remotePath)
-        val auth = Credentials.basic(config.username, config.password, Charsets.UTF_8)
+        val auth = authHeader(config)
         for (depth in segments.size downTo 1) {
             when (probeDirectory(buildDirectoryUrl(base, segments.take(depth)), auth).use { it.code }) {
                 404 -> return true
@@ -160,7 +123,7 @@ class WebDavClient(
             val baseUrl = parseBaseUrl(config.serverUrl)
             val segments = parseRemoteSegments(config.remotePath)
             if (segments.isEmpty()) return@executeIo Unit
-            val auth = Credentials.basic(config.username, config.password, Charsets.UTF_8)
+            val auth = authHeader(config)
 
             val accumulated = mutableListOf<String>()
             for (segment in segments) {
@@ -194,7 +157,7 @@ class WebDavClient(
     private fun fileRequest(config: ResolvedWebDavCredentials, name: String): Request.Builder =
         Request.Builder()
             .url(buildFileUrl(parseBaseUrl(config.serverUrl), parseRemoteSegments(config.remotePath), name))
-            .header("Authorization", Credentials.basic(config.username, config.password, Charsets.UTF_8))
+            .header("Authorization", authHeader(config))
 
     suspend fun getBytes(
         config: ResolvedWebDavCredentials,
@@ -309,7 +272,7 @@ class WebDavClient(
                     output?.write(buffer, 0, read)
                 }
             }
-            val hash = digest.digest().joinToString("") { "%02x".format(it) }
+            val hash = digest.digest().toHex()
             if (total != summary.size || hash != summary.sha256) throw invalidArchive()
         }
     }
@@ -350,7 +313,7 @@ class WebDavClient(
         require(path.last().startsWith("yuuka-lock-") && path.dropLast(1).last() == "backups")
         return Request.Builder()
             .url(buildDirectoryUrl(parseBaseUrl(config.serverUrl), path))
-            .header("Authorization", Credentials.basic(config.username, config.password, Charsets.UTF_8))
+            .header("Authorization", authHeader(config))
     }
 
     internal suspend fun unlock(config: ResolvedWebDavCredentials) = executeIo { releaseLock(config) }
@@ -369,28 +332,9 @@ class WebDavClient(
             .method("OPTIONS", null)
             .build()
         httpClient.newCall(optionsRequest).execute().use { response ->
-            if (response.code == 401 || response.code == 403) {
-                throw WebDavClientException(
-                    msg(
-                        R.string.webdav_error_auth,
-                        "WebDAV authentication failed (HTTP ${response.code})",
-                        response.code,
-                    ),
-                )
-            }
-            if (!response.isSuccessful) {
-                throw WebDavClientException(
-                    msg(
-                        R.string.webdav_error_options,
-                        "WebDAV OPTIONS check failed (HTTP ${response.code})",
-                        response.code,
-                    ),
-                )
-            }
-            return msg(
-                R.string.webdav_conn_success_http,
-                "Connected (HTTP ${response.code})",
-                response.code,
+            return checkAuthOrSuccess(
+                response.code, response.isSuccessful,
+                R.string.webdav_error_options, "WebDAV OPTIONS check failed (HTTP ${response.code})",
             )
         }
     }

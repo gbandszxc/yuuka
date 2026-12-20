@@ -260,7 +260,6 @@ class PasswordStore internal constructor(
         val bytes = client.getBytes(config, vaultFile(id), SealedVault.MAX_BYTES) { tag = it }.getOrThrow()
         val remote = bytes?.let { SealedVault.decode(it.decodeToString()) }
         val downloaded = if (remote == null) 0 else 1
-        var uploaded = 0
         if (local == null) {
             if (remote != null) dao(id).upsert(LocalVault(remote).entity())
         } else if (remote != null || !restoreOnly) {
@@ -289,12 +288,11 @@ class PasswordStore internal constructor(
                         else tag?.takeUnless { it.startsWith("W/") }?.let { "If-Match" to it }
                     if (remote == null) client.ensureRemoteDirectory(config).getOrThrow()
                     client.putBytes(config, vaultFile(id), file.encode().encodeToByteArray(), "application/json", condition).getOrThrow()
-                    uploaded++
                 }
                 val next = LocalVault(file, local.wrapped, needsUpload && restoreOnly)
                 if (next.entity() != local.entity()) dao(id).upsert(next.entity())
             }
         }
-        SyncResult(true, "", uploadedCount = uploaded, downloadedCount = downloaded)
+        SyncResult(true, "", downloadedCount = downloaded)
     }
 }

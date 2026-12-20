@@ -1,5 +1,7 @@
 package com.github.gbandszxc.yuuka.data.repository
 
+import androidx.annotation.StringRes
+import com.github.gbandszxc.yuuka.R
 import java.net.URLEncoder
 
 enum class AppLanguage(val localeTag: String?) {
@@ -31,19 +33,17 @@ enum class SearchEngine(val displayName: String, val searchUrlTemplate: String) 
     Baidu("Baidu", "https://www.baidu.com/s?wd=%s"),
     Custom("Custom", "");
 
-    fun buildSearchUrl(query: String, customSearchUrl: String): String {
-        val encoded = URLEncoder.encode(query, Charsets.UTF_8.name())
-        if (this != Custom) {
-            return searchUrlTemplate.replace("%s", encoded)
-        }
+    fun buildSearchUrl(query: String, customSearchUrl: String): String =
+        java.net.URLEncoder.encode(query, Charsets.UTF_8.name()).let { resolveTemplate(customSearchUrl).replace("%s", it) }
+
+    fun resolveTemplate(customSearchUrl: String): String {
+        if (this != Custom) return searchUrlTemplate
         val custom = customSearchUrl.trim()
-        if (custom.isEmpty()) {
-            return Google.searchUrlTemplate.replace("%s", encoded)
-        }
         return when {
-            "%s" in custom -> custom.replace("%s", encoded)
-            "{searchTerms}" in custom -> custom.replace("{searchTerms}", encoded)
-            else -> "$custom$encoded"
+            custom.isEmpty() -> Google.searchUrlTemplate
+            "%s" in custom -> custom
+            "{searchTerms}" in custom -> custom.replace("{searchTerms}", "%s")
+            else -> "$custom%s"
         }
     }
 }
@@ -123,7 +123,7 @@ data class ClearDataSelection(
 
 data class HomeQuickDialPreset(
     val id: String,
-    val title: String,
+    @param:StringRes val titleRes: Int,
     val url: String,
     val colorArgb: Long,
 )
@@ -140,14 +140,14 @@ object HomeQuickDialPresets {
     const val URL_ACCOUNTS = "${SCHEME_PREFIX}accounts"
 
     val all: List<HomeQuickDialPreset> = listOf(
-        HomeQuickDialPreset("bookmarks", "书签", URL_BOOKMARKS, 0xFFF59E0B),
-        HomeQuickDialPreset("history", "历史记录", URL_HISTORY, 0xFF6366F1),
-        HomeQuickDialPreset("downloads", "下载", URL_DOWNLOADS, 0xFF10B981),
-        HomeQuickDialPreset("userscripts", "油猴脚本", URL_USERSCRIPTS, 0xFFEC4899),
-        HomeQuickDialPreset("plugins", "扩展插件", URL_PLUGINS, 0xFF8B5CF6),
-        HomeQuickDialPreset("incognito", "无痕标签", URL_INCOGNITO, 0xFF475569),
-        HomeQuickDialPreset("settings", "设置", URL_SETTINGS, 0xFF0EA5E9),
-        HomeQuickDialPreset("accounts", "账号与同步", URL_ACCOUNTS, 0xFF3B82F6),
+        HomeQuickDialPreset("bookmarks", R.string.quick_dial_bookmarks, URL_BOOKMARKS, 0xFFF59E0B),
+        HomeQuickDialPreset("history", R.string.quick_dial_history, URL_HISTORY, 0xFF6366F1),
+        HomeQuickDialPreset("downloads", R.string.quick_dial_downloads, URL_DOWNLOADS, 0xFF10B981),
+        HomeQuickDialPreset("userscripts", R.string.quick_dial_userscripts, URL_USERSCRIPTS, 0xFFEC4899),
+        HomeQuickDialPreset("plugins", R.string.quick_dial_plugins, URL_PLUGINS, 0xFF8B5CF6),
+        HomeQuickDialPreset("incognito", R.string.quick_dial_incognito, URL_INCOGNITO, 0xFF475569),
+        HomeQuickDialPreset("settings", R.string.quick_dial_settings, URL_SETTINGS, 0xFF0EA5E9),
+        HomeQuickDialPreset("accounts", R.string.quick_dial_accounts, URL_ACCOUNTS, 0xFF3B82F6),
     )
 
     private val byUrlMap = all.associateBy { it.url }
@@ -261,11 +261,24 @@ data class BrowserSettings(
         copy(wallpapers = wallpapers + (wallpaperSlot to wallpaper.copy(opacity = opacity)))
 }
 
+data class WebDavConfigInput(
+    val presetId: String,
+    val serverUrl: String,
+    val remotePath: String,
+    val username: String,
+    val password: String?,
+    val syncSettings: Boolean,
+    val syncBookmarks: Boolean,
+    val syncProfile: Boolean,
+    val syncUserscripts: Boolean,
+    val syncHome: Boolean = true,
+    val syncHistory: Boolean = true,
+)
+
 data class SyncResult(
     val success: Boolean,
     val message: String,
     val syncedAt: Long = System.currentTimeMillis(),
-    val uploadedCount: Int = 0,
     val downloadedCount: Int = 0,
 )
 

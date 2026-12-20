@@ -134,7 +134,6 @@ data class YuukaMotionSpec(
         origin: TransformOrigin,
         slideOffsetRatioY: Float = 0.14f,
         initialScale: Float = 0.88f,
-        slideOffsetRatioX: Float = 0f,
     ): EnterTransition {
         if (!systemAnimationsEnabled) return fadeIn(snap())
         return fadeIn(effectsTween(180)) +
@@ -146,9 +145,6 @@ data class YuukaMotionSpec(
             slideInVertically(
                 animationSpec = spatialSpring(),
                 initialOffsetY = { (it * slideOffsetRatioY).roundToInt() },
-            ) + slideInHorizontally(
-                animationSpec = spatialSpring(),
-                initialOffsetX = { (it * slideOffsetRatioX).roundToInt() },
             )
     }
 
@@ -156,7 +152,6 @@ data class YuukaMotionSpec(
         origin: TransformOrigin,
         slideOffsetRatioY: Float = 0.14f,
         targetScale: Float = 0.88f,
-        slideOffsetRatioX: Float = 0f,
     ): ExitTransition {
         if (!systemAnimationsEnabled) return fadeOut(snap())
         return fadeOut(effectsTween(180)) +
@@ -168,9 +163,6 @@ data class YuukaMotionSpec(
             slideOutVertically(
                 animationSpec = spatialSpring(),
                 targetOffsetY = { (it * slideOffsetRatioY).roundToInt() },
-            ) + slideOutHorizontally(
-                animationSpec = spatialSpring(),
-                targetOffsetX = { (it * slideOffsetRatioX).roundToInt() },
             )
     }
 

@@ -578,23 +578,24 @@ class DownloadCoordinator(
 
         internal fun parseContentDispositionFilename(header: String?): String? {
             if (header.isNullOrBlank()) return null
-            val extRegex = Regex("filename\\*\\s*=\\s*(?:UTF-8|utf-8)''([^;]+)", RegexOption.IGNORE_CASE)
-            extRegex.find(header)?.groupValues?.getOrNull(1)?.let { encoded ->
+            CD_EXT_REGEX.find(header)?.groupValues?.getOrNull(1)?.let { encoded ->
                 val decoded = runCatching {
                     URLDecoder.decode(encoded.trim().trim('"'), StandardCharsets.UTF_8)
                 }.getOrNull()
                 if (!decoded.isNullOrBlank()) return decoded
             }
-            val quotedRegex = Regex("filename\\s*=\\s*\"([^\"]+)\"", RegexOption.IGNORE_CASE)
-            quotedRegex.find(header)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            CD_QUOTED_REGEX.find(header)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let {
                 return it
             }
-            val plainRegex = Regex("filename\\s*=\\s*([^;\\s]+)", RegexOption.IGNORE_CASE)
-            plainRegex.find(header)?.groupValues?.getOrNull(1)?.trim()?.trim('"')?.takeIf { it.isNotEmpty() }?.let {
+            CD_PLAIN_REGEX.find(header)?.groupValues?.getOrNull(1)?.trim()?.trim('"')?.takeIf { it.isNotEmpty() }?.let {
                 return it
             }
             return null
         }
+
+        private val CD_EXT_REGEX = Regex("filename\\*\\s*=\\s*(?:UTF-8|utf-8)''([^;]+)", RegexOption.IGNORE_CASE)
+        private val CD_QUOTED_REGEX = Regex("filename\\s*=\\s*\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+        private val CD_PLAIN_REGEX = Regex("filename\\s*=\\s*([^;\\s]+)", RegexOption.IGNORE_CASE)
 
         private fun inferFilenameFromUrl(url: String, contentDisposition: String?, mimeType: String?): String {
             val guessed = runCatching { URLUtil.guessFileName(url, contentDisposition, mimeType) }.getOrNull()

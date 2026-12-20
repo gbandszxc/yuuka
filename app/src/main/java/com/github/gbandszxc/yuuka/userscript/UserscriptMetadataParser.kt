@@ -4,6 +4,8 @@ import java.math.BigInteger
 import java.security.MessageDigest
 
 object UserscriptMetadataParser {
+    private val whitespaceRegex = Regex("\\s+")
+    private val nonSlugRegex = Regex("[^a-z0-9]+")
     private val headerStartRegex = Regex("^\\s*//\\s*==UserScript==\\s*$")
     private val headerEndRegex = Regex("^\\s*//\\s*==/UserScript==\\s*$")
     private val tagLineRegex = Regex("^\\s*//\\s*@([^\\s]+)(?:\\s+(.*))?$")
@@ -114,7 +116,7 @@ object UserscriptMetadataParser {
                 keyLower == "connect" -> if (value.isNotEmpty()) connects.add(value)
                 keyLower == "require" -> if (value.isNotEmpty()) requires.add(value)
                 keyLower == "resource" -> {
-                    val parts = value.split(Regex("\\s+"), limit = 2)
+                    val parts = value.split(whitespaceRegex, limit = 2)
                     if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
                         resources.add(UserscriptResourceSpec(name = parts[0].trim(), url = parts[1].trim()))
                     }
@@ -165,7 +167,7 @@ object UserscriptMetadataParser {
         val hashPrefix = digest.take(6).joinToString("") { "%02x".format(it) }
         val slug = name.trim()
             .lowercase()
-            .replace(Regex("[^a-z0-9]+"), "-")
+            .replace(nonSlugRegex, "-")
             .trim('-')
             .take(32)
             .ifEmpty { "script" }

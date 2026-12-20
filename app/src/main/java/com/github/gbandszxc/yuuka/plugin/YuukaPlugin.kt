@@ -51,11 +51,6 @@ data class SniffedMediaCandidate(
     val title: String,
 )
 
-data class PluginInterceptResult(
-    val response: WebResourceResponse? = null,
-    val blockedByAdBlock: Boolean = false,
-)
-
 interface YuukaPlugin {
     val id: String
     val iconKey: String
@@ -102,8 +97,6 @@ class PluginHost(
         AppLinkGuardPlugin(),
     )
 
-    private val pluginMap: Map<String, YuukaPlugin> = plugins.associateBy { it.id }
-
     private val _states = MutableStateFlow(
         plugins.associate { plugin ->
             plugin.id to PluginRuntimeState(
@@ -118,8 +111,6 @@ class PluginHost(
     val states: StateFlow<Map<String, PluginRuntimeState>> = _states.asStateFlow()
 
     fun isEnabled(pluginId: String): Boolean = _states.value[pluginId]?.enabled == true
-
-    fun getConfigJson(pluginId: String): String = _states.value[pluginId]?.configJson ?: "{}"
 
     fun setEnabled(pluginId: String, enabled: Boolean) {
         _states.update { current ->
@@ -227,8 +218,6 @@ class PluginHost(
         if (!isEnabled(PluginIds.READER)) return null
         return ReaderPlugin.EXTRACT_EXPRESSION_JS
     }
-
-    fun getPlugin(pluginId: String): YuukaPlugin? = pluginMap[pluginId]
 
     fun trimMemory() {
         if (!isEnabled(PluginIds.ADBLOCK)) {

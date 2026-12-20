@@ -35,6 +35,7 @@ class UserscriptInstaller(
     private val store: UserscriptStore,
     private val okHttpClient: OkHttpClient = SharedHttp.client,
 ) {
+    private val whitespaceRegex = Regex("\\s+")
     private val anchorTagRegex = Regex("<a\\b([^>]*)>", RegexOption.IGNORE_CASE)
     private val classAttrRegex = Regex("\\bclass\\s*=\\s*[\"']([^\"']*)[\"']", RegexOption.IGNORE_CASE)
     private val hrefAttrRegex = Regex("\\bhref\\s*=\\s*[\"']([^\"']*)[\"']", RegexOption.IGNORE_CASE)
@@ -52,11 +53,6 @@ class UserscriptInstaller(
             sourceCode = sourceCode,
             resolvedDownloadUrl = resolvedUrl,
         )
-    }
-
-    suspend fun installFromUrl(url: String): Result<InstalledUserscript> = runCatching {
-        val preview = previewFromUrl(url).getOrThrow()
-        installFromSource(preview.sourceCode, preview.resolvedDownloadUrl).getOrThrow()
     }
 
     suspend fun installFromSource(
@@ -167,7 +163,7 @@ class UserscriptInstaller(
         for (tagMatch in anchorTagRegex.findAll(html)) {
             val attrs = tagMatch.groupValues[1]
             val classAttr = classAttrRegex.find(attrs)?.groupValues?.get(1) ?: continue
-            val classes = classAttr.split(Regex("\\s+"))
+            val classes = classAttr.split(whitespaceRegex)
             if ("install-link" !in classes) continue
 
             val rawHref = hrefAttrRegex.find(attrs)?.groupValues?.get(1)?.trim().orEmpty()

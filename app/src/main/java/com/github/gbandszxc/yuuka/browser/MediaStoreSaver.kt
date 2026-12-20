@@ -120,59 +120,26 @@ class MediaStoreSaver(
             "user.js" to "text/javascript",
             "js" to "text/javascript",
             "mjs" to "text/javascript",
-            "json" to "application/json",
-            "jpg" to "image/jpeg",
-            "jpeg" to "image/jpeg",
-            "png" to "image/png",
-            "gif" to "image/gif",
             "webp" to "image/webp",
             "avif" to "image/avif",
-            "svg" to "image/svg+xml",
-            "mp4" to "video/mp4",
-            "webm" to "video/webm",
-            "mov" to "video/quicktime",
             "m3u8" to "application/vnd.apple.mpegurl",
             "mpd" to "application/dash+xml",
-            "mp3" to "audio/mpeg",
-            "m4a" to "audio/mp4",
-            "aac" to "audio/aac",
-            "flac" to "audio/flac",
-            "pdf" to "application/pdf",
-            "zip" to "application/zip",
             "apk" to "application/vnd.android.package-archive",
             "apks" to "application/zip",
             "apkm" to "application/zip",
             "xapk" to "application/zip",
-            "txt" to "text/plain",
-            "html" to "text/html",
-            "htm" to "text/html",
         )
 
         private val MIME_TO_EXTENSION = mapOf(
             "image/jpeg" to "jpg",
-            "image/png" to "png",
-            "image/gif" to "gif",
             "image/webp" to "webp",
             "image/avif" to "avif",
-            "image/svg+xml" to "svg",
-            "video/mp4" to "mp4",
-            "video/webm" to "webm",
-            "video/quicktime" to "mov",
             "application/vnd.apple.mpegurl" to "m3u8",
             "application/x-mpegurl" to "m3u8",
             "application/dash+xml" to "mpd",
-            "audio/mpeg" to "mp3",
-            "audio/mp4" to "m4a",
-            "audio/aac" to "aac",
-            "audio/flac" to "flac",
             "text/javascript" to "js",
             "application/javascript" to "js",
-            "application/json" to "json",
-            "application/pdf" to "pdf",
-            "application/zip" to "zip",
             "application/vnd.android.package-archive" to "apk",
-            "text/plain" to "txt",
-            "text/html" to "html",
         )
 
         fun decodeBase64OrDataUri(input: String, fallbackMime: String? = null): DecodedPayload? {
@@ -270,13 +237,13 @@ class MediaStoreSaver(
         private fun inferMimeFromExtension(ext: String): String? {
             val lower = ext.lowercase(Locale.US)
             return EXTENSION_TO_MIME[lower]
-                ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(lower)
+                ?: MimeTypeMap.getSingleton()?.getMimeTypeFromExtension(lower)
         }
 
         private fun inferExtensionFromMime(mime: String): String? {
             val lower = mime.lowercase(Locale.US)
             return MIME_TO_EXTENSION[lower]
-                ?: MimeTypeMap.getSingleton().getExtensionFromMimeType(lower)
+                ?: MimeTypeMap.getSingleton()?.getExtensionFromMimeType(lower)
         }
 
         private fun normalizeMimeType(rawMime: String?): String? {

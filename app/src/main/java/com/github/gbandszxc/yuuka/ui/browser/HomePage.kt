@@ -674,7 +674,7 @@ private fun QuickDialTile(
     val editLabel = stringResource(R.string.common_edit)
     val displayTitle = when {
         preset != null && AppLocale.isDefaultQuickDialTitle(preset.id, dial.title) ->
-            stringResource(AppLocale.quickDialPresetTitleRes(preset.id))
+            stringResource(preset.titleRes)
         dial.title.isNotBlank() -> dial.title
         else -> host
     }
@@ -830,7 +830,7 @@ private fun QuickDialEditorDialog(
     }
     val initialPreset = remember(initialUrl) { HomeQuickDialPresets.byUrl(initialUrl) }
     val resolvedInitialTitle = if (initialPreset != null && AppLocale.isDefaultQuickDialTitle(initialPreset.id, initialTitle)) {
-        stringResource(AppLocale.quickDialPresetTitleRes(initialPreset.id))
+        stringResource(initialPreset.titleRes)
     } else initialTitle
     var title by remember(visible, resolvedInitialTitle) { mutableStateOf(resolvedInitialTitle) }
     var url by remember(visible, initialUrl) { mutableStateOf(initialUrl) }
@@ -869,7 +869,7 @@ private fun QuickDialEditorDialog(
         ) {
             HomeQuickDialPresets.all.forEach { preset ->
                 val selected = url.trim() == preset.url
-                val presetTitle = stringResource(AppLocale.quickDialPresetTitleRes(preset.id))
+                val presetTitle = stringResource(preset.titleRes)
                 Row(
                     modifier = Modifier
                         .clip(YuukaShapes.pill)

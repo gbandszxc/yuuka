@@ -19,10 +19,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import com.github.gbandszxc.yuuka.data.net.SharedHttp
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-import java.security.MessageDigest
 import java.util.Locale
 import java.util.zip.ZipFile
 
@@ -639,12 +639,7 @@ object WebViewInspector {
         val cert = signingInfo.apkContentsSigners?.firstOrNull()
             ?: signingInfo.signingCertificateHistory?.firstOrNull()
             ?: return null
-        return sha256Hex(cert.toByteArray())
-    }
-
-    private fun sha256Hex(bytes: ByteArray): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-        return digest.joinToString("") { "%02x".format(it) }
+        return SharedHttp.sha256Hex(cert.toByteArray())
     }
 
     private fun extractAbiFromLibPath(entryPath: String): String? {
@@ -689,11 +684,10 @@ object WebViewInspector {
         else -> "ldpi"
     }
 
-    private fun detectLanguageToken(lowerFilename: String): String? {
-        val match = Regex("(?:config|split_config)\\.([a-z]{2})(?:[-_][a-z]{2})?\\.apk$").find(lowerFilename)
-            ?: return null
-        return match.groupValues.getOrNull(1)
-    }
+    private val LANGUAGE_TOKEN_REGEX = Regex("(?:config|split_config)\\.([a-z]{2})(?:[-_][a-z]{2})?\\.apk$")
+
+    private fun detectLanguageToken(lowerFilename: String): String? =
+        LANGUAGE_TOKEN_REGEX.find(lowerFilename)?.groupValues?.getOrNull(1)
 
     private fun classifyProvider(packageName: String): WebViewProviderType = when {
         packageName == "com.google.android.webview" ||

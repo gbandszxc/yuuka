@@ -26,10 +26,10 @@ object AppLocale {
         "accounts" to setOf("账号与同步", "Account & Sync"),
     )
 
-    fun toLocaleList(language: AppLanguage): LocaleList =
+    private fun toLocaleList(language: AppLanguage): LocaleList =
         language.localeTag?.let { LocaleList.forLanguageTags(it) } ?: LocaleList.getEmptyLocaleList()
 
-    fun fromLocaleList(locales: LocaleList): AppLanguage {
+    private fun fromLocaleList(locales: LocaleList): AppLanguage {
         if (locales.isEmpty) return AppLanguage.Auto
         return when (locales.get(0)?.language?.lowercase(Locale.ROOT)) {
             "zh" -> AppLanguage.Chinese
@@ -77,19 +77,6 @@ object AppLocale {
         "koofr" -> R.string.webdav_preset_koofr
         "infinicloud" -> R.string.webdav_preset_infinicloud
         else -> R.string.webdav_preset_custom
-    }
-
-    @StringRes
-    fun quickDialPresetTitleRes(presetId: String): Int = when (presetId) {
-        "bookmarks" -> R.string.quick_dial_bookmarks
-        "history" -> R.string.quick_dial_history
-        "downloads" -> R.string.quick_dial_downloads
-        "userscripts" -> R.string.quick_dial_userscripts
-        "plugins" -> R.string.quick_dial_plugins
-        "incognito" -> R.string.quick_dial_incognito
-        "settings" -> R.string.quick_dial_settings
-        "accounts" -> R.string.quick_dial_accounts
-        else -> R.string.quick_dial_bookmarks
     }
 
     fun isDefaultQuickDialTitle(presetId: String, title: String): Boolean {

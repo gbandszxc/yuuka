@@ -8,6 +8,8 @@ import com.github.gbandszxc.yuuka.data.db.RegistryMetaDao
 import com.github.gbandszxc.yuuka.data.db.RegistryMetaEntity
 import com.github.gbandszxc.yuuka.data.db.SessionTabEntity
 import com.github.gbandszxc.yuuka.data.db.WebDavConfigEntity
+import com.github.gbandszxc.yuuka.data.net.SharedHttp
+import com.github.gbandszxc.yuuka.data.net.SharedHttp.toHex
 import com.github.gbandszxc.yuuka.data.sync.*
 import com.github.gbandszxc.yuuka.data.sync.BackupPart.*
 import java.io.File
@@ -65,10 +67,8 @@ class BackupManager internal constructor(
 
     private fun ResolvedWebDavCredentials.endpoint(): String {
         val key = listOf(serverUrl.trimEnd('/'), username, remotePath.trim('/')).joinToString("\u0000")
-        return "snapshot.generation." + MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).hex()
+        return "snapshot.generation." + SharedHttp.sha256Hex(key.toByteArray())
     }
-
-    private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
 
     private fun File.sha256(): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -80,7 +80,7 @@ class BackupManager internal constructor(
                 digest.update(buffer, 0, length)
             }
         }
-        return digest.digest().hex()
+        return digest.digest().toHex()
     }
 
     private fun BackupBundle.summary(file: File, manual: Boolean, hash: String = file.sha256(), encrypted: Boolean = BackupArchive.isEncrypted(file)) = BackupSummary(

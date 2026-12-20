@@ -59,25 +59,12 @@ interface AccountDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: AccountEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertAll(entities: List<AccountEntity>)
-
     @Query("UPDATE accounts SET deletedAt = :deletedAt, updatedAt = :updatedAt WHERE id = :id")
     suspend fun markDeleted(id: String, deletedAt: Long, updatedAt: Long)
-
-    @Transaction
-    suspend fun replaceAll(entities: List<AccountEntity>) {
-        if (entities.isNotEmpty()) {
-            upsertAll(entities)
-        }
-    }
 }
 
 @Dao
 interface RegistryMetaDao {
-    @Query("SELECT value FROM registry_meta WHERE `key` = :key LIMIT 1")
-    fun observeValue(key: String): Flow<String?>
-
     @Query("SELECT value FROM registry_meta WHERE `key` = :key LIMIT 1")
     suspend fun getValue(key: String): String?
 

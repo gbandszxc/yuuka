@@ -2,17 +2,15 @@ package com.github.gbandszxc.yuuka.browser
 
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.widget.ImageButton
 import android.widget.Toast
-import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import com.github.gbandszxc.yuuka.R
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
@@ -57,9 +55,10 @@ class YuukaQrCaptureActivity : CaptureActivity() {
         findViewById<View>(R.id.qr_gallery).setOnClickListener { openGallery() }
         findViewById<View>(R.id.qr_close).setOnClickListener { finish() }
         scannerView.setStatusText(getString(R.string.scan_qr_prompt))
-        window.statusBarColor = ContextCompat.getColor(this, android.R.color.black)
-        window.navigationBarColor = ContextCompat.getColor(this, android.R.color.black)
-        window.decorView.systemUiVisibility = 0
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         return scannerView
     }
 
@@ -140,10 +139,4 @@ class YuukaQrCaptureActivity : CaptureActivity() {
         const val GALLERY_REQUEST = 8101
         const val MAX_IMAGE_DIMENSION = 1024
     }
-}
-
-private fun Bitmap.withBitmap(block: (Bitmap) -> String?): String? = try {
-    block(this)
-} finally {
-    if (!isRecycled) recycle()
 }

@@ -75,9 +75,6 @@ abstract class YuukaDatabase : RoomDatabase() {
             }
         }
 
-        fun getInstance(context: Context): YuukaDatabase =
-            forAccount(context, AccountIds.DEFAULT)
-
         fun forAccount(context: Context, accountId: String): YuukaDatabase {
             require(AccountIds.isValid(accountId)) { "Invalid accountId: $accountId" }
             instances[accountId]?.let { return it }

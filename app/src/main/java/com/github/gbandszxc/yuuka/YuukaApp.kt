@@ -449,9 +449,6 @@ class YuukaApp : Application() {
                 userscriptRuntimeBridge.detachWebView(tabId, webView)
             }
 
-            override fun onDocumentStart(tabId: String, webView: WebView, url: String) {
-            }
-
             override fun onDocumentEnd(tabId: String, webView: WebView, url: String) {
                 if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                     userscriptRuntimeBridge.refreshScriptsForWebView(tabId, webView)
@@ -517,17 +514,7 @@ class YuukaApp : Application() {
                     ThemeMode.Light -> false
                     ThemeMode.System -> isSystemDark
                 }
-                val searchTemplate = if (settings.searchEngine == SearchEngine.Custom) {
-                    val custom = settings.customSearchUrl.trim()
-                    when {
-                        custom.isEmpty() -> SearchEngine.Google.searchUrlTemplate
-                        "%s" in custom -> custom
-                        "{searchTerms}" in custom -> custom.replace("{searchTerms}", "%s")
-                        else -> "$custom%s"
-                    }
-                } else {
-                    settings.searchEngine.searchUrlTemplate
-                }
+                val searchTemplate = settings.searchEngine.resolveTemplate(settings.customSearchUrl)
                 mainHandler.post {
                     tabManager.setDarkMode(darkEnabled)
                     tabManager.applyRuntimeSettings(

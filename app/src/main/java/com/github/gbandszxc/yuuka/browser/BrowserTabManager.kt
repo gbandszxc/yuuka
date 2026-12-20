@@ -293,19 +293,6 @@ class BrowserTabManager(
         }
     }
 
-    fun clearAllWebViewData() {
-        clearWebViewData(
-            ClearDataSelection(
-                clearHistory = true,
-                clearCache = true,
-                clearCookies = true,
-                clearSiteStorage = true,
-                clearFormData = true,
-                clearDownloadRecords = false,
-            ),
-        )
-    }
-
     fun forEachLiveWebView(action: (tabId: String, webView: WebView) -> Unit) {
         liveWebViews.forEach { (tabId, pooled) -> action(tabId, pooled.webView) }
     }
@@ -1110,7 +1097,6 @@ class BrowserTabManager(
                     view.evaluateJavascript(js, null)
                 }
             }
-            userscriptBridge?.onDocumentStart(tabId, view, currentUrl)
         }
 
         override fun onPageCommitVisible(view: WebView, url: String?) {

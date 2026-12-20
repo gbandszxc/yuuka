@@ -880,17 +880,10 @@ private fun YuukaRootHost(
                         onClearAvatar = { app.repository.clearAvatar() },
                         onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory ->
                             app.repository.saveWebDavConfig(
-                                presetId = presetId,
-                                serverUrl = serverUrl,
-                                remotePath = remotePath,
-                                username = username,
-                                password = password,
-                                syncSettings = syncSettings,
-                                syncBookmarks = syncBookmarks,
-                                syncProfile = syncProfile,
-                                syncUserscripts = syncUserscripts,
-                                syncHome = syncHome,
-                                syncHistory = syncHistory,
+                                com.github.gbandszxc.yuuka.data.repository.WebDavConfigInput(
+                                    presetId, serverUrl, remotePath, username, password,
+                                    syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory,
+                                ),
                             )
                         },
                         onClearWebDavConfig = { app.repository.clearWebDavConfig() },
@@ -960,17 +953,10 @@ private fun YuukaRootHost(
                         onClearAvatar = { app.repository.clearAvatar() },
                         onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory ->
                             app.repository.saveWebDavConfig(
-                                presetId = presetId,
-                                serverUrl = serverUrl,
-                                remotePath = remotePath,
-                                username = username,
-                                password = password,
-                                syncSettings = syncSettings,
-                                syncBookmarks = syncBookmarks,
-                                syncProfile = syncProfile,
-                                syncUserscripts = syncUserscripts,
-                                syncHome = syncHome,
-                                syncHistory = syncHistory,
+                                com.github.gbandszxc.yuuka.data.repository.WebDavConfigInput(
+                                    presetId, serverUrl, remotePath, username, password,
+                                    syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory,
+                                ),
                             )
                         },
                         onClearWebDavConfig = { app.repository.clearWebDavConfig() },
@@ -1002,17 +988,10 @@ private fun YuukaRootHost(
                         onClearAvatar = { app.repository.clearAvatar() },
                         onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory ->
                             app.repository.saveWebDavConfig(
-                                presetId = presetId,
-                                serverUrl = serverUrl,
-                                remotePath = remotePath,
-                                username = username,
-                                password = password,
-                                syncSettings = syncSettings,
-                                syncBookmarks = syncBookmarks,
-                                syncProfile = syncProfile,
-                                syncUserscripts = syncUserscripts,
-                                syncHome = syncHome,
-                                syncHistory = syncHistory,
+                                com.github.gbandszxc.yuuka.data.repository.WebDavConfigInput(
+                                    presetId, serverUrl, remotePath, username, password,
+                                    syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory,
+                                ),
                             )
                         },
                         onClearWebDavConfig = { app.repository.clearWebDavConfig() },

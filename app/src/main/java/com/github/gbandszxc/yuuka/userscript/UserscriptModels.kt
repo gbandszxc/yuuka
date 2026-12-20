@@ -21,6 +21,8 @@ data class UserscriptResourceSpec(
     val url: String,
 )
 
+private val GREASY_FORK_SCRIPT_ID_REGEX = Regex("/scripts/([0-9]+)(?:[-/]|$)")
+
 data class UserscriptMetadata(
     val id: String,
     val name: String,
@@ -57,7 +59,7 @@ data class UserscriptMetadata(
         for (url in sources) {
             val domain = url.host.removePrefix("update.").removePrefix("www.")
             if (domain == "greasyfork.org" || domain == "sleazyfork.org") {
-                val id = Regex("/scripts/([0-9]+)(?:[-/]|$)").find(url.encodedPath)?.groupValues?.get(1)
+                val id = GREASY_FORK_SCRIPT_ID_REGEX.find(url.encodedPath)?.groupValues?.get(1)
                 if (id != null) return "https://$domain/$gfLocale/scripts/$id"
             }
             val repo = url.encodedPathSegments.take(2)

@@ -38,10 +38,4 @@ object WebDavPresets {
     fun byId(id: String): WebDavPreset {
         return all.firstOrNull { it.id == id } ?: all.last()
     }
-
-    fun isKnownDefaultUrl(url: String): Boolean {
-        val normalized = url.trim().trimEnd('/')
-        if (normalized.isEmpty()) return false
-        return all.any { it.defaultUrl.isNotBlank() && it.defaultUrl.trimEnd('/') == normalized }
-    }
 }

@@ -88,32 +88,40 @@ data class WebDavSyncSnapshot(
 object WebDavSyncEngine {
     const val DEFAULT_ACCOUNT_ID = "default"
 
-    fun mergeBookmarks(
-        local: List<BookmarkEntity>,
-        remote: List<BookmarkEntity>,
-    ): List<BookmarkEntity> {
-        val localById = local.associateBy { it.id }
-        val remoteById = remote.associateBy { it.id }
+    private fun <T> mergeLww(
+        local: List<T>,
+        remote: List<T>,
+        idOf: (T) -> String,
+        pick: (id: String, local: T, remote: T) -> T,
+    ): List<T> {
+        val localById = local.associateBy(idOf)
+        val remoteById = remote.associateBy(idOf)
         val allIds = LinkedHashSet<String>(localById.size + remoteById.size).apply {
             addAll(localById.keys)
             addAll(remoteById.keys)
         }
-        val merged = ArrayList<BookmarkEntity>(allIds.size)
-        for (id in allIds) {
+        return allIds.map { id ->
             val l = localById[id]
             val r = remoteById[id]
-            val winner = when {
+            when {
                 l == null -> r!!
                 r == null -> l
-                r.updatedAt > l.updatedAt -> r
-                l.updatedAt > r.updatedAt -> l
-                r.deletedAt != null && l.deletedAt == null -> r
-                else -> l
+                else -> pick(id, l, r)
             }
-            merged.add(winner)
         }
-        return merged.sortedWith(compareBy<BookmarkEntity>({ it.position }, { it.createdAt }, { it.id }))
     }
+
+    fun mergeBookmarks(
+        local: List<BookmarkEntity>,
+        remote: List<BookmarkEntity>,
+    ): List<BookmarkEntity> = mergeLww(local, remote, BookmarkEntity::id) { _, l, r ->
+        when {
+            r.updatedAt > l.updatedAt -> r
+            l.updatedAt > r.updatedAt -> l
+            r.deletedAt != null && l.deletedAt == null -> r
+            else -> l
+        }
+    }.sortedWith(compareBy<BookmarkEntity>({ it.position }, { it.createdAt }, { it.id }))
 
     fun mergeSettings(
         local: Map<String, SyncedSetting>,
@@ -210,55 +218,23 @@ object WebDavSyncEngine {
     fun mergeAccounts(
         local: List<AccountSyncRecord>,
         remote: List<AccountSyncRecord>,
-    ): List<AccountSyncRecord> {
-        val localById = local.associateBy { it.id }
-        val remoteById = remote.associateBy { it.id }
-        val allIds = LinkedHashSet<String>(localById.size + remoteById.size).apply {
-            addAll(localById.keys)
-            addAll(remoteById.keys)
+    ): List<AccountSyncRecord> = mergeLww(local, remote, AccountSyncRecord::id) { id, l, r ->
+        when {
+            r.updatedAt > l.updatedAt -> r
+            l.updatedAt > r.updatedAt -> l
+            r.deletedAt != null && l.deletedAt == null -> r
+            id == DEFAULT_ACCOUNT_ID && l.updatedAt == 0L -> r
+            else -> l
         }
-        val merged = ArrayList<AccountSyncRecord>(allIds.size)
-        for (id in allIds) {
-            val l = localById[id]
-            val r = remoteById[id]
-            val winner = when {
-                l == null -> r!!
-                r == null -> l
-                r.updatedAt > l.updatedAt -> r
-                l.updatedAt > r.updatedAt -> l
-                r.deletedAt != null && l.deletedAt == null -> r
-                id == DEFAULT_ACCOUNT_ID && l.updatedAt == 0L -> r
-                else -> l
-            }
-            merged.add(if (winner.id == DEFAULT_ACCOUNT_ID) winner.copy(deletedAt = null) else winner)
-        }
-        return merged.sortedWith(compareBy<AccountSyncRecord>({ it.position }, { it.createdAt }, { it.id }))
-    }
+    }.map { if (it.id == DEFAULT_ACCOUNT_ID) it.copy(deletedAt = null) else it }
+        .sortedWith(compareBy<AccountSyncRecord>({ it.position }, { it.createdAt }, { it.id }))
 
     fun mergeUserscripts(
         local: List<UserscriptEntity>,
         remote: List<UserscriptEntity>,
-    ): List<UserscriptEntity> {
-        val localById = local.associateBy { it.id }
-        val remoteById = remote.associateBy { it.id }
-        val allIds = LinkedHashSet<String>(localById.size + remoteById.size).apply {
-            addAll(localById.keys)
-            addAll(remoteById.keys)
-        }
-        val merged = ArrayList<UserscriptEntity>(allIds.size)
-        for (id in allIds) {
-            val l = localById[id]
-            val r = remoteById[id]
-            val winner = when {
-                l == null -> r!!
-                r == null -> l
-                r.updatedAt > l.updatedAt -> r
-                else -> l
-            }
-            merged.add(winner)
-        }
-        return merged.sortedWith(compareByDescending<UserscriptEntity> { it.installedAt }.thenBy { it.id })
-    }
+    ): List<UserscriptEntity> = mergeLww(local, remote, UserscriptEntity::id) { _, l, r ->
+        if (r.updatedAt > l.updatedAt) r else l
+    }.sortedWith(compareByDescending<UserscriptEntity> { it.installedAt }.thenBy { it.id })
 
     fun serializeSettingsJson(settings: Map<String, SyncedSetting>): String {
         val itemsObj = JSONObject()
@@ -293,53 +269,46 @@ object WebDavSyncEngine {
         return result
     }
 
-    fun serializeBookmarksJson(bookmarks: List<BookmarkEntity>): String {
-        val itemsArr = JSONArray()
-        for (item in bookmarks) {
-            itemsArr.put(
-                JSONObject()
-                    .put("id", item.id)
-                    .put("parentId", item.parentId ?: JSONObject.NULL)
-                    .put("title", item.title)
-                    .put("url", item.url ?: JSONObject.NULL)
-                    .put("isFolder", item.isFolder)
-                    .put("position", item.position)
-                    .put("faviconUrl", item.faviconUrl ?: JSONObject.NULL)
-                    .put("createdAt", item.createdAt)
-                    .put("updatedAt", item.updatedAt)
-                    .put("deletedAt", item.deletedAt ?: JSONObject.NULL),
-            )
+    private fun <T> encodeItems(items: List<T>, toJson: (T) -> JSONObject): String =
+        JSONObject().put("version", 1).put("items", JSONArray().apply { items.forEach { put(toJson(it)) } }).toString()
+
+    private fun <T> decodeItems(root: JSONObject, fromJson: (JSONObject) -> T?): List<T> {
+        val arr = root.optJSONArray("items") ?: return emptyList()
+        return buildList(arr.length()) {
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let(fromJson)?.let(::add)
         }
-        return JSONObject()
-            .put("version", 1)
-            .put("items", itemsArr)
-            .toString()
+    }
+
+    fun serializeBookmarksJson(bookmarks: List<BookmarkEntity>): String = encodeItems(bookmarks) { item ->
+        JSONObject()
+            .put("id", item.id)
+            .put("parentId", item.parentId ?: JSONObject.NULL)
+            .put("title", item.title)
+            .put("url", item.url ?: JSONObject.NULL)
+            .put("isFolder", item.isFolder)
+            .put("position", item.position)
+            .put("faviconUrl", item.faviconUrl ?: JSONObject.NULL)
+            .put("createdAt", item.createdAt)
+            .put("updatedAt", item.updatedAt)
+            .put("deletedAt", item.deletedAt ?: JSONObject.NULL)
     }
 
     fun parseBookmarksJson(raw: String): List<BookmarkEntity> = parseBookmarksJson(JSONObject(raw))
 
-    fun parseBookmarksJson(root: JSONObject): List<BookmarkEntity> {
-        val arr = root.optJSONArray("items") ?: return emptyList()
-        val result = ArrayList<BookmarkEntity>(arr.length())
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            val id = obj.optNullableString("id") ?: continue
-            result.add(
-                BookmarkEntity(
-                    id = id,
-                    parentId = obj.optNullableString("parentId"),
-                    title = obj.optString("title", ""),
-                    url = obj.optNullableString("url"),
-                    isFolder = obj.optBoolean("isFolder", false),
-                    position = obj.optInt("position", 0),
-                    faviconUrl = obj.optNullableString("faviconUrl"),
-                    createdAt = obj.optLong("createdAt", 0L),
-                    updatedAt = obj.optLong("updatedAt", 0L),
-                    deletedAt = obj.optNullableLong("deletedAt"),
-                ),
-            )
-        }
-        return result
+    fun parseBookmarksJson(root: JSONObject): List<BookmarkEntity> = decodeItems(root) { obj ->
+        val id = obj.optNullableString("id") ?: return@decodeItems null
+        BookmarkEntity(
+            id = id,
+            parentId = obj.optNullableString("parentId"),
+            title = obj.optString("title", ""),
+            url = obj.optNullableString("url"),
+            isFolder = obj.optBoolean("isFolder", false),
+            position = obj.optInt("position", 0),
+            faviconUrl = obj.optNullableString("faviconUrl"),
+            createdAt = obj.optLong("createdAt", 0L),
+            updatedAt = obj.optLong("updatedAt", 0L),
+            deletedAt = obj.optNullableLong("deletedAt"),
+        )
     }
 
     fun serializeProfileJson(profile: UserProfileSyncPayload): String {
@@ -352,24 +321,15 @@ object WebDavSyncEngine {
             .toString()
     }
 
-    fun serializeQuickDialsJson(dials: List<QuickDialEntity>): String {
-        val arr = JSONArray()
-        for (dial in dials) {
-            arr.put(
-                JSONObject()
-                    .put("id", dial.id)
-                    .put("title", dial.title)
-                    .put("url", dial.url)
-                    .put("favicon", dial.favicon)
-                    .put("position", dial.position)
-                    .put("updatedAt", dial.updatedAt)
-                    .put("deletedAt", dial.deletedAt ?: JSONObject.NULL),
-            )
-        }
-        return JSONObject()
-            .put("version", 1)
-            .put("items", arr)
-            .toString()
+    fun serializeQuickDialsJson(dials: List<QuickDialEntity>): String = encodeItems(dials) { dial ->
+        JSONObject()
+            .put("id", dial.id)
+            .put("title", dial.title)
+            .put("url", dial.url)
+            .put("favicon", dial.favicon)
+            .put("position", dial.position)
+            .put("updatedAt", dial.updatedAt)
+            .put("deletedAt", dial.deletedAt ?: JSONObject.NULL)
     }
 
     fun parseQuickDialsJson(raw: String): List<QuickDialEntity> = parseQuickDialsJson(JSONObject(raw))
@@ -419,85 +379,46 @@ object WebDavSyncEngine {
         )
     }
 
-    fun serializeHistoryJson(history: List<HistoryEntity>): String {
-        val arr = JSONArray()
-        for (item in history) {
-            arr.put(
-                JSONObject()
-                    .put("url", item.url)
-                    .put("title", item.title)
-                    .put("visitedAt", item.visitedAt),
-            )
-        }
-        return JSONObject()
-            .put("version", 1)
-            .put("items", arr)
-            .toString()
+    fun serializeHistoryJson(history: List<HistoryEntity>): String = encodeItems(history) { item ->
+        JSONObject()
+            .put("url", item.url)
+            .put("title", item.title)
+            .put("visitedAt", item.visitedAt)
     }
 
     fun parseHistoryJson(raw: String): List<HistoryEntity> = parseHistoryJson(JSONObject(raw))
 
-    fun parseHistoryJson(root: JSONObject): List<HistoryEntity> {
-        val arr = root.optJSONArray("items") ?: return emptyList()
-        val result = ArrayList<HistoryEntity>(arr.length())
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            val url = obj.optNullableString("url")?.takeIf { it.isNotBlank() } ?: continue
-            result.add(
-                HistoryEntity(
-                    id = 0L,
-                    url = url,
-                    title = obj.optString("title", url),
-                    visitedAt = obj.optLong("visitedAt", 0L),
-                ),
-            )
-        }
-        return result
+    fun parseHistoryJson(root: JSONObject): List<HistoryEntity> = decodeItems(root) { obj ->
+        val url = obj.optNullableString("url")?.takeIf { it.isNotBlank() } ?: return@decodeItems null
+        HistoryEntity(id = 0L, url = url, title = obj.optString("title", url), visitedAt = obj.optLong("visitedAt", 0L))
     }
 
-    fun serializeAccountsJson(accounts: List<AccountSyncRecord>): String {
-        val arr = JSONArray()
-        for (acc in accounts) {
-            arr.put(
-                JSONObject()
-                    .put("id", acc.id)
-                    .put("nickname", acc.nickname)
-                    .put("bio", acc.bio)
-                    .put("avatarFileName", acc.avatarFileName ?: JSONObject.NULL)
-                    .put("position", acc.position)
-                    .put("createdAt", acc.createdAt)
-                    .put("updatedAt", acc.updatedAt)
-                    .put("deletedAt", acc.deletedAt ?: JSONObject.NULL),
-            )
-        }
-        return JSONObject()
-            .put("version", 1)
-            .put("items", arr)
-            .toString()
+    fun serializeAccountsJson(accounts: List<AccountSyncRecord>): String = encodeItems(accounts) { acc ->
+        JSONObject()
+            .put("id", acc.id)
+            .put("nickname", acc.nickname)
+            .put("bio", acc.bio)
+            .put("avatarFileName", acc.avatarFileName ?: JSONObject.NULL)
+            .put("position", acc.position)
+            .put("createdAt", acc.createdAt)
+            .put("updatedAt", acc.updatedAt)
+            .put("deletedAt", acc.deletedAt ?: JSONObject.NULL)
     }
 
     fun parseAccountsJson(raw: String): List<AccountSyncRecord> = parseAccountsJson(JSONObject(raw))
 
-    fun parseAccountsJson(root: JSONObject): List<AccountSyncRecord> {
-        val arr = root.optJSONArray("items") ?: return emptyList()
-        val result = ArrayList<AccountSyncRecord>(arr.length())
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            val id = obj.optNullableString("id") ?: continue
-            result.add(
-                AccountSyncRecord(
-                    id = id,
-                    nickname = obj.optString("nickname", "Yuuka"),
-                    bio = obj.optString("bio", ""),
-                    avatarFileName = obj.optNullableString("avatarFileName"),
-                    position = obj.optInt("position", 0),
-                    createdAt = obj.optLong("createdAt", 0L),
-                    updatedAt = obj.optLong("updatedAt", 0L),
-                    deletedAt = obj.optNullableLong("deletedAt"),
-                ),
-            )
-        }
-        return result
+    fun parseAccountsJson(root: JSONObject): List<AccountSyncRecord> = decodeItems(root) { obj ->
+        val id = obj.optNullableString("id") ?: return@decodeItems null
+        AccountSyncRecord(
+            id = id,
+            nickname = obj.optString("nickname", "Yuuka"),
+            bio = obj.optString("bio", ""),
+            avatarFileName = obj.optNullableString("avatarFileName"),
+            position = obj.optInt("position", 0),
+            createdAt = obj.optLong("createdAt", 0L),
+            updatedAt = obj.optLong("updatedAt", 0L),
+            deletedAt = obj.optNullableLong("deletedAt"),
+        )
     }
 
     fun parseProfileJson(raw: String): UserProfileSyncPayload = parseProfileJson(JSONObject(raw))
@@ -511,83 +432,66 @@ object WebDavSyncEngine {
         )
     }
 
-    fun serializeUserscriptsJson(scripts: List<UserscriptEntity>): String {
-        val arr = JSONArray()
-        for (s in scripts) {
-            arr.put(
-                JSONObject()
-                    .put("id", s.id)
-                    .put("name", s.name)
-                    .put("namespace", s.namespace)
-                    .put("version", s.version)
-                    .put("description", s.description)
-                    .put("author", s.author)
-                    .put("iconUrl", s.iconUrl ?: JSONObject.NULL)
-                    .put("homepageUrl", s.homepageUrl ?: JSONObject.NULL)
-                    .put("supportUrl", s.supportUrl ?: JSONObject.NULL)
-                    .put("updateUrl", s.updateUrl ?: JSONObject.NULL)
-                    .put("downloadUrl", s.downloadUrl ?: JSONObject.NULL)
-                    .put("matchesJson", s.matchesJson)
-                    .put("includesJson", s.includesJson)
-                    .put("excludesJson", s.excludesJson)
-                    .put("excludeMatchesJson", s.excludeMatchesJson)
-                    .put("grantsJson", s.grantsJson)
-                    .put("connectsJson", s.connectsJson)
-                    .put("requiresJson", s.requiresJson)
-                    .put("resourcesJson", s.resourcesJson)
-                    .put("runAt", s.runAt)
-                    .put("noFrames", s.noFrames)
-                    .put("sourceCode", s.sourceCode)
-                    .put("enabled", s.enabled)
-                    .put("installedAt", s.installedAt)
-                    .put("updatedAt", s.updatedAt),
-            )
-        }
-        return JSONObject()
-            .put("version", 1)
-            .put("items", arr)
-            .toString()
+    fun serializeUserscriptsJson(scripts: List<UserscriptEntity>): String = encodeItems(scripts) { s ->
+        JSONObject()
+            .put("id", s.id)
+            .put("name", s.name)
+            .put("namespace", s.namespace)
+            .put("version", s.version)
+            .put("description", s.description)
+            .put("author", s.author)
+            .put("iconUrl", s.iconUrl ?: JSONObject.NULL)
+            .put("homepageUrl", s.homepageUrl ?: JSONObject.NULL)
+            .put("supportUrl", s.supportUrl ?: JSONObject.NULL)
+            .put("updateUrl", s.updateUrl ?: JSONObject.NULL)
+            .put("downloadUrl", s.downloadUrl ?: JSONObject.NULL)
+            .put("matchesJson", s.matchesJson)
+            .put("includesJson", s.includesJson)
+            .put("excludesJson", s.excludesJson)
+            .put("excludeMatchesJson", s.excludeMatchesJson)
+            .put("grantsJson", s.grantsJson)
+            .put("connectsJson", s.connectsJson)
+            .put("requiresJson", s.requiresJson)
+            .put("resourcesJson", s.resourcesJson)
+            .put("runAt", s.runAt)
+            .put("noFrames", s.noFrames)
+            .put("sourceCode", s.sourceCode)
+            .put("enabled", s.enabled)
+            .put("installedAt", s.installedAt)
+            .put("updatedAt", s.updatedAt)
     }
 
     fun parseUserscriptsJson(raw: String): List<UserscriptEntity> = parseUserscriptsJson(JSONObject(raw))
 
-    fun parseUserscriptsJson(root: JSONObject): List<UserscriptEntity> {
-        val arr = root.optJSONArray("items") ?: return emptyList()
-        val result = ArrayList<UserscriptEntity>(arr.length())
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            val id = obj.optNullableString("id") ?: continue
-            result.add(
-                UserscriptEntity(
-                    id = id,
-                    name = obj.optString("name", ""),
-                    namespace = obj.optString("namespace", ""),
-                    version = obj.optString("version", "0.0.0"),
-                    description = obj.optString("description", ""),
-                    author = obj.optString("author", ""),
-                    iconUrl = obj.optNullableString("iconUrl"),
-                    homepageUrl = obj.optNullableString("homepageUrl"),
-                    supportUrl = obj.optNullableString("supportUrl"),
-                    updateUrl = obj.optNullableString("updateUrl"),
-                    downloadUrl = obj.optNullableString("downloadUrl"),
-                    matchesJson = obj.optString("matchesJson", "[]"),
-                    includesJson = obj.optString("includesJson", "[]"),
-                    excludesJson = obj.optString("excludesJson", "[]"),
-                    excludeMatchesJson = obj.optString("excludeMatchesJson", "[]"),
-                    grantsJson = obj.optString("grantsJson", "[]"),
-                    connectsJson = obj.optString("connectsJson", "[]"),
-                    requiresJson = obj.optString("requiresJson", "[]"),
-                    resourcesJson = obj.optString("resourcesJson", "{}"),
-                    runAt = obj.optString("runAt", "document-end"),
-                    noFrames = obj.optBoolean("noFrames", false),
-                    sourceCode = obj.optString("sourceCode", ""),
-                    enabled = obj.optBoolean("enabled", true),
-                    installedAt = obj.optLong("installedAt", 0L),
-                    updatedAt = obj.optLong("updatedAt", 0L),
-                ),
-            )
-        }
-        return result
+    fun parseUserscriptsJson(root: JSONObject): List<UserscriptEntity> = decodeItems(root) { obj ->
+        val id = obj.optNullableString("id") ?: return@decodeItems null
+        UserscriptEntity(
+            id = id,
+            name = obj.optString("name", ""),
+            namespace = obj.optString("namespace", ""),
+            version = obj.optString("version", "0.0.0"),
+            description = obj.optString("description", ""),
+            author = obj.optString("author", ""),
+            iconUrl = obj.optNullableString("iconUrl"),
+            homepageUrl = obj.optNullableString("homepageUrl"),
+            supportUrl = obj.optNullableString("supportUrl"),
+            updateUrl = obj.optNullableString("updateUrl"),
+            downloadUrl = obj.optNullableString("downloadUrl"),
+            matchesJson = obj.optString("matchesJson", "[]"),
+            includesJson = obj.optString("includesJson", "[]"),
+            excludesJson = obj.optString("excludesJson", "[]"),
+            excludeMatchesJson = obj.optString("excludeMatchesJson", "[]"),
+            grantsJson = obj.optString("grantsJson", "[]"),
+            connectsJson = obj.optString("connectsJson", "[]"),
+            requiresJson = obj.optString("requiresJson", "[]"),
+            resourcesJson = obj.optString("resourcesJson", "{}"),
+            runAt = obj.optString("runAt", "document-end"),
+            noFrames = obj.optBoolean("noFrames", false),
+            sourceCode = obj.optString("sourceCode", ""),
+            enabled = obj.optBoolean("enabled", true),
+            installedAt = obj.optLong("installedAt", 0L),
+            updatedAt = obj.optLong("updatedAt", 0L),
+        )
     }
 
     // org.json returns literal "null" from optString when value is JSONObject.NULL; check isNull explicitly.
