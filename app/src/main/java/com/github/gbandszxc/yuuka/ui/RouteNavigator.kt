@@ -379,6 +379,39 @@ fun rememberRouteNavigator(
     }
 }
 
+internal data class RouteLayerTransform(
+    val translationXFraction: Float = 0f,
+    val scale: Float = 1f,
+    val alpha: Float = 1f,
+    val lowerScrimAlpha: Float = 0f,
+    val elevateUpper: Boolean = false,
+)
+
+internal fun computeRouteLayerTransform(
+    role: RouteLayerRole,
+    style: RouteTransitionStyle,
+    progress: Float,
+): RouteLayerTransform {
+    val p = progress.coerceIn(0f, 1f)
+    return when {
+        role == RouteLayerRole.Settled -> RouteLayerTransform()
+        style == RouteTransitionStyle.Settings && role == RouteLayerRole.Upper -> RouteLayerTransform(
+            translationXFraction = p,
+            elevateUpper = p > 0f && p < 1f,
+        )
+        style == RouteTransitionStyle.Settings && role == RouteLayerRole.Lower -> RouteLayerTransform(
+            translationXFraction = -0.24f * (1f - p),
+            lowerScrimAlpha = 0.14f * (1f - p),
+        )
+        style == RouteTransitionStyle.Menu && role == RouteLayerRole.Upper -> RouteLayerTransform(
+            translationXFraction = 0.72f * p,
+            scale = 1f - 0.06f * p,
+            alpha = (1f - p * p).coerceIn(0f, 1f),
+        )
+        else -> RouteLayerTransform()
+    }
+}
+
 @Composable
 fun RouteLayerHost(
     navigator: RouteNavigator,
@@ -392,49 +425,31 @@ fun RouteLayerHost(
         layers.forEach { layer ->
             key(layer.entry.id) {
                 val p = if (layer.role == RouteLayerRole.Settled) 0f else navigator.currentProgress
-                val layerModifier = when {
-                    layer.role == RouteLayerRole.Settled -> Modifier.fillMaxSize()
-                    layer.style == RouteTransitionStyle.Settings && layer.role == RouteLayerRole.Upper ->
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                translationX = size.width * p
-                                shadowElevation = if (p > 0f && p < 1f) 18.dp.toPx() else 0f
-                            }
-                    layer.style == RouteTransitionStyle.Settings && layer.role == RouteLayerRole.Lower ->
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                translationX = -size.width * 0.24f * (1f - p)
-                            }
-                    layer.style == RouteTransitionStyle.Menu && layer.role == RouteLayerRole.Upper -> {
-                        val alpha = (1f - p * p).coerceIn(0f, 1f)
-                        val scale = 1f - 0.06f * p
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                translationX = size.width * 0.72f * p
-                                scaleX = scale
-                                scaleY = scale
-                                this.alpha = alpha
-                                transformOrigin = TransformOrigin(0.5f, 0.5f)
-                            }
-                    }
-                    else -> Modifier.fillMaxSize()
+                val transform = computeRouteLayerTransform(layer.role, layer.style, p)
+                val layerModifier = if (layer.role == RouteLayerRole.Settled) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationX = size.width * transform.translationXFraction
+                            scaleX = transform.scale
+                            scaleY = transform.scale
+                            alpha = transform.alpha
+                            shadowElevation = if (transform.elevateUpper) 18.dp.toPx() else 0f
+                            transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        }
                 }
                 Box(modifier = layerModifier) {
                     saveableStateHolder.SaveableStateProvider(layer.entry.id) {
                         content(layer.entry, layer.isInteractiveTop)
                     }
-                    if (layer.style == RouteTransitionStyle.Settings && layer.role == RouteLayerRole.Lower) {
-                        val scrimAlpha = 0.14f * (1f - p)
-                        if (scrimAlpha > 0f) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = scrimAlpha)),
-                            )
-                        }
+                    if (transform.lowerScrimAlpha > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = transform.lowerScrimAlpha)),
+                        )
                     }
                 }
             }

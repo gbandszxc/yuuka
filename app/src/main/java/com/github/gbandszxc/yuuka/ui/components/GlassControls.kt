@@ -923,6 +923,27 @@ fun GlassDialog(
     }
 }
 
+internal data class AnchoredSheetTransform(
+    val scale: Float,
+    val alpha: Float,
+    val scrimAlphaFactor: Float,
+    val offsetFactor: Float,
+)
+
+internal fun computeAnchoredSheetTransform(
+    progress: Float,
+    collapsedScale: Float,
+): AnchoredSheetTransform {
+    val clamped = progress.coerceIn(0f, 1f)
+    val alphaT = (clamped / 0.42f).coerceIn(0f, 1f)
+    return AnchoredSheetTransform(
+        scale = collapsedScale + (1f - collapsedScale) * progress,
+        alpha = alphaT * alphaT * (3f - 2f * alphaT),
+        scrimAlphaFactor = clamped,
+        offsetFactor = 1f - progress,
+    )
+}
+
 private class SheetSnapshotHolder {
     var hasSnapshot: Boolean = false
     var size: IntSize = IntSize.Zero
@@ -962,10 +983,7 @@ fun GlassAnchoredSheet(
     val p = progress.value
     if (!visible && p <= 0.001f) return
 
-    val clamped = p.coerceIn(0f, 1f)
-    val alphaT = (clamped / 0.42f).coerceIn(0f, 1f)
-    val sheetAlpha = alphaT * alphaT * (3f - 2f * alphaT)
-    val scale = collapsedScale + (1f - collapsedScale) * p
+    val transform = computeAnchoredSheetTransform(p, collapsedScale)
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Compose clickable(enabled = false) still installs a PointerInputModifierNode that intercepts taps underneath.
@@ -981,7 +999,7 @@ fun GlassAnchoredSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(colors.scrim.copy(alpha = colors.scrim.alpha * clamped))
+                .background(colors.scrim.copy(alpha = colors.scrim.alpha * transform.scrimAlphaFactor))
                 .then(scrimClickModifier),
         )
 
@@ -989,11 +1007,11 @@ fun GlassAnchoredSheet(
             modifier = Modifier
                 .align(alignment)
                 .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = size.width * slideOffsetRatioX * (1f - p)
-                    translationY = size.height * slideOffsetRatioY * (1f - p)
-                    alpha = sheetAlpha
+                    scaleX = transform.scale
+                    scaleY = transform.scale
+                    translationX = size.width * slideOffsetRatioX * transform.offsetFactor
+                    translationY = size.height * slideOffsetRatioY * transform.offsetFactor
+                    alpha = transform.alpha
                     transformOrigin = origin
                 },
         ) {
