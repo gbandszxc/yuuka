@@ -1006,7 +1006,6 @@ class BrowserTabManager(
                 if (it.tab == tabId && it.proposed == null) passwords.dismiss()
             }
             val currentUrl = url.orEmpty()
-            view.visibility = View.VISIBLE
             applySite(tabId, view, currentUrl)
             updateTab(tabId) {
                 it.copy(
@@ -1030,6 +1029,12 @@ class BrowserTabManager(
                 }
             }
             userscriptBridge?.onDocumentStart(tabId, view, currentUrl)
+        }
+
+        override fun onPageCommitVisible(view: WebView, url: String?) {
+            if (view.visibility == View.INVISIBLE) {
+                view.visibility = View.VISIBLE
+            }
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
