@@ -85,7 +85,7 @@ class YuukaRepository(context: Context) {
     private val _activeAccountId = MutableStateFlow(AccountIds.DEFAULT)
     val activeAccountId: StateFlow<String> = _activeAccountId.asStateFlow()
     val passwords = PasswordStore(
-        appContext, activeAccountId, { dbFor(it).settingDao() }, ::getResolvedWebDavCredentials, webDavClient, syncMutex,
+        appContext, scope, activeAccountId, { dbFor(it).settingDao() }, ::getResolvedWebDavCredentials, webDavClient, syncMutex,
     )
     val backups = BackupManager(appContext, this, CloudBackups(webDavClient), syncMutex, registryDb.metaDao())
 

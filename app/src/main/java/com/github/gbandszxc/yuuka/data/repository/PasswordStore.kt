@@ -19,13 +19,16 @@ import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.data.sync.WebDavClient
 import java.util.Base64
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -67,6 +70,7 @@ private fun readVault(value: String?): LocalVault? {
 
 class PasswordStore internal constructor(
     private val context: Context,
+    scope: CoroutineScope,
     private val account: StateFlow<String>,
     private val dao: (String) -> SettingDao,
     private val credentials: suspend () -> ResolvedWebDavCredentials?,
@@ -80,7 +84,7 @@ class PasswordStore internal constructor(
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val states = account.flatMapLatest { id ->
+    val states: StateFlow<PasswordState> = account.flatMapLatest { id ->
         dao(id).observeAll().map { rows ->
             rows.firstOrNull { it.key == VAULT }?.value to rows.firstOrNull { it.key == LAN_PERMISSIONS }?.value
         }.distinctUntilChanged().map { (value, grants) ->
@@ -98,7 +102,7 @@ class PasswordStore internal constructor(
                 PasswordState(id, exists = true)
             }
         }
-    }.flowOn(Dispatchers.IO)
+    }.flowOn(Dispatchers.IO).stateIn(scope, SharingStarted.Eagerly, PasswordState(""))
 
     private suspend fun local(id: String) = readVault(dao(id).getByKey(VAULT)?.value)
 

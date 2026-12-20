@@ -34,7 +34,6 @@ import com.github.gbandszxc.yuuka.data.crypto.displayLoginOrigin
 import com.github.gbandszxc.yuuka.data.crypto.lanPermission
 import com.github.gbandszxc.yuuka.data.crypto.manualLoginOrigin
 import com.github.gbandszxc.yuuka.data.crypto.privateLanIp
-import com.github.gbandszxc.yuuka.data.repository.PasswordState
 import com.github.gbandszxc.yuuka.data.repository.SyncResult
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
@@ -101,7 +100,7 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
     val context = LocalContext.current
     val app = context.applicationContext as YuukaApp
     val store = app.repository.passwords
-    val state by store.states.collectAsStateWithLifecycle(PasswordState(account))
+    val state by store.states.collectAsStateWithLifecycle()
     if (state.account != account) return
     val items = state.vault?.logins.orEmpty()
     val colors = LocalYuukaColors.current
