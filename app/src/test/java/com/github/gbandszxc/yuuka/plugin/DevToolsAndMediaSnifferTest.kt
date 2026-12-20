@@ -1,6 +1,7 @@
 package com.github.gbandszxc.yuuka.plugin
 
 import com.github.gbandszxc.yuuka.browser.SniffedMediaKind
+import com.github.gbandszxc.yuuka.ui.DevToolsPanel
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -41,5 +42,25 @@ class DevToolsAndMediaSnifferTest {
         assertEquals("font", DevToolsPlugin.inferResourceType("https://example.com/ui.woff2", null, false))
         assertEquals("img", DevToolsPlugin.inferResourceType("https://example.com/avatar?id=1", "image/webp,*/*", false))
         assertEquals("other", DevToolsPlugin.inferResourceType("https://example.com/api/data", "application/json", false))
+    }
+
+    @Test
+    fun visiblePanelsGatesTabsByEnabledPlugins() {
+        assertEquals(emptyList(), DevToolsPanel.visiblePanels(devToolsEnabled = false, mediaEnabled = false))
+        assertEquals(listOf(DevToolsPanel.Media), DevToolsPanel.visiblePanels(devToolsEnabled = false, mediaEnabled = true))
+        assertEquals(
+            listOf(DevToolsPanel.Console, DevToolsPanel.Elements, DevToolsPanel.Network, DevToolsPanel.Storage),
+            DevToolsPanel.visiblePanels(devToolsEnabled = true, mediaEnabled = false),
+        )
+        assertEquals(
+            listOf(
+                DevToolsPanel.Console,
+                DevToolsPanel.Elements,
+                DevToolsPanel.Network,
+                DevToolsPanel.Storage,
+                DevToolsPanel.Media,
+            ),
+            DevToolsPanel.visiblePanels(devToolsEnabled = true, mediaEnabled = true),
+        )
     }
 }

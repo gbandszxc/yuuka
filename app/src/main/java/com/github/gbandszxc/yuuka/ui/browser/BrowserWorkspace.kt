@@ -57,7 +57,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -91,6 +90,7 @@ import com.github.gbandszxc.yuuka.plugin.ReaderArticle
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
+import com.github.gbandszxc.yuuka.ui.DevToolsPanel
 import com.github.gbandszxc.yuuka.ui.components.ClearBrowsingDataDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassAnchoredReveal
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
@@ -150,7 +150,9 @@ fun BrowserWorkspace(
     var readerArticle by remember { mutableStateOf<ReaderArticle?>(null) }
     var devToolsVisible by remember { mutableStateOf(false) }
     val devToolsProgress = remember { Animatable(0f) }
-    var devToolsInitialTab by remember { mutableIntStateOf(0) }
+    var devToolsInitialPanel by remember { mutableStateOf(DevToolsPanel.Console) }
+    var elementPickerActive by remember { mutableStateOf(false) }
+    var pickedElementJson by remember { mutableStateOf<String?>(null) }
     var clearDataVisible by remember { mutableStateOf(false) }
 
     LaunchedEffect(activeTab?.id, isHome) {
@@ -161,6 +163,21 @@ fun BrowserWorkspace(
         }
         if (isHome && readerVisible) {
             readerVisible = false
+        }
+        if (elementPickerActive) {
+            elementPickerActive = false
+            actions.onStopElementPicker()
+        }
+    }
+
+    LaunchedEffect(state.pickedElement?.nonce, activeTab?.id) {
+        val picked = state.pickedElement ?: return@LaunchedEffect
+        if (picked.tabId == activeTab?.id) {
+            elementPickerActive = false
+            pickedElementJson = picked.payloadJson
+            actions.onConsumePickedElement()
+            devToolsInitialPanel = DevToolsPanel.Elements
+            devToolsVisible = true
         }
     }
 
@@ -178,10 +195,15 @@ fun BrowserWorkspace(
 
     BackHandler(
         enabled = state.fullscreenVideoView != null ||
+            elementPickerActive ||
             findBarVisible,
     ) {
         when {
             state.fullscreenVideoView != null -> actions.onExitFullscreenVideo()
+            elementPickerActive -> {
+                elementPickerActive = false
+                actions.onStopElementPicker()
+            }
             findBarVisible -> {
                 actions.onClearFindInPage()
                 findBarVisible = false
@@ -412,8 +434,8 @@ fun BrowserWorkspace(
                     readerLoading = false
                 }
             },
-            onOpenDevTools = { initialTab ->
-                devToolsInitialTab = initialTab
+            onOpenDevTools = { initialPanel ->
+                devToolsInitialPanel = initialPanel
                 devToolsVisible = true
             },
             onOpenHomeCustomize = actions.onEditHome,
@@ -431,11 +453,56 @@ fun BrowserWorkspace(
         DevToolsSheet(
             visible = devToolsVisible,
             progress = devToolsProgress,
-            initialTab = devToolsInitialTab,
+            initialPanel = devToolsInitialPanel,
+            pickedElementJson = pickedElementJson,
+            onClearPickedElementJson = { pickedElementJson = null },
+            onStartElementPicker = {
+                devToolsVisible = false
+                elementPickerActive = true
+                actions.onStartElementPicker()
+            },
             state = state,
             actions = actions,
             onDismiss = { devToolsVisible = false },
         )
+
+        GlassAnchoredReveal(
+            visible = elementPickerActive && !isHome,
+            origin = TransformOrigin(0.5f, 0f),
+            slideOffsetRatioY = -0.35f,
+            collapsedScale = 0.9f,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .yuukaBrowserInsets(topOnly = true)
+                .padding(top = YuukaSpacing.sm, start = YuukaSpacing.md, end = YuukaSpacing.md),
+        ) {
+            GlassCapsule(tint = colors.glassStrong, shadowElevation = 14.dp, opticalSheen = true) {
+                Row(
+                    modifier = Modifier.padding(start = YuukaSpacing.md, end = YuukaSpacing.xs, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                ) {
+                    Icon(YuukaIcons.Crosshair, null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = stringResource(R.string.devtools_picker_active),
+                        color = colors.textPrimary,
+                        style = YuukaType.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    GlassCircleButton(
+                        icon = YuukaIcons.Close,
+                        contentDescription = stringResource(R.string.common_cancel),
+                        onClick = {
+                            elementPickerActive = false
+                            actions.onStopElementPicker()
+                        },
+                        size = 34.dp,
+                        shadowElevation = 2.dp,
+                    )
+                }
+            }
+        }
 
         if (siteVisible && !isHome) {
             SiteDialog(state, actions) { siteVisible = false }

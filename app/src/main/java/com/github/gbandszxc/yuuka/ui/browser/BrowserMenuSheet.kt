@@ -70,6 +70,7 @@ import com.github.gbandszxc.yuuka.plugin.PluginIds
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
+import com.github.gbandszxc.yuuka.ui.DevToolsPanel
 import androidx.annotation.StringRes
 import com.github.gbandszxc.yuuka.ui.components.GlassAnchoredSheet
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
@@ -106,7 +107,7 @@ fun BrowserMenuSheet(
     onDismiss: () -> Unit,
     onOpenFindInPage: () -> Unit,
     onOpenReader: () -> Unit,
-    onOpenDevTools: (initialTab: Int) -> Unit,
+    onOpenDevTools: (DevToolsPanel) -> Unit,
     onOpenHomeCustomize: () -> Unit,
     onOpenClearData: () -> Unit,
 ) {
@@ -308,10 +309,10 @@ fun BrowserMenuSheet(
                 add(MenuActionSpec(readerLabel, YuukaIcons.Reader, enabled = !isHome) { onDismiss(); onOpenReader() })
             }
             if (state.pluginStates[PluginIds.DEVTOOLS]?.enabled == true) {
-                add(MenuActionSpec(devToolsLabel, YuukaIcons.WebViewChip) { onDismiss(); onOpenDevTools(0) })
+                add(MenuActionSpec(devToolsLabel, YuukaIcons.WebViewChip) { onDismiss(); onOpenDevTools(DevToolsPanel.Console) })
             }
             if (state.pluginStates[PluginIds.MEDIA_SNIFFER]?.enabled == true) {
-                add(MenuActionSpec(mediaSnifferLabel, YuukaIcons.MediaPlay) { onDismiss(); onOpenDevTools(2) })
+                add(MenuActionSpec(mediaSnifferLabel, YuukaIcons.MediaPlay) { onDismiss(); onOpenDevTools(DevToolsPanel.Media) })
             }
         }
         val showBlocking = !isHome && (blockedCount > 0 || state.pluginStates[PluginIds.ADBLOCK]?.enabled == true)

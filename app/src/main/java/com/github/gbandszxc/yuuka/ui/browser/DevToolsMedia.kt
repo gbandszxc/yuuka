@@ -1,0 +1,949 @@
+package com.github.gbandszxc.yuuka.ui.browser
+
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.media.AudioAttributes
+import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
+import android.net.Uri
+import android.webkit.WebView
+import android.widget.MediaController
+import android.widget.VideoView
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.github.gbandszxc.yuuka.R
+import com.github.gbandszxc.yuuka.browser.MediaStoreSaver
+import com.github.gbandszxc.yuuka.browser.SniffedMediaItem
+import com.github.gbandszxc.yuuka.browser.SniffedMediaKind
+import com.github.gbandszxc.yuuka.browser.pageCookies
+import com.github.gbandszxc.yuuka.data.net.SharedHttp
+import com.github.gbandszxc.yuuka.data.net.SharedHttp.readBodyBytesCapped
+import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassButton
+import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
+import com.github.gbandszxc.yuuka.ui.components.GlassDialog
+import com.github.gbandszxc.yuuka.ui.components.GroupedListRow
+import com.github.gbandszxc.yuuka.ui.components.ValueChip
+import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
+import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
+import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
+import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
+import com.github.gbandszxc.yuuka.ui.theme.YuukaType
+import java.nio.ByteBuffer
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Request
+
+private enum class MediaCategoryFilter {
+    All,
+    Images,
+    Videos,
+    Audio,
+}
+
+internal enum class AudioPlayStatus {
+    Idle,
+    Preparing,
+    Playing,
+    Paused,
+    Error,
+}
+
+internal data class MediaRequestHeaders(
+    val userAgent: String,
+    val referer: String,
+    val cookies: String,
+) {
+    fun toHeaderMap(): Map<String, String> = buildMap {
+        if (userAgent.isNotBlank()) put("User-Agent", userAgent)
+        if (referer.isNotBlank()) put("Referer", referer)
+        if (cookies.isNotBlank()) put("Cookie", cookies)
+    }
+}
+
+internal fun captureMediaHeaders(
+    webView: WebView?,
+    targetUrl: String,
+    fallbackReferer: String,
+): MediaRequestHeaders {
+    val ua = runCatching { webView?.settings?.userAgentString.orEmpty() }.getOrDefault("")
+    val pageUrl = runCatching { webView?.url.orEmpty() }.getOrDefault("")
+    val rawReferer = fallbackReferer.ifBlank { pageUrl }
+    val safeReferer = if (rawReferer.startsWith("https://", true) && targetUrl.startsWith("http://", true)) {
+        ""
+    } else {
+        rawReferer
+    }
+    val cookies = if (webView != null && targetUrl.startsWith("http", true)) {
+        runCatching { webView.pageCookies().getCookie(targetUrl).orEmpty() }.getOrDefault("")
+    } else {
+        ""
+    }
+    return MediaRequestHeaders(userAgent = ua, referer = safeReferer, cookies = cookies)
+}
+
+internal object MediaThumbnailLoader {
+    private const val MAX_IMAGE_BYTES = 8L * 1024 * 1024
+    private const val THUMB_EDGE_PX = 256
+    private val imageSemaphore = Semaphore(4)
+    private val videoSemaphore = Semaphore(2)
+    private val httpClient by lazy {
+        SharedHttp.client.newBuilder()
+            .callTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
+
+    suspend fun loadThumbnail(item: SniffedMediaItem, headers: MediaRequestHeaders): ImageBitmap? {
+        val imageUrl = when (item.kind) {
+            SniffedMediaKind.Image -> item.url
+            SniffedMediaKind.Video -> item.posterUrl.takeIf { it.isNotBlank() }
+            SniffedMediaKind.Audio -> return null
+        }
+        val cacheKey = "sniff:${imageUrl ?: item.url}"
+        BitmapCaches.cachedSmall(cacheKey)?.let { return it }
+
+        val decoded = if (imageUrl != null) {
+            loadImageBitmap(imageUrl, headers, THUMB_EDGE_PX)
+        } else if (isDirectVideoUrl(item.url)) {
+            loadVideoFrame(item.url, headers)
+        } else {
+            null
+        }
+        if (decoded != null) {
+            BitmapCaches.putSmall(cacheKey, decoded)
+        }
+        return decoded
+    }
+
+    suspend fun loadFullImage(url: String, headers: MediaRequestHeaders): ImageBitmap? =
+        loadImageBitmap(url, headers, maxEdge = 1600)
+
+    private suspend fun loadImageBitmap(
+        url: String,
+        headers: MediaRequestHeaders,
+        maxEdge: Int,
+    ): ImageBitmap? = imageSemaphore.withPermit {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = if (url.startsWith("data:image/", ignoreCase = true)) {
+                    MediaStoreSaver.decodeBase64OrDataUri(url)?.bytes ?: return@withContext null
+                } else if (url.startsWith("http", ignoreCase = true)) {
+                    val req = Request.Builder().url(url).apply {
+                        headers.toHeaderMap().forEach { (k, v) -> header(k, v) }
+                        header("Accept", "image/*")
+                    }.build()
+                    httpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@withContext null
+                        resp.readBodyBytesCapped(MAX_IMAGE_BYTES)
+                    }
+                } else {
+                    return@withContext null
+                }
+                decodeDownsampled(bytes, maxEdge)
+            }.getOrNull()
+        }
+    }
+
+    private suspend fun loadVideoFrame(
+        url: String,
+        headers: MediaRequestHeaders,
+    ): ImageBitmap? = videoSemaphore.withPermit {
+        withTimeoutOrNull(4500L) {
+            withContext(Dispatchers.IO) {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(url, headers.toHeaderMap())
+                    val frame: Bitmap? = retriever.getScaledFrameAtTime(
+                        1_000_000L,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                        THUMB_EDGE_PX,
+                        THUMB_EDGE_PX,
+                    ) ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    frame?.asImageBitmap()
+                } catch (_: Exception) {
+                    null
+                } finally {
+                    runCatching { retriever.release() }
+                }
+            }
+        }
+    }
+
+    private fun decodeDownsampled(bytes: ByteArray, maxEdge: Int): ImageBitmap {
+        val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+        return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val w = info.size.width
+            val h = info.size.height
+            val longest = maxOf(w, h)
+            if (longest > maxEdge) {
+                val scale = maxEdge.toFloat() / longest
+                decoder.setTargetSize(
+                    (w * scale).toInt().coerceAtLeast(1),
+                    (h * scale).toInt().coerceAtLeast(1),
+                )
+            }
+        }.asImageBitmap()
+    }
+
+    private fun isDirectVideoUrl(url: String): Boolean {
+        if (!url.startsWith("http", ignoreCase = true)) return false
+        val path = url.substringBefore('?').substringBefore('#').lowercase(Locale.US)
+        return path.endsWith(".mp4") || path.endsWith(".webm") ||
+            path.endsWith(".mov") || path.endsWith(".mkv") || path.endsWith(".m4v")
+    }
+}
+
+@Stable
+internal class DevToolsAudioPlayer(private val context: android.content.Context) {
+    private var player: MediaPlayer? = null
+
+    var activeUrl by mutableStateOf<String?>(null)
+        private set
+    var status by mutableStateOf(AudioPlayStatus.Idle)
+        private set
+    var positionMs by mutableIntStateOf(0)
+        private set
+    var durationMs by mutableIntStateOf(0)
+        private set
+
+    fun toggle(item: SniffedMediaItem, headers: MediaRequestHeaders) {
+        if (activeUrl == item.url) {
+            when (status) {
+                AudioPlayStatus.Playing -> {
+                    runCatching { player?.pause() }
+                    status = AudioPlayStatus.Paused
+                }
+                AudioPlayStatus.Paused -> {
+                    runCatching { player?.start() }
+                    status = AudioPlayStatus.Playing
+                }
+                AudioPlayStatus.Preparing -> stop()
+                AudioPlayStatus.Idle, AudioPlayStatus.Error -> start(item.url, headers)
+            }
+            return
+        }
+        start(item.url, headers)
+    }
+
+    private fun start(url: String, headers: MediaRequestHeaders) {
+        stop()
+        activeUrl = url
+        status = AudioPlayStatus.Preparing
+        positionMs = 0
+        durationMs = 0
+        val mp = MediaPlayer()
+        player = mp
+        runCatching {
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .build(),
+            )
+            mp.setDataSource(context, Uri.parse(url), headers.toHeaderMap())
+            mp.setOnPreparedListener { ready ->
+                if (player !== ready) return@setOnPreparedListener
+                durationMs = ready.duration.coerceAtLeast(0)
+                status = AudioPlayStatus.Playing
+                ready.start()
+            }
+            mp.setOnCompletionListener { done ->
+                if (player !== done) return@setOnCompletionListener
+                positionMs = durationMs
+                status = AudioPlayStatus.Paused
+            }
+            mp.setOnErrorListener { failed, _, _ ->
+                if (player !== failed) return@setOnErrorListener true
+                status = AudioPlayStatus.Error
+                true
+            }
+            mp.prepareAsync()
+        }.onFailure {
+            status = AudioPlayStatus.Error
+        }
+    }
+
+    fun seekTo(ms: Int) {
+        val mp = player ?: return
+        runCatching {
+            mp.seekTo(ms.coerceIn(0, durationMs.coerceAtLeast(0)))
+            positionMs = ms.coerceIn(0, durationMs.coerceAtLeast(0))
+        }
+    }
+
+    fun syncPosition() {
+        val mp = player ?: return
+        if (status == AudioPlayStatus.Playing) {
+            runCatching { positionMs = mp.currentPosition.coerceAtLeast(0) }
+        }
+    }
+
+    fun stop() {
+        val current = player
+        player = null
+        activeUrl = null
+        status = AudioPlayStatus.Idle
+        positionMs = 0
+        durationMs = 0
+        if (current != null) {
+            runCatching {
+                current.setOnPreparedListener(null)
+                current.setOnCompletionListener(null)
+                current.setOnErrorListener(null)
+                current.reset()
+                current.release()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun rememberDevToolsAudioPlayer(): DevToolsAudioPlayer {
+    val context = LocalContext.current.applicationContext
+    val controller = remember(context) { DevToolsAudioPlayer(context) }
+    LaunchedEffect(controller.status, controller.activeUrl) {
+        while (controller.status == AudioPlayStatus.Playing) {
+            controller.syncPosition()
+            delay(250L)
+        }
+    }
+    DisposableEffect(controller) {
+        onDispose { controller.stop() }
+    }
+    return controller
+}
+
+@Composable
+internal fun SniffedMediaTabContent(
+    items: List<SniffedMediaItem>,
+    webView: WebView?,
+    audioPlayer: DevToolsAudioPlayer,
+    onRescan: () -> Unit,
+    onClear: () -> Unit,
+    onOpenInTab: (String) -> Unit,
+    onDownload: (url: String, title: String) -> Unit,
+    onShowToast: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalYuukaColors.current
+    val context = LocalContext.current
+    var category by remember { mutableStateOf(MediaCategoryFilter.All) }
+    var previewItem by remember { mutableStateOf<SniffedMediaItem?>(null) }
+    var confirmingClear by remember { mutableStateOf(false) }
+
+    val imageCount = remember(items) { items.count { it.kind == SniffedMediaKind.Image } }
+    val videoCount = remember(items) { items.count { it.kind == SniffedMediaKind.Video } }
+    val audioCount = remember(items) { items.count { it.kind == SniffedMediaKind.Audio } }
+    val filtered = remember(items, category) {
+        when (category) {
+            MediaCategoryFilter.All -> items
+            MediaCategoryFilter.Images -> items.filter { it.kind == SniffedMediaKind.Image }
+            MediaCategoryFilter.Videos -> items.filter { it.kind == SniffedMediaKind.Video }
+            MediaCategoryFilter.Audio -> items.filter { it.kind == SniffedMediaKind.Audio }
+        }.asReversed()
+    }
+
+    if (confirmingClear) {
+        DeleteConfirmDialog(
+            title = stringResource(R.string.devtools_clear_media_title),
+            name = pluralStringResource(R.plurals.devtools_clear_media_body, items.size, items.size),
+            onDismiss = { confirmingClear = false },
+            onConfirm = {
+                confirmingClear = false
+                audioPlayer.stop()
+                onClear()
+            },
+            confirmLabel = stringResource(R.string.common_clear),
+        )
+    }
+
+    previewItem?.let { target ->
+        val headers = remember(target.url, target.referer, webView) {
+            captureMediaHeaders(webView, target.url, target.referer)
+        }
+        MediaPreviewDialog(
+            item = target,
+            headers = headers,
+            onDismiss = { previewItem = null },
+            onOpenInTab = {
+                previewItem = null
+                onOpenInTab(target.url)
+            },
+            onCopy = {
+                copyToClipboard(context, target.url)
+                onShowToast(context.getString(R.string.common_link_copied))
+            },
+            onDownload = { onDownload(target.url, target.title) },
+        )
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+            ) {
+                listOf(
+                    MediaCategoryFilter.All to stringResource(R.string.devtools_media_all, items.size),
+                    MediaCategoryFilter.Images to stringResource(R.string.devtools_media_images, imageCount),
+                    MediaCategoryFilter.Videos to stringResource(R.string.devtools_media_videos, videoCount),
+                    MediaCategoryFilter.Audio to stringResource(R.string.devtools_media_audio, audioCount),
+                ).forEach { (filter, label) ->
+                    val selected = category == filter
+                    Box(
+                        modifier = Modifier
+                            .clip(YuukaShapes.pill)
+                            .background(if (selected) colors.accentSoft else colors.surfaceElevated)
+                            .border(0.75.dp, if (selected) colors.accent else colors.divider, YuukaShapes.pill)
+                            .clickable(role = Role.Tab) { category = filter }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (selected) colors.accent else colors.textSecondary,
+                            style = YuukaType.caption,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            SmallRoundActionButton(
+                icon = YuukaIcons.Refresh,
+                contentDescription = stringResource(R.string.devtools_rescan),
+                onClick = onRescan,
+            )
+            if (items.isNotEmpty()) {
+                SmallRoundActionButton(
+                    icon = YuukaIcons.Trash,
+                    contentDescription = stringResource(R.string.common_clear),
+                    tint = colors.danger,
+                    onClick = { confirmingClear = true },
+                )
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                ) {
+                    Icon(
+                        imageVector = YuukaIcons.MediaPlay,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(34.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.devtools_no_media),
+                        color = colors.textSecondary,
+                        style = YuukaType.bodyMedium,
+                    )
+                }
+            }
+            return
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 460.dp),
+        ) {
+            itemsIndexed(filtered, key = { _, item -> item.url }) { index, media ->
+                val headers = remember(media.url, media.referer, webView) {
+                    captureMediaHeaders(webView, media.url, media.referer)
+                }
+                SniffedMediaRow(
+                    index = index,
+                    count = filtered.size,
+                    item = media,
+                    headers = headers,
+                    audioPlayer = audioPlayer,
+                    onPreview = {
+                        if (media.kind == SniffedMediaKind.Audio) {
+                            audioPlayer.toggle(media, headers)
+                        } else {
+                            audioPlayer.stop()
+                            previewItem = media
+                        }
+                    },
+                    onOpenInTab = { onOpenInTab(media.url) },
+                    onCopy = {
+                        copyToClipboard(context, media.url)
+                        onShowToast(context.getString(R.string.common_link_copied))
+                    },
+                    onDownload = { onDownload(media.url, media.title) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SniffedMediaRow(
+    index: Int,
+    count: Int,
+    item: SniffedMediaItem,
+    headers: MediaRequestHeaders,
+    audioPlayer: DevToolsAudioPlayer,
+    onPreview: () -> Unit,
+    onOpenInTab: () -> Unit,
+    onCopy: () -> Unit,
+    onDownload: () -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    val isActiveAudio = item.kind == SniffedMediaKind.Audio && audioPlayer.activeUrl == item.url
+    val audioStatus = if (isActiveAudio) audioPlayer.status else AudioPlayStatus.Idle
+
+    val thumbBitmap by produceState<ImageBitmap?>(
+        initialValue = if (item.kind == SniffedMediaKind.Audio) null else BitmapCaches.cachedSmall("sniff:${item.posterUrl.ifBlank { item.url }}"),
+        key1 = item.url,
+        key2 = item.posterUrl,
+    ) {
+        if (item.kind != SniffedMediaKind.Audio) {
+            value = MediaThumbnailLoader.loadThumbnail(item, headers)
+        }
+    }
+
+    GroupedListRow(
+        index = index,
+        count = count,
+        contentPadding = PaddingValues(YuukaSpacing.md),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+        ) {
+            if (item.kind == SniffedMediaKind.Audio) {
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(if (isActiveAudio) colors.accent else colors.accentSoft)
+                        .clickable(role = Role.Button, onClick = onPreview),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when (audioStatus) {
+                        AudioPlayStatus.Preparing -> CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = if (isActiveAudio) colors.onAccent else colors.accent,
+                        )
+                        AudioPlayStatus.Playing -> Icon(
+                            imageVector = YuukaIcons.Pause,
+                            contentDescription = stringResource(R.string.devtools_media_pause),
+                            tint = colors.onAccent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        else -> Icon(
+                            imageVector = YuukaIcons.MediaPlay,
+                            contentDescription = stringResource(R.string.devtools_media_play),
+                            tint = if (isActiveAudio) colors.onAccent else colors.accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surfaceSunken)
+                        .border(0.75.dp, colors.divider, RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Button, onClick = onPreview),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (thumbBitmap != null) {
+                        Image(
+                            bitmap = thumbBitmap!!,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (item.kind == SniffedMediaKind.Video) YuukaIcons.Video else YuukaIcons.Image,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    if (item.kind == SniffedMediaKind.Video) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.56f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = YuukaIcons.MediaPlay,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                        if (item.durationSec > 0) {
+                            Text(
+                                text = formatDuration(item.durationSec * 1000),
+                                color = Color.White,
+                                style = YuukaType.caption,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(3.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color.Black.copy(alpha = 0.65f))
+                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = item.title.ifBlank { extractDisplayHost(item.url) },
+                    color = colors.textPrimary,
+                    style = YuukaType.label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                ) {
+                    ValueChip(
+                        text = shortMediaFormat(item),
+                        tint = colors.accentSoft,
+                        textColor = colors.accent,
+                    )
+                    if (item.width > 0 && item.height > 0) {
+                        ValueChip(text = "${item.width}×${item.height}")
+                    } else if (item.kind == SniffedMediaKind.Audio && item.durationSec > 0) {
+                        ValueChip(text = formatDuration(item.durationSec * 1000))
+                    }
+                }
+                Text(
+                    text = extractDisplayHost(item.url),
+                    color = colors.textMuted,
+                    style = YuukaType.caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalAlignment = Alignment.End,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SmallRoundActionButton(
+                        icon = YuukaIcons.Copy,
+                        contentDescription = stringResource(R.string.devtools_copy_media_url),
+                        onClick = onCopy,
+                    )
+                    if (item.kind != SniffedMediaKind.Audio) {
+                        SmallRoundActionButton(
+                            icon = YuukaIcons.ExternalLink,
+                            contentDescription = stringResource(R.string.devtools_open_in_tab),
+                            onClick = onOpenInTab,
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(YuukaShapes.pill)
+                        .background(colors.accent)
+                        .clickable(role = Role.Button, onClick = onDownload),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = YuukaIcons.Download,
+                        contentDescription = stringResource(R.string.devtools_download_media),
+                        tint = colors.onAccent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+
+        if (isActiveAudio) {
+            Spacer(Modifier.height(YuukaSpacing.xs))
+            if (audioStatus == AudioPlayStatus.Error) {
+                Text(
+                    text = stringResource(R.string.devtools_media_preview_error),
+                    color = colors.danger,
+                    style = YuukaType.caption,
+                )
+            } else {
+                val dur = audioPlayer.durationMs.coerceAtLeast(1)
+                val pos = audioPlayer.positionMs.coerceIn(0, dur)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                ) {
+                    Text(formatDuration(pos), color = colors.textMuted, style = YuukaType.caption)
+                    Slider(
+                        value = pos.toFloat() / dur.toFloat(),
+                        onValueChange = { fraction ->
+                            if (audioPlayer.durationMs > 0) {
+                                audioPlayer.seekTo((fraction * audioPlayer.durationMs).toInt())
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(formatDuration(audioPlayer.durationMs), color = colors.textMuted, style = YuukaType.caption)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaPreviewDialog(
+    item: SniffedMediaItem,
+    headers: MediaRequestHeaders,
+    onDismiss: () -> Unit,
+    onOpenInTab: () -> Unit,
+    onCopy: () -> Unit,
+    onDownload: () -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    GlassDialog(visible = true, onDismissRequest = onDismiss, maxWidth = 540.dp) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+            ) {
+                Text(
+                    text = item.title.ifBlank { extractDisplayHost(item.url) },
+                    color = colors.textPrimary,
+                    style = YuukaType.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                ValueChip(text = shortMediaFormat(item), tint = colors.accentSoft, textColor = colors.accent)
+            }
+
+            if (item.kind == SniffedMediaKind.Image) {
+                var loading by remember(item.url) { mutableStateOf(true) }
+                val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = item.url) {
+                    value = MediaThumbnailLoader.loadFullImage(item.url, headers)
+                    loading = false
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 180.dp, max = 360.dp)
+                        .clip(YuukaShapes.control)
+                        .background(colors.surfaceSunken),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        loading -> CircularProgressIndicator(color = colors.accent)
+                        bitmap != null -> Image(
+                            bitmap = bitmap!!,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                        )
+                        else -> Text(
+                            text = stringResource(R.string.devtools_media_preview_error),
+                            color = colors.textMuted,
+                            style = YuukaType.bodyMedium,
+                        )
+                    }
+                }
+            } else {
+                var failed by remember(item.url) { mutableStateOf(false) }
+                var videoRef by remember { mutableStateOf<VideoView?>(null) }
+                DisposableEffect(item.url) {
+                    onDispose {
+                        runCatching { videoRef?.stopPlayback() }
+                        videoRef = null
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(YuukaShapes.control)
+                        .background(Color.Black),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (failed) {
+                        Text(
+                            text = stringResource(R.string.devtools_media_preview_error),
+                            color = Color.White,
+                            style = YuukaType.bodyMedium,
+                        )
+                    } else {
+                        AndroidView(
+                            factory = { ctx ->
+                                VideoView(ctx).apply {
+                                    videoRef = this
+                                    val controller = MediaController(ctx)
+                                    controller.setAnchorView(this)
+                                    setMediaController(controller)
+                                    setOnErrorListener { _, _, _ ->
+                                        failed = true
+                                        true
+                                    }
+                                    setOnPreparedListener { it.start() }
+                                    setVideoURI(Uri.parse(item.url), headers.toHeaderMap())
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+            ) {
+                GlassButton(
+                    text = stringResource(R.string.common_copy_link),
+                    onClick = onCopy,
+                    tone = GlassButtonTone.Tonal,
+                    modifier = Modifier.weight(1f),
+                )
+                GlassButton(
+                    text = stringResource(R.string.devtools_open_in_tab),
+                    onClick = onOpenInTab,
+                    tone = GlassButtonTone.Tonal,
+                    modifier = Modifier.weight(1f),
+                )
+                GlassButton(
+                    text = stringResource(R.string.devtools_download_action),
+                    onClick = onDownload,
+                    tone = GlassButtonTone.Primary,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SmallRoundActionButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    tint: Color = LocalYuukaColors.current.textPrimary,
+    onClick: () -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(YuukaShapes.pill)
+            .background(colors.surfaceElevated)
+            .border(0.75.dp, colors.divider, YuukaShapes.pill)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+private fun shortMediaFormat(item: SniffedMediaItem): String {
+    val ext = item.url.substringBefore('?').substringBefore('#')
+        .substringAfterLast('.', "")
+        .uppercase(Locale.US)
+        .takeIf { it.length in 2..4 }
+    if (ext != null) return if (ext == "M3U8") "HLS" else if (ext == "MPD") "DASH" else ext
+    return item.mimeType.substringAfter('/').substringBefore(';').uppercase(Locale.US).ifBlank { "MEDIA" }
+}
+
+private fun formatDuration(ms: Int): String {
+    val totalSec = (ms / 1000).coerceAtLeast(0)
+    val min = totalSec / 60
+    val sec = totalSec % 60
+    return "%02d:%02d".format(min, sec)
+}

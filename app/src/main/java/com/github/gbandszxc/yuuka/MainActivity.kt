@@ -373,6 +373,8 @@ private fun YuukaRootHost(
     val sniffedMediaByTab by app.tabManager.sniffedMediaByTab.collectAsStateWithLifecycle()
     val thumbnailVersion by app.tabManager.thumbnailVersion.collectAsStateWithLifecycle()
     val devToolsLogs by app.tabManager.devtoolsLogs.collectAsStateWithLifecycle()
+    val devToolsNetworkByTab by app.tabManager.devtoolsNetworkByTab.collectAsStateWithLifecycle()
+    val pickedElement by app.tabManager.pickedElement.collectAsStateWithLifecycle()
     val canReopenClosedTab by app.tabManager.canReopenClosedTab.collectAsStateWithLifecycle()
     val pendingLinkContext by app.pendingLinkContext.collectAsStateWithLifecycle()
     val pendingJsDialog by app.pendingJsDialog.collectAsStateWithLifecycle()
@@ -477,6 +479,9 @@ private fun YuukaRootHost(
     val sniffedMedia = remember(sniffedMediaByTab, activeTab?.id) {
         activeTab?.id?.let { sniffedMediaByTab[it] }.orEmpty()
     }
+    val devToolsNetwork = remember(devToolsNetworkByTab, activeTab?.id) {
+        activeTab?.id?.let { devToolsNetworkByTab[it] }.orEmpty()
+    }
     var editingHome by remember(activeAccount.id) { mutableStateOf(false) }
     var showBookmarkEditor by remember(activeAccount.id, activeTab?.id, activeTab?.url) { mutableStateOf(false) }
     val pageBookmark = remember(activeTab?.url, activeTab?.isHome, bookmarks) {
@@ -549,6 +554,8 @@ private fun YuukaRootHost(
                 pluginStates = pluginStates,
                 sniffedMedia = sniffedMedia,
                 devToolsLogs = devToolsLogs,
+                devToolsNetwork = devToolsNetwork,
+                pickedElement = pickedElement,
                 canReopenClosedTab = canReopenClosedTab,
                 isCurrentPageBookmarked = pageBookmark != null,
                 isCompactWidth = isCompactWidth,
@@ -674,7 +681,29 @@ private fun YuukaRootHost(
                             onResult(null)
                         }
                     },
+                    onExecuteDevToolsConsole = { expr ->
+                        app.tabManager.activeTab?.id?.let { app.tabManager.executeDevToolsConsole(it, expr) }
+                    },
                     onClearDevToolsLogs = { app.tabManager.clearDevToolsLogs() },
+                    onClearDevToolsNetwork = {
+                        app.tabManager.activeTab?.id?.let { app.tabManager.clearDevToolsNetwork(it) }
+                    },
+                    onClearSniffedMedia = {
+                        app.tabManager.activeTab?.id?.let { app.tabManager.clearTabSniffedMedia(it) }
+                    },
+                    onRescanMedia = {
+                        app.tabManager.activeTab?.id?.let { app.tabManager.triggerMediaScan(it) }
+                    },
+                    onEnsureDevToolsInjected = {
+                        app.tabManager.activeTab?.id?.let { app.tabManager.ensureDevToolsInjected(it) }
+                    },
+                    onStartElementPicker = {
+                        app.tabManager.activeTab?.id?.let { app.tabManager.startElementPicker(it) }
+                    },
+                    onStopElementPicker = {
+                        app.tabManager.activeTab?.id?.let { app.tabManager.stopElementPicker(it) }
+                    },
+                    onConsumePickedElement = { app.tabManager.consumePickedElement() },
                     onDownloadMedia = { url, title ->
                         app.notifications.requestPermission?.invoke()
                         app.downloadCoordinator.enqueueDownload(

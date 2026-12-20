@@ -2,7 +2,11 @@ package com.github.gbandszxc.yuuka.ui
 
 import android.view.View
 import android.webkit.WebView
+import androidx.annotation.StringRes
+import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.browser.BrowserTabState
+import com.github.gbandszxc.yuuka.browser.DevToolsNetworkEntry
+import com.github.gbandszxc.yuuka.browser.PickedElementEvent
 import com.github.gbandszxc.yuuka.browser.SniffedMediaItem
 import com.github.gbandszxc.yuuka.browser.TabGroup
 import com.github.gbandszxc.yuuka.browser.WebJsDialogRequest
@@ -30,6 +34,29 @@ enum class SettingsCategory {
     Extensions,
     Library,
     WebViewCore,
+}
+
+enum class DevToolsPanel(@param:StringRes val labelRes: Int) {
+    Console(R.string.devtools_tab_console),
+    Elements(R.string.devtools_tab_elements),
+    Network(R.string.devtools_tab_network),
+    Storage(R.string.devtools_tab_storage),
+    Media(R.string.devtools_tab_media),
+    ;
+
+    companion object {
+        fun visiblePanels(devToolsEnabled: Boolean, mediaEnabled: Boolean): List<DevToolsPanel> = buildList {
+            if (devToolsEnabled) {
+                add(Console)
+                add(Elements)
+                add(Network)
+                add(Storage)
+            }
+            if (mediaEnabled) {
+                add(Media)
+            }
+        }
+    }
 }
 
 sealed interface AppRoute {
@@ -64,6 +91,8 @@ data class BrowserWorkspaceState(
     val pluginStates: Map<String, PluginRuntimeState>,
     val sniffedMedia: List<SniffedMediaItem>,
     val devToolsLogs: List<ConsoleLogEntry>,
+    val devToolsNetwork: List<DevToolsNetworkEntry> = emptyList(),
+    val pickedElement: PickedElementEvent? = null,
     val canReopenClosedTab: Boolean,
     val isCurrentPageBookmarked: Boolean,
     val isCompactWidth: Boolean,
@@ -108,7 +137,15 @@ class BrowserWorkspaceActions(
     val onInvokeMenuCommand: (String) -> Unit,
     val onExtractReaderArticle: ((ReaderArticle?) -> Unit) -> Unit,
     val onEvaluateJavascript: (String, (String?) -> Unit) -> Unit,
+    val onExecuteDevToolsConsole: (String) -> Unit,
     val onClearDevToolsLogs: () -> Unit,
+    val onClearDevToolsNetwork: () -> Unit,
+    val onClearSniffedMedia: () -> Unit,
+    val onRescanMedia: () -> Unit,
+    val onEnsureDevToolsInjected: () -> Unit,
+    val onStartElementPicker: () -> Unit,
+    val onStopElementPicker: () -> Unit,
+    val onConsumePickedElement: () -> Unit,
     val onDownloadMedia: (url: String, title: String) -> Unit,
     val onShareUrl: (title: String, url: String) -> Unit,
     val onDismissLinkContext: () -> Unit,

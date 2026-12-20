@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.Activity
 import com.composables.icons.lucide.Archive
 import com.composables.icons.lucide.Bell
 import com.composables.icons.lucide.BookOpen
@@ -15,12 +16,17 @@ import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.CircleQuestionMark
 import com.composables.icons.lucide.Cloud
+import com.composables.icons.lucide.Code
 import com.composables.icons.lucide.CodeXml
 import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.Cpu
+import com.composables.icons.lucide.Crosshair
+import com.composables.icons.lucide.Database
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.EllipsisVertical
+import com.composables.icons.lucide.Eye
 import com.composables.icons.lucide.FileText
+import com.composables.icons.lucide.Film
 import com.composables.icons.lucide.Expand
 import com.composables.icons.lucide.Shrink
 import com.composables.icons.lucide.Folder
@@ -38,6 +44,8 @@ import com.composables.icons.lucide.Lock
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Menu
 import com.composables.icons.lucide.Monitor
+import com.composables.icons.lucide.Music
+import com.composables.icons.lucide.Pause
 import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.PanelBottomClose
 import com.composables.icons.lucide.Play
@@ -47,15 +55,18 @@ import com.composables.icons.lucide.Puzzle
 import com.composables.icons.lucide.RotateCw
 import com.composables.icons.lucide.ScanLine
 import com.composables.icons.lucide.Search
+import com.composables.icons.lucide.SendHorizontal
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.Share
 import com.composables.icons.lucide.Shield
 import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Smartphone
 import com.composables.icons.lucide.Sparkles
+import com.composables.icons.lucide.SquareArrowOutUpRight
 import com.composables.icons.lucide.Sun
 import com.composables.icons.lucide.SunDim
 import com.composables.icons.lucide.Tablet
+import com.composables.icons.lucide.Terminal
 import com.composables.icons.lucide.Type
 import com.composables.icons.lucide.ZoomIn
 import com.composables.icons.lucide.ZoomOut
@@ -135,6 +146,17 @@ object YuukaIcons {
     val Check: ImageVector get() = Lucide.Check
     val ChevronRight: ImageVector get() = Lucide.ChevronRight
     val MediaPlay: ImageVector get() = Lucide.Play
+    val Pause: ImageVector get() = Lucide.Pause
+    val Audio: ImageVector get() = Lucide.Music
+    val Video: ImageVector get() = Lucide.Film
+    val Terminal: ImageVector get() = Lucide.Terminal
+    val Crosshair: ImageVector get() = Lucide.Crosshair
+    val Database: ImageVector get() = Lucide.Database
+    val Network: ImageVector get() = Lucide.Activity
+    val Send: ImageVector get() = Lucide.SendHorizontal
+    val ExternalLink: ImageVector get() = Lucide.SquareArrowOutUpRight
+    val Eye: ImageVector get() = Lucide.Eye
+    val Code: ImageVector get() = Lucide.Code
     val Edit: ImageVector get() = Lucide.Pencil
     val Copy: ImageVector get() = Lucide.Copy
     val TextSize: ImageVector get() = Lucide.Type
