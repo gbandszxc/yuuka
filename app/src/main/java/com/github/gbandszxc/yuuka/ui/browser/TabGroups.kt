@@ -65,9 +65,13 @@ internal fun TabGroupBar(
 ) {
     val colors = LocalYuukaColors.current
     val accent = if (current.isIncognito) Color(0xFF8B5CF6) else colors.accent
-    val options = groups.keys.sortedBy { it.name }.ifEmpty { listOf(current) }
+    val options = groups.keys.sortedBy { it.name }.let {
+        if (it.size == 1 && it.single().name.isEmpty()) emptyList() else it
+    }
     val scroll = rememberLazyListState()
-    LaunchedEffect(current, options) { scroll.scrollToItem(options.indexOf(current)) }
+    LaunchedEffect(current, options) {
+        options.indexOf(current).takeIf { it >= 0 }?.let { scroll.scrollToItem(it) }
+    }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = YuukaSpacing.md).padding(bottom = YuukaSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
@@ -95,7 +99,9 @@ internal fun TabGroupBar(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        group.name.ifEmpty { stringResource(R.string.tabs_ungrouped) },
+                        group.name.ifEmpty {
+                            stringResource(if (groups.size > 1) R.string.tabs_default_group else R.string.tabs_ungrouped)
+                        },
                         modifier = Modifier.widthIn(max = 130.dp),
                         color = tint, style = YuukaType.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
@@ -136,7 +142,7 @@ internal fun TabGroupDialog(
     var choose by remember(request) { mutableStateOf(request is GroupDialog.Move) }
     var input by remember(request) { mutableStateOf(if (edit) current.name else "") }
     val ungrouped = TabGroup(current.isIncognito)
-    val label = stringResource(R.string.tabs_ungrouped)
+    val label = stringResource(if (groups.size > 1) R.string.tabs_default_group else R.string.tabs_ungrouped)
     GlassDialog(visible = true, onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()),

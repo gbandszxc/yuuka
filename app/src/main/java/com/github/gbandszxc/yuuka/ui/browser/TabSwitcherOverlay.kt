@@ -145,7 +145,7 @@ fun TabSwitcherOverlay(
         )
     }
     var chooseClose by remember(visible, state.activeAccount.id, group) { mutableStateOf(false) }
-    var closeScope by remember(chooseClose) { mutableStateOf<CloseScope?>(null) }
+    var closeScope by remember(visible, state.activeAccount.id, group) { mutableStateOf<CloseScope?>(null) }
     val allTitle = if (incognito) R.string.tabs_close_all_incognito_desc else R.string.tabs_close_all_normal
     if (chooseClose && closeScope == null) {
         GlassDialog(true, { chooseClose = false }) {
@@ -174,7 +174,12 @@ fun TabSwitcherOverlay(
         }
         val title = when {
             scope == CloseScope.All -> stringResource(R.string.tabs_close_both_title)
-            scope == CloseScope.Group -> stringResource(R.string.tabs_close_group_title, group.name.ifEmpty { stringResource(R.string.tabs_ungrouped) })
+            scope == CloseScope.Group -> stringResource(
+                R.string.tabs_close_group_title,
+                group.name.ifEmpty {
+                    stringResource(if (groups.size > 1) R.string.tabs_default_group else R.string.tabs_ungrouped)
+                },
+            )
             incognito -> stringResource(R.string.tabs_close_all_incognito_title)
             else -> stringResource(R.string.tabs_close_normal_title)
         }
@@ -186,9 +191,13 @@ fun TabSwitcherOverlay(
                 if (incognito) R.plurals.tabs_close_all_incognito_body else R.plurals.tabs_close_body,
                 targets.size, targets.size,
             ),
-            onDismiss = { chooseClose = false },
+            onDismiss = {
+                chooseClose = false
+                closeScope = null
+            },
             onConfirm = {
                 chooseClose = false
+                closeScope = null
                 actions.onCloseTabs(targets.mapTo(mutableSetOf()) { it.id })
             },
             confirmLabel = stringResource(R.string.tabs_close_all),
@@ -312,7 +321,13 @@ fun TabSwitcherOverlay(
                         onSelect = { selected = it },
                         onCreate = { dialog = GroupDialog.Create },
                         onEdit = { dialog = GroupDialog.Edit },
-                        onCloseTabs = { chooseClose = true },
+                        onCloseTabs = {
+                            if (groups.size == 1) {
+                                closeScope = CloseScope.Mode
+                            } else {
+                                chooseClose = true
+                            }
+                        },
                     )
                     if (displayedTabs.isEmpty()) {
                         Text(
