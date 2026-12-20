@@ -336,6 +336,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private enum class RouteTransitionStyle {
+    Menu,
+    Settings,
+}
+
 @SuppressLint("UnusedBoxWithConstraintsScope")
 @Composable
 private fun YuukaRootHost(
@@ -404,6 +409,7 @@ private fun YuukaRootHost(
 
     var routeStack by remember { mutableStateOf<List<AppRoute>>(listOf(AppRoute.Browser)) }
     var routeTransitionDirection by remember { mutableIntStateOf(1) }
+    var routeTransitionStyle by remember { mutableStateOf(RouteTransitionStyle.Menu) }
     val saveableStateHolder = rememberSaveableStateHolder()
     fun routeStateKey(route: AppRoute) = route.toString()
 
@@ -413,6 +419,7 @@ private fun YuukaRootHost(
                 saveableStateHolder.removeState(routeStateKey(it))
             }
             routeTransitionDirection = -1
+            routeTransitionStyle = RouteTransitionStyle.Menu
             routeStack = listOf(AppRoute.Browser)
         }
     }
@@ -443,11 +450,13 @@ private fun YuukaRootHost(
         }
     }
 
-    fun pushRoute(route: AppRoute) {
+    fun pushRoute(route: AppRoute, style: RouteTransitionStyle = RouteTransitionStyle.Menu) {
         if (route != AppRoute.Browser && routeStack.lastOrNull() != route) {
             routeTransitionDirection = 1
+            routeTransitionStyle = style
         } else if (route == AppRoute.Browser && routeStack.size > 1) {
             routeTransitionDirection = -1
+            routeTransitionStyle = RouteTransitionStyle.Menu
         }
         routeStack = when {
             route == AppRoute.Browser -> {
@@ -467,11 +476,17 @@ private fun YuukaRootHost(
             val popped = routeStack.last()
             saveableStateHolder.removeState(routeStateKey(popped))
             routeStack = routeStack.dropLast(1)
+            routeTransitionStyle = if (routeStack.lastOrNull() is AppRoute.Settings) {
+                RouteTransitionStyle.Settings
+            } else {
+                RouteTransitionStyle.Menu
+            }
         }
     }
 
     fun openUrlInBrowser(url: String, newTab: Boolean = false) {
         routeTransitionDirection = -1
+        routeTransitionStyle = RouteTransitionStyle.Menu
         routeStack = listOf(AppRoute.Browser)
         if (newTab) {
             val isIncognito = app.tabManager.activeTab?.isIncognito == true
@@ -739,8 +754,17 @@ private fun YuukaRootHost(
             fun RouteSurface(route: AppRoute, outgoing: Boolean) {
                 if (route == AppRoute.Browser) return
                 saveableStateHolder.SaveableStateProvider(routeStateKey(route)) {
-                    val backScale = if (outgoing) 1f - predictiveBackProgress * 0.04f else 1f
-                    val backAlpha = if (outgoing) 1f - predictiveBackProgress * 0.04f else 1f
+                    val settingsTransition = routeTransitionStyle == RouteTransitionStyle.Settings
+                    val backScale = if (outgoing && !settingsTransition) {
+                        1f - predictiveBackProgress * 0.04f
+                    } else {
+                        1f
+                    }
+                    val backAlpha = if (outgoing && !settingsTransition) {
+                        1f - predictiveBackProgress * 0.04f
+                    } else {
+                        1f
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -883,7 +907,7 @@ private fun YuukaRootHost(
                                         }
                                     }
                                 },
-                                onOpenRoute = { next -> pushRoute(next) },
+                                onOpenRoute = { next -> pushRoute(next, RouteTransitionStyle.Settings) },
                                 onOpenUrl = { url -> openUrlInBrowser(url, newTab = true) },
                                 onRefreshWebViewDiagnostics = {
                                     webViewDiagnostics = WebViewInspector.inspectSystemWebView(context)
@@ -972,6 +996,15 @@ private fun YuukaRootHost(
                     transitionSpec = {
                         if (routeTransitionDirection == 0) {
                             EnterTransition.None togetherWith ExitTransition.None
+                        } else if (routeTransitionStyle == RouteTransitionStyle.Settings) {
+                            val enterFrom = if (routeTransitionDirection > 0) 1 else -1
+                            (fadeIn(motion.effectsTween(160)) + slideInHorizontally(
+                                animationSpec = motion.spatialSpring<IntOffset>(),
+                                initialOffsetX = { enterFrom * it / 2 },
+                            )) togetherWith (fadeOut(motion.effectsTween(140)) + slideOutHorizontally(
+                                animationSpec = motion.spatialSpring<IntOffset>(),
+                                targetOffsetX = { -enterFrom * it / 2 },
+                            ))
                         } else {
                             val enterFrom = if (routeTransitionDirection > 0) 1 else -1
                             val exitTo = -enterFrom
