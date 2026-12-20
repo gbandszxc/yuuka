@@ -1,9 +1,7 @@
 package com.github.gbandszxc.yuuka.ui.screens
 
 import androidx.annotation.StringRes
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -44,13 +42,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +82,7 @@ import com.github.gbandszxc.yuuka.data.repository.UserProfile
 import com.github.gbandszxc.yuuka.data.repository.WebDavConfigSummary
 import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.ui.AppRoute
+import com.github.gbandszxc.yuuka.ui.SettingsCategory
 import com.github.gbandszxc.yuuka.ui.browser.AccountAvatarBadge
 import com.github.gbandszxc.yuuka.ui.browser.MenuCustomizeDialog
 import com.github.gbandszxc.yuuka.ui.components.ClearBrowsingDataDialog
@@ -110,22 +106,32 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 import kotlin.math.roundToInt
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 
-private enum class SettingsCategory(
-    @get:StringRes val titleRes: Int,
-    val icon: ImageVector,
-) {
-    ProfileSync(R.string.common_account_sync, YuukaIcons.Profile),
-    Appearance(R.string.settings_category_appearance, YuukaIcons.SunMoon),
-    Browsing(R.string.settings_category_browsing, YuukaIcons.Globe),
-    Privacy(R.string.settings_category_privacy, YuukaIcons.Shield),
-    Notifications(R.string.notify_settings, YuukaIcons.Bell),
-    Extensions(R.string.settings_category_extensions, YuukaIcons.Plugin),
-    Library(R.string.settings_category_library, YuukaIcons.Archive),
-    WebViewCore(R.string.settings_category_webview_core, YuukaIcons.WebViewChip),
-}
+@get:StringRes
+private val SettingsCategory.titleRes: Int
+    get() = when (this) {
+        SettingsCategory.ProfileSync -> R.string.common_account_sync
+        SettingsCategory.Appearance -> R.string.settings_category_appearance
+        SettingsCategory.Browsing -> R.string.settings_category_browsing
+        SettingsCategory.Privacy -> R.string.settings_category_privacy
+        SettingsCategory.Notifications -> R.string.notify_settings
+        SettingsCategory.Extensions -> R.string.settings_category_extensions
+        SettingsCategory.Library -> R.string.settings_category_library
+        SettingsCategory.WebViewCore -> R.string.settings_category_webview_core
+    }
+
+private val SettingsCategory.icon: ImageVector
+    get() = when (this) {
+        SettingsCategory.ProfileSync -> YuukaIcons.Profile
+        SettingsCategory.Appearance -> YuukaIcons.SunMoon
+        SettingsCategory.Browsing -> YuukaIcons.Globe
+        SettingsCategory.Privacy -> YuukaIcons.Shield
+        SettingsCategory.Notifications -> YuukaIcons.Bell
+        SettingsCategory.Extensions -> YuukaIcons.Plugin
+        SettingsCategory.Library -> YuukaIcons.Archive
+        SettingsCategory.WebViewCore -> YuukaIcons.WebViewChip
+    }
 
 @Composable
 fun SettingsHubScreen(
@@ -140,6 +146,10 @@ fun SettingsHubScreen(
     enabledPluginsCount: Int,
     onEditHome: () -> Unit,
     isCompactWidth: Boolean,
+    selectedTabletCategory: SettingsCategory,
+    onSelectTabletCategory: (SettingsCategory) -> Unit,
+    onOpenCategory: (SettingsCategory) -> Unit,
+    onOpenCredits: () -> Unit,
     onSwitchAccount: (String) -> Unit,
     onCreateAccount: suspend (String, ByteArray?) -> Unit,
     onDeleteAccount: suspend (String) -> Unit,
@@ -170,89 +180,26 @@ fun SettingsHubScreen(
     onCheckAppUpdate: () -> Unit,
     onShowToast: (String) -> Unit,
     onBack: () -> Unit,
-    backEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalYuukaColors.current
-    val scope = rememberCoroutineScope()
-
-    var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
-    val selected = selectedName?.let { name -> SettingsCategory.entries.firstOrNull { it.name == name } }
-    var categoryTransitionDirection by remember { mutableIntStateOf(1) }
-    val category = if (isCompactWidth) selected else selected ?: SettingsCategory.Appearance
-    val showDetailOnly = isCompactWidth && category != null
-    var showCredits by rememberSaveable { mutableStateOf(false) }
-    var backProgress by remember { mutableFloatStateOf(0f) }
-    var suppressDetailTransition by remember { mutableStateOf(false) }
-    fun selectCategory(next: SettingsCategory) {
-        categoryTransitionDirection = 1
-        selectedName = next.name
-    }
-    fun backFromCategory() {
-        categoryTransitionDirection = -1
-        selectedName = null
-    }
-    PredictiveBackHandler(enabled = backEnabled && (showCredits || showDetailOnly)) { progress ->
-        try {
-            progress.collect { backProgress = it.progress }
-            backProgress = 1f
-            if (showCredits) {
-                showCredits = false
-            } else {
-                suppressDetailTransition = true
-                categoryTransitionDirection = -1
-                selectedName = null
-            }
-        } catch (ce: CancellationException) {
-            backProgress = 0f
-            throw ce
-        } finally {
-            backProgress = 0f
-        }
-    }
-    LaunchedEffect(category) {
-        if (suppressDetailTransition) suppressDetailTransition = false
-    }
-    if (showCredits) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationX = size.width * backProgress
-                    alpha = 1f - backProgress * 0.12f
-                },
-        ) {
-            OpenSourceCredits(onBack = { showCredits = false }, onOpenUrl = onOpenUrl)
-        }
-        return
-    }
-    var showSearchEngineDialog by remember { mutableStateOf(false) }
-    var showCustomUaDialog by remember { mutableStateOf(false) }
-    var showClearDataDialog by remember { mutableStateOf(false) }
-    var showMenuCustomizeDialog by remember { mutableStateOf(false) }
-    val topBarTitle = if (isCompactWidth && category != null) {
-        stringResource(category.titleRes)
-    } else {
-        stringResource(R.string.settings_title)
-    }
-    val browsingDataClearedMessage = stringResource(R.string.toast_browsing_data_cleared)
-    val toolbarMenuUpdatedMessage = stringResource(R.string.toast_toolbar_menu_updated)
+    val motion = LocalYuukaMotion.current
+    val menuScroll = rememberScrollState()
 
     Column(
         modifier = modifier.fillMaxSize().yuukaCanvasBackdrop(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         GlassTopBar(
-            title = topBarTitle,
-            onBack = { if (showDetailOnly) backFromCategory() else onBack() },
+            title = stringResource(R.string.settings_title),
+            onBack = onBack,
             actions = {
-                if (category == SettingsCategory.WebViewCore) {
+                if (!isCompactWidth && selectedTabletCategory == SettingsCategory.WebViewCore) {
                     GlassCircleButton(
                         YuukaIcons.Refresh,
                         stringResource(R.string.common_refresh),
                         onRefreshWebViewDiagnostics,
                     )
-                } else if (!showDetailOnly) {
+                } else {
                     Box(
                         Modifier.clip(YuukaShapes.pill).clickable(onClick = onCheckAppUpdate).height(48.dp),
                         contentAlignment = Alignment.Center,
@@ -263,41 +210,260 @@ fun SettingsHubScreen(
             },
         )
 
-        SettingsPanes(
-            isCompactWidth = isCompactWidth,
+        BoxWithConstraints(Modifier.weight(1f).widthIn(max = 1080.dp).fillMaxWidth()) {
+            val sidebarWidth = (maxWidth * 0.31f).coerceIn(192.dp, 280.dp)
+            if (isCompactWidth) {
+                SettingsSidebar(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(menuScroll)
+                        .navigationBarsPadding()
+                        .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
+                    content = {
+                        ProfileHeaderCard(
+                            activeAccount = activeAccount.copy(
+                                nickname = profile.nickname.ifBlank { activeAccount.nickname },
+                                avatarPath = profile.avatarPath ?: activeAccount.avatarPath,
+                                updatedAt = maxOf(profile.updatedAt, activeAccount.updatedAt),
+                            ),
+                            accountsCount = accounts.size,
+                            webDavSummary = webDavSummary,
+                            onClick = { onOpenCategory(SettingsCategory.ProfileSync) },
+                        )
+                        SettingsIndex(
+                            settings = settings,
+                            webViewDiagnostics = webViewDiagnostics,
+                            scriptUpdates = scriptUpdates,
+                            onSelect = onOpenCategory,
+                        )
+                        HelpAboutCard(
+                            onCheckUpdate = onCheckAppUpdate,
+                            onOpenUrl = onOpenUrl,
+                            onCredits = onOpenCredits,
+                            onOpenHelp = { onOpenRoute(AppRoute.HelpFaq) },
+                        )
+                    },
+                )
+            } else {
+                Row(Modifier.fillMaxSize()) {
+                    SettingsSidebar(
+                        modifier = Modifier
+                            .width(sidebarWidth)
+                            .verticalScroll(menuScroll)
+                            .navigationBarsPadding()
+                            .padding(start = YuukaSpacing.lg, top = YuukaSpacing.sm, bottom = YuukaSpacing.sm),
+                        content = {
+                            TabletCategorySidebar(selectedTabletCategory, onSelectTabletCategory)
+                            HelpAboutCard(
+                                onCheckUpdate = onCheckAppUpdate,
+                                onOpenUrl = onOpenUrl,
+                                onCredits = onOpenCredits,
+                                onOpenHelp = { onOpenRoute(AppRoute.HelpFaq) },
+                            )
+                        },
+                    )
+                    AnimatedContent(
+                        targetState = selectedTabletCategory,
+                        transitionSpec = {
+                            val enterFrom = SettingsCategory.entries.indexOf(targetState)
+                                .compareTo(SettingsCategory.entries.indexOf(initialState))
+                                .let { if (it >= 0) 1 else -1 }
+                            (fadeIn(motion.effectsTween(160)) + slideInHorizontally(
+                                animationSpec = motion.pageSlideSpring<IntOffset>(),
+                                initialOffsetX = { enterFrom * it / 3 },
+                            )) togetherWith (fadeOut(motion.effectsTween(140)) + slideOutHorizontally(
+                                animationSpec = motion.pageSlideSpring<IntOffset>(),
+                                targetOffsetX = { -enterFrom * it / 3 },
+                            ))
+                        },
+                        modifier = Modifier.weight(1f),
+                        label = "settings-tablet-pane",
+                    ) { category ->
+                        SettingsCategoryBody(
+                            category = category,
+                            notificationSettings = notificationSettings,
+                            settings = settings,
+                            accounts = accounts,
+                            activeAccount = activeAccount,
+                            profile = profile,
+                            webDavSummary = webDavSummary,
+                            webViewDiagnostics = webViewDiagnostics,
+                            scriptUpdates = scriptUpdates,
+                            enabledPluginsCount = enabledPluginsCount,
+                            onEditHome = onEditHome,
+                            onSwitchAccount = onSwitchAccount,
+                            onCreateAccount = onCreateAccount,
+                            onDeleteAccount = onDeleteAccount,
+                            onUpdateSettings = onUpdateSettings,
+                            onClearBrowsingData = onClearBrowsingData,
+                            onOpenRoute = onOpenRoute,
+                            onOpenUrl = onOpenUrl,
+                            onRefreshWebViewDiagnostics = onRefreshWebViewDiagnostics,
+                            onSaveProfile = onSaveProfile,
+                            onSaveAvatarBytes = onSaveAvatarBytes,
+                            onClearAvatar = onClearAvatar,
+                            onSaveWebDavConfig = onSaveWebDavConfig,
+                            onClearWebDavConfig = onClearWebDavConfig,
+                            onTestWebDav = onTestWebDav,
+                            backups = backups,
+                            onShowToast = onShowToast,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsCategoryScreen(
+    category: SettingsCategory,
+    notificationSettings: @Composable () -> Unit,
+    settings: BrowserSettings,
+    accounts: List<UserAccount>,
+    activeAccount: UserAccount,
+    profile: UserProfile,
+    webDavSummary: WebDavConfigSummary?,
+    webViewDiagnostics: WebViewDiagnostics,
+    scriptUpdates: Int,
+    enabledPluginsCount: Int,
+    onEditHome: () -> Unit,
+    onSwitchAccount: (String) -> Unit,
+    onCreateAccount: suspend (String, ByteArray?) -> Unit,
+    onDeleteAccount: suspend (String) -> Unit,
+    onUpdateSettings: suspend ((BrowserSettings) -> BrowserSettings) -> Unit,
+    onClearBrowsingData: (ClearDataSelection) -> Unit,
+    onOpenRoute: (AppRoute) -> Unit,
+    onOpenUrl: (String) -> Unit,
+    onRefreshWebViewDiagnostics: () -> Unit,
+    onSaveProfile: suspend (String) -> Unit,
+    onSaveAvatarBytes: suspend (ByteArray, String) -> Unit,
+    onClearAvatar: suspend () -> Unit,
+    onSaveWebDavConfig: suspend (
+        String,
+        String,
+        String,
+        String,
+        String?,
+        Boolean,
+        Boolean,
+        Boolean,
+        Boolean,
+        Boolean,
+        Boolean,
+    ) -> Unit,
+    onClearWebDavConfig: suspend () -> Unit,
+    onTestWebDav: suspend (ResolvedWebDavCredentials) -> SyncResult,
+    backups: BackupManager,
+    onShowToast: (String) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxSize().yuukaCanvasBackdrop(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        GlassTopBar(
+            title = stringResource(category.titleRes),
+            onBack = onBack,
+            actions = {
+                if (category == SettingsCategory.WebViewCore) {
+                    GlassCircleButton(
+                        YuukaIcons.Refresh,
+                        stringResource(R.string.common_refresh),
+                        onRefreshWebViewDiagnostics,
+                    )
+                }
+            },
+        )
+        SettingsCategoryBody(
             category = category,
-            backProgress = backProgress,
-            suppressDetailTransition = suppressDetailTransition,
-            transitionDirection = categoryTransitionDirection,
-            onSelect = ::selectCategory,
-            modifier = Modifier.weight(1f),
-            shortcuts = {
-                HelpAboutCard(
-                    onCheckUpdate = onCheckAppUpdate,
-                    onOpenUrl = onOpenUrl,
-                    onCredits = { showCredits = true },
-                    onOpenHelp = { onOpenRoute(AppRoute.HelpFaq) },
-                )
-            },
-            index = { onSelect ->
-                ProfileHeaderCard(
-                    activeAccount = activeAccount.copy(
-                        nickname = profile.nickname.ifBlank { activeAccount.nickname },
-                        avatarPath = profile.avatarPath ?: activeAccount.avatarPath,
-                        updatedAt = maxOf(profile.updatedAt, activeAccount.updatedAt),
-                    ),
-                    accountsCount = accounts.size,
-                    webDavSummary = webDavSummary,
-                    onClick = { onSelect(SettingsCategory.ProfileSync) },
-                )
-                SettingsIndex(
-                    settings = settings,
-                    webViewDiagnostics = webViewDiagnostics,
-                    scriptUpdates = scriptUpdates,
-                    onSelect = onSelect,
-                )
-            },
-        ) { current ->
+            notificationSettings = notificationSettings,
+            settings = settings,
+            accounts = accounts,
+            activeAccount = activeAccount,
+            profile = profile,
+            webDavSummary = webDavSummary,
+            webViewDiagnostics = webViewDiagnostics,
+            scriptUpdates = scriptUpdates,
+            enabledPluginsCount = enabledPluginsCount,
+            onEditHome = onEditHome,
+            onSwitchAccount = onSwitchAccount,
+            onCreateAccount = onCreateAccount,
+            onDeleteAccount = onDeleteAccount,
+            onUpdateSettings = onUpdateSettings,
+            onClearBrowsingData = onClearBrowsingData,
+            onOpenRoute = onOpenRoute,
+            onOpenUrl = onOpenUrl,
+            onRefreshWebViewDiagnostics = onRefreshWebViewDiagnostics,
+            onSaveProfile = onSaveProfile,
+            onSaveAvatarBytes = onSaveAvatarBytes,
+            onClearAvatar = onClearAvatar,
+            onSaveWebDavConfig = onSaveWebDavConfig,
+            onClearWebDavConfig = onClearWebDavConfig,
+            onTestWebDav = onTestWebDav,
+            backups = backups,
+            onShowToast = onShowToast,
+            modifier = Modifier.weight(1f).widthIn(max = 1080.dp).fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun SettingsCategoryBody(
+    category: SettingsCategory,
+    notificationSettings: @Composable () -> Unit,
+    settings: BrowserSettings,
+    accounts: List<UserAccount>,
+    activeAccount: UserAccount,
+    profile: UserProfile,
+    webDavSummary: WebDavConfigSummary?,
+    webViewDiagnostics: WebViewDiagnostics,
+    scriptUpdates: Int,
+    enabledPluginsCount: Int,
+    onEditHome: () -> Unit,
+    onSwitchAccount: (String) -> Unit,
+    onCreateAccount: suspend (String, ByteArray?) -> Unit,
+    onDeleteAccount: suspend (String) -> Unit,
+    onUpdateSettings: suspend ((BrowserSettings) -> BrowserSettings) -> Unit,
+    onClearBrowsingData: (ClearDataSelection) -> Unit,
+    onOpenRoute: (AppRoute) -> Unit,
+    onOpenUrl: (String) -> Unit,
+    onRefreshWebViewDiagnostics: () -> Unit,
+    onSaveProfile: suspend (String) -> Unit,
+    onSaveAvatarBytes: suspend (ByteArray, String) -> Unit,
+    onClearAvatar: suspend () -> Unit,
+    onSaveWebDavConfig: suspend (
+        String,
+        String,
+        String,
+        String,
+        String?,
+        Boolean,
+        Boolean,
+        Boolean,
+        Boolean,
+        Boolean,
+        Boolean,
+    ) -> Unit,
+    onClearWebDavConfig: suspend () -> Unit,
+    onTestWebDav: suspend (ResolvedWebDavCredentials) -> SyncResult,
+    backups: BackupManager,
+    onShowToast: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalYuukaColors.current
+    val scope = rememberCoroutineScope()
+    var showSearchEngineDialog by remember { mutableStateOf(false) }
+    var showCustomUaDialog by remember { mutableStateOf(false) }
+    var showClearDataDialog by remember { mutableStateOf(false) }
+    var showMenuCustomizeDialog by remember { mutableStateOf(false) }
+    val browsingDataClearedMessage = stringResource(R.string.toast_browsing_data_cleared)
+    val toolbarMenuUpdatedMessage = stringResource(R.string.toast_toolbar_menu_updated)
+
+    Box(modifier = modifier) {
+        SettingsCategoryPane(category) { current ->
             when (current) {
                 SettingsCategory.ProfileSync -> ProfileSyncContent(
                     accounts = accounts,
@@ -1203,9 +1369,13 @@ private val libraries = listOf(
 )
 
 @Composable
-private fun OpenSourceCredits(onBack: () -> Unit, onOpenUrl: (String) -> Unit) {
+fun OpenSourceCreditsScreen(
+    onBack: () -> Unit,
+    onOpenUrl: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = LocalYuukaColors.current
-    Column(Modifier.fillMaxSize().yuukaCanvasBackdrop()) {
+    Column(modifier.fillMaxSize().yuukaCanvasBackdrop()) {
         GlassTopBar(stringResource(R.string.settings_open_source_licenses), onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(YuukaSpacing.lg)) {
             GlassCard {
@@ -1222,115 +1392,6 @@ private fun OpenSourceCredits(onBack: () -> Unit, onOpenUrl: (String) -> Unit) {
                         valueBadge = library.license,
                         onClick = { onOpenUrl("https://github.com/${library.project}") },
                     )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsPanes(
-    isCompactWidth: Boolean,
-    category: SettingsCategory?,
-    backProgress: Float,
-    suppressDetailTransition: Boolean,
-    transitionDirection: Int,
-    onSelect: (SettingsCategory) -> Unit,
-    modifier: Modifier,
-    shortcuts: @Composable () -> Unit,
-    index: @Composable ((SettingsCategory) -> Unit) -> Unit,
-    content: @Composable (SettingsCategory) -> Unit,
-) {
-    val motion = LocalYuukaMotion.current
-    val menuScroll = rememberScrollState()
-    BoxWithConstraints(modifier.widthIn(max = 1080.dp).fillMaxWidth()) {
-        val sidebarWidth = (maxWidth * 0.31f).coerceIn(192.dp, 280.dp)
-        if (isCompactWidth) {
-            AnimatedContent(
-                targetState = category,
-                transitionSpec = {
-                    if (suppressDetailTransition) {
-                        EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
-                    } else {
-                        val enterFrom = if (transitionDirection > 0) 1 else -1
-                        (fadeIn(motion.effectsTween(160)) + slideInHorizontally(
-                            animationSpec = motion.spatialSpring<IntOffset>(),
-                            initialOffsetX = { enterFrom * it / 2 },
-                        )) togetherWith (fadeOut(motion.effectsTween(140)) + slideOutHorizontally(
-                            animationSpec = motion.spatialSpring<IntOffset>(),
-                            targetOffsetX = { -enterFrom * it / 2 },
-                        ))
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-                label = "settings-phone-pane",
-            ) { selectedCategory ->
-                if (selectedCategory == null) {
-                    SettingsSidebar(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(menuScroll)
-                            .navigationBarsPadding()
-                            .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
-                        content = { index(onSelect); shortcuts() },
-                    )
-                } else {
-                    Box(Modifier.fillMaxSize()) {
-                        if (backProgress > 0f) {
-                            SettingsSidebar(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer {
-                                        translationX = -size.width * (1f - backProgress) * 0.18f
-                                        alpha = backProgress
-                                    }
-                                    .verticalScroll(rememberScrollState())
-                                    .navigationBarsPadding()
-                                    .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
-                                content = { index(onSelect); shortcuts() },
-                            )
-                        }
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    translationX = size.width * backProgress
-                                    alpha = 1f - backProgress * 0.12f
-                                },
-                        ) {
-                            SettingsCategoryPane(selectedCategory, content)
-                        }
-                    }
-                }
-            }
-        } else {
-            Row(Modifier.fillMaxSize()) {
-                SettingsSidebar(
-                    modifier = Modifier
-                        .width(sidebarWidth)
-                        .verticalScroll(menuScroll)
-                        .navigationBarsPadding()
-                        .padding(start = YuukaSpacing.lg, top = YuukaSpacing.sm, bottom = YuukaSpacing.sm),
-                    content = { TabletCategorySidebar(category ?: SettingsCategory.Appearance, onSelect); shortcuts() },
-                )
-                if (category != null) {
-                    AnimatedContent(
-                        targetState = category,
-                        transitionSpec = {
-                            val enterFrom = if (transitionDirection > 0) 1 else -1
-                            (fadeIn(motion.effectsTween(160)) + slideInHorizontally(
-                                animationSpec = motion.spatialSpring<IntOffset>(),
-                                initialOffsetX = { enterFrom * it / 3 },
-                            )) togetherWith (fadeOut(motion.effectsTween(140)) + slideOutHorizontally(
-                                animationSpec = motion.spatialSpring<IntOffset>(),
-                                targetOffsetX = { -enterFrom * it / 3 },
-                            ))
-                        },
-                        modifier = Modifier.weight(1f),
-                        label = "settings-tablet-pane",
-                    ) { selectedCategory ->
-                        SettingsCategoryPane(selectedCategory, content)
-                    }
                 }
             }
         }

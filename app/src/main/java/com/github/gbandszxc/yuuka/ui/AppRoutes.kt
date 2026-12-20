@@ -21,6 +21,17 @@ import com.github.gbandszxc.yuuka.plugin.ReaderArticle
 import com.github.gbandszxc.yuuka.userscript.RegisteredMenuCommand
 import okhttp3.HttpUrl
 
+enum class SettingsCategory {
+    ProfileSync,
+    Appearance,
+    Browsing,
+    Privacy,
+    Notifications,
+    Extensions,
+    Library,
+    WebViewCore,
+}
+
 sealed interface AppRoute {
     data object Browser : AppRoute
     data class Bookmarks(val folderId: String? = null) : AppRoute
@@ -30,6 +41,8 @@ sealed interface AppRoute {
     data object Plugins : AppRoute
     data object AdBlock : AppRoute
     data object Settings : AppRoute
+    data class SettingsDetail(val category: SettingsCategory) : AppRoute
+    data object OpenSourceCredits : AppRoute
     data object ProfileSync : AppRoute
     data object HelpFaq : AppRoute
 }

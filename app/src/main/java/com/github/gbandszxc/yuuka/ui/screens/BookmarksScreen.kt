@@ -98,6 +98,7 @@ fun BookmarksScreen(
     onExportHtml: suspend () -> String,
     onShowToast: (String) -> Unit,
     onBack: () -> Unit,
+    backEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -138,7 +139,7 @@ fun BookmarksScreen(
         }
     }
 
-    BackHandler(enabled = selecting || searchQuery.isNotEmpty() || currentFolderId != null) { back() }
+    BackHandler(enabled = backEnabled && (selecting || searchQuery.isNotEmpty() || currentFolderId != null)) { back() }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),

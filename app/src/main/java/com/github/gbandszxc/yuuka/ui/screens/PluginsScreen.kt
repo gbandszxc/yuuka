@@ -1,7 +1,6 @@
 package com.github.gbandszxc.yuuka.ui.screens
 
 import android.content.Context
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
@@ -75,6 +74,7 @@ fun PluginsScreen(
     onUpdatePluginConfig: (pluginId: String, configJson: String) -> Unit,
     onShowToast: (String) -> Unit,
     onBack: () -> Unit,
+    onOpenAdBlock: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalYuukaColors.current
@@ -158,7 +158,10 @@ fun PluginsScreen(
                                     .size(36.dp)
                                     .clip(YuukaShapes.pill)
                                     .background(colors.surfaceElevated)
-                                    .clickable { configuringPlugin = plugin },
+                                    .clickable {
+                                        if (plugin.id == PluginIds.ADBLOCK && !openAdBlock) onOpenAdBlock()
+                                        else configuringPlugin = plugin
+                                    },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
@@ -224,7 +227,6 @@ private fun AdBlockSettings(
     val saved = remember(plugin.configJson) { extractJsonStringList(plugin.configJson, "subscriptions").toSet() }
     var selected by remember { mutableStateOf(saved) }
     var saving by remember { mutableStateOf(false) }
-    BackHandler(onBack = onDismiss)
     Column(Modifier.fillMaxSize().yuukaCanvasBackdrop()) {
         GlassTopBar(stringResource(R.string.plugin_adblock), onBack = onDismiss)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(YuukaSpacing.lg)) {

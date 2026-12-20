@@ -23,16 +23,6 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,20 +33,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -71,6 +57,10 @@ import com.github.gbandszxc.yuuka.i18n.currentUserscriptLocaleTag
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
+import com.github.gbandszxc.yuuka.ui.RouteLayerHost
+import com.github.gbandszxc.yuuka.ui.RouteTransitionStyle
+import com.github.gbandszxc.yuuka.ui.SettingsCategory
+import com.github.gbandszxc.yuuka.ui.rememberRouteNavigator
 import com.github.gbandszxc.yuuka.ui.browser.BrowserWorkspace
 import com.github.gbandszxc.yuuka.ui.browser.HomeEditor
 import com.github.gbandszxc.yuuka.ui.browser.ImageSourceDialog
@@ -83,15 +73,16 @@ import com.github.gbandszxc.yuuka.ui.screens.BookmarksScreen
 import com.github.gbandszxc.yuuka.ui.screens.DownloadsScreen
 import com.github.gbandszxc.yuuka.ui.screens.HelpFaqScreen
 import com.github.gbandszxc.yuuka.ui.screens.HistoryScreen
+import com.github.gbandszxc.yuuka.ui.screens.OpenSourceCreditsScreen
 import com.github.gbandszxc.yuuka.ui.screens.PluginsScreen
 import com.github.gbandszxc.yuuka.ui.screens.PasswordPromptDialog
 import com.github.gbandszxc.yuuka.ui.screens.ProfileSyncScreen
+import com.github.gbandszxc.yuuka.ui.screens.SettingsCategoryScreen
 import com.github.gbandszxc.yuuka.ui.screens.SettingsHubScreen
 import com.github.gbandszxc.yuuka.ui.screens.UserscriptInstallDialog
 import com.github.gbandszxc.yuuka.ui.screens.UserscriptsScreen
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaMotion
 import com.github.gbandszxc.yuuka.ui.theme.YuukaTheme
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -336,11 +327,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class RouteTransitionStyle {
-    Menu,
-    Settings,
-}
-
 @SuppressLint("UnusedBoxWithConstraintsScope")
 @Composable
 private fun YuukaRootHost(
@@ -407,30 +393,25 @@ private fun YuukaRootHost(
         onThemeModeChanged(settings.themeMode, useDark)
     }
 
-    var routeStack by remember { mutableStateOf<List<AppRoute>>(listOf(AppRoute.Browser)) }
-    var routeTransitionDirection by remember { mutableIntStateOf(1) }
-    var routeTransitionStyle by remember { mutableStateOf(RouteTransitionStyle.Menu) }
     val saveableStateHolder = rememberSaveableStateHolder()
-    fun routeStateKey(route: AppRoute) = route.toString()
+    var tabletSettingsCategory by rememberSaveable { mutableStateOf(SettingsCategory.Appearance) }
+    var latestMotion by remember { mutableStateOf<com.github.gbandszxc.yuuka.ui.theme.YuukaMotionSpec?>(null) }
+    val navigator = rememberRouteNavigator(saveableStateHolder) {
+        latestMotion ?: com.github.gbandszxc.yuuka.ui.theme.YuukaMotionSpec(settings.motionPreset, true)
+    }
 
     LaunchedEffect(navigateToBrowserTrigger) {
         if (navigateToBrowserTrigger > 0) {
-            routeStack.drop(1).forEach {
-                saveableStateHolder.removeState(routeStateKey(it))
-            }
-            routeTransitionDirection = -1
-            routeTransitionStyle = RouteTransitionStyle.Menu
-            routeStack = listOf(AppRoute.Browser)
+            navigator.resetToBrowser(animate = true)
         }
     }
 
     LaunchedEffect(downloadsTrigger) {
         if (downloadsTrigger > 0) {
-            routeTransitionDirection = 1
-            routeStack = listOf(AppRoute.Browser, AppRoute.Downloads)
+            navigator.openSingleTopFromBrowser(AppRoute.Downloads, RouteTransitionStyle.Menu)
         }
     }
-    val currentRoute = routeStack.lastOrNull() ?: AppRoute.Browser
+    val currentRoute = navigator.currentRoute
     LifecycleResumeEffect(currentRoute) {
         app.notifications.downloadsVisible = currentRoute == AppRoute.Downloads
         app.notifications.browserVisible = currentRoute == AppRoute.Browser
@@ -445,49 +426,13 @@ private fun YuukaRootHost(
     }
 
     LaunchedEffect(currentRoute) {
-        if (currentRoute is AppRoute.Settings) {
+        if (currentRoute is AppRoute.Settings || currentRoute == AppRoute.SettingsDetail(SettingsCategory.WebViewCore)) {
             webViewDiagnostics = WebViewInspector.inspectSystemWebView(context)
         }
     }
 
-    fun pushRoute(route: AppRoute, style: RouteTransitionStyle = RouteTransitionStyle.Menu) {
-        if (route != AppRoute.Browser && routeStack.lastOrNull() != route) {
-            routeTransitionDirection = 1
-            routeTransitionStyle = style
-        } else if (route == AppRoute.Browser && routeStack.size > 1) {
-            routeTransitionDirection = -1
-            routeTransitionStyle = RouteTransitionStyle.Menu
-        }
-        routeStack = when {
-            route == AppRoute.Browser -> {
-                routeStack.drop(1).forEach {
-                    saveableStateHolder.removeState(routeStateKey(it))
-                }
-                listOf(AppRoute.Browser)
-            }
-            routeStack.lastOrNull() == route -> routeStack
-            else -> routeStack + route
-        }
-    }
-
-    fun popRoute(animate: Boolean = true) {
-        if (routeStack.size > 1) {
-            routeTransitionDirection = if (animate) -1 else 0
-            val popped = routeStack.last()
-            saveableStateHolder.removeState(routeStateKey(popped))
-            routeStack = routeStack.dropLast(1)
-            routeTransitionStyle = if (routeStack.lastOrNull() is AppRoute.Settings) {
-                RouteTransitionStyle.Settings
-            } else {
-                RouteTransitionStyle.Menu
-            }
-        }
-    }
-
     fun openUrlInBrowser(url: String, newTab: Boolean = false) {
-        routeTransitionDirection = -1
-        routeTransitionStyle = RouteTransitionStyle.Menu
-        routeStack = listOf(AppRoute.Browser)
+        navigator.resetToBrowser(animate = true)
         if (newTab) {
             val isIncognito = app.tabManager.activeTab?.isIncognito == true
             app.tabManager.createTab(url = url, isIncognito = isIncognito, switchTo = true)
@@ -519,34 +464,15 @@ private fun YuukaRootHost(
         else bookmarks.firstOrNull { !it.isFolder && it.url == url }
     }
 
-    var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
-    var predictiveBackPreview by remember { mutableStateOf<AppRoute?>(null) }
-
-    PredictiveBackHandler(enabled = routeStack.size > 1) { progress: Flow<BackEventCompat> ->
-        try {
-            progress.collect { event ->
-                if (predictiveBackPreview == null) {
-                    predictiveBackPreview = routeStack.getOrNull(routeStack.lastIndex - 1)
-                    routeTransitionDirection = -1
-                }
-                predictiveBackProgress = event.progress
-            }
-            popRoute(animate = false)
-            predictiveBackProgress = 0f
-            predictiveBackPreview = null
-        } catch (ce: CancellationException) {
-            predictiveBackProgress = 0f
-            predictiveBackPreview = null
-            routeTransitionDirection = 1
-            throw ce
-        }
+    PredictiveBackHandler(enabled = navigator.canPop) { progress: Flow<BackEventCompat> ->
+        navigator.handlePredictiveBack(progress)
     }
 
-    BackHandler(enabled = routeStack.size == 1 && fullscreenVideoView != null) {
+    BackHandler(enabled = !navigator.canPop && fullscreenVideoView != null) {
         app.exitFullscreenVideo()
     }
 
-    BackHandler(enabled = routeStack.size == 1 && fullscreenVideoView == null) {
+    BackHandler(enabled = !navigator.canPop && fullscreenVideoView == null) {
         val handled = app.tabManager.activeTab?.let { app.tabManager.goBack(it.id) } == true
         if (!handled) (context as? android.app.Activity)?.moveTaskToBack(true)
     }
@@ -555,7 +481,7 @@ private fun YuukaRootHost(
         themeMode = settings.themeMode,
         motionPreset = settings.motionPreset,
     ) {
-        val motion = LocalYuukaMotion.current
+        latestMotion = LocalYuukaMotion.current
         imageChooser()
         val prompt by app.tabManager.passwords.prompt.collectAsStateWithLifecycle()
         prompt?.let { request ->
@@ -737,7 +663,7 @@ private fun YuukaRootHost(
                         if (active) confirmExit = true else onExitApp()
                     },
                     onCaptureThumbnail = { app.tabManager.captureActiveThumbnail() },
-                    onOpenRoute = { route -> pushRoute(route) },
+                    onOpenRoute = { route -> navigator.push(route, RouteTransitionStyle.Menu) },
                     onShowToast = { msg -> app.showToast(msg) },
                 )
             }
@@ -750,300 +676,309 @@ private fun YuukaRootHost(
                 )
             }
 
-            @Composable
-            fun RouteSurface(route: AppRoute, outgoing: Boolean) {
-                if (route == AppRoute.Browser) return
-                saveableStateHolder.SaveableStateProvider(routeStateKey(route)) {
-                    val settingsTransition = routeTransitionStyle == RouteTransitionStyle.Settings
-                    val backScale = if (outgoing && !settingsTransition && currentRoute != AppRoute.ProfileSync) {
-                        1f - predictiveBackProgress * 0.04f
-                    } else {
-                        1f
-                    }
-                    val backAlpha = if (outgoing && !settingsTransition) {
-                        1f - predictiveBackProgress * 0.04f
-                    } else {
-                        1f
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = backScale
-                                scaleY = backScale
-                                alpha = backAlpha
-                                transformOrigin = TransformOrigin(0f, 0.5f)
-                                translationX = if (outgoing) size.width * predictiveBackProgress else 0f
-                            },
-                    ) {
-                        when (route) {
-                            AppRoute.Browser -> Unit
-
-                            is AppRoute.Bookmarks -> BookmarksScreen(
-                                bookmarks = bookmarks,
-                                initialFolderId = route.folderId,
-                                onOpenUrl = { url -> openUrlInBrowser(url) },
-                                onAddBookmark = { title, url, parentId ->
-                                    app.repository.addBookmark(title, url, parentId)
-                                },
-                                onAddFolder = { title, parentId ->
-                                    app.repository.addFolder(title, parentId)
-                                },
-                                onUpdateBookmark = app.repository::updateBookmark,
-                                onMoveBookmarks = app.repository::moveBookmarks,
-                                onDeleteBookmarks = app.repository::deleteBookmarks,
-                                onImportHtml = { html, targetParentId ->
-                                    app.repository.importBookmarksHtml(html, targetParentId)
-                                },
-                                onExportHtml = {
-                                    app.repository.exportBookmarksHtml()
-                                },
-                                onShowToast = { app.showToast(it) },
-                                onBack = { popRoute() },
-                            )
-
-                            AppRoute.History -> HistoryScreen(
-                                history = remember(app) { app.repository.observeHistory() }
-                                    .collectAsStateWithLifecycle(emptyList()).value,
-                                onOpenUrl = { url -> openUrlInBrowser(url) },
-                                onDeleteItem = { id -> app.repository.deleteHistoryItem(id) },
-                                onClearAll = { app.repository.clearHistory() },
-                                onShowToast = { app.showToast(it) },
-                                onBack = { popRoute() },
-                            )
-
-                            AppRoute.Downloads -> DownloadsScreen(
-                                downloads = downloads.filter { it.accountId == activeAccount.id && (!it.incognito || activeTab?.isIncognito == true) },
-                                removedDownloadIds = app.downloadCoordinator::removedDownloadIds,
-                                onOpenFile = { record ->
-                                    app.downloadCoordinator.openDownloadedFile(context, record)
-                                },
-                                onCancelDownload = { id ->
-                                    app.downloadCoordinator.cancelDownload(id)
-                                },
-                                onRetryDownload = { id ->
-                                    app.downloadCoordinator.retryDownload(id)
-                                },
-                                onDeleteDownload = { id, deleteFile ->
-                                    app.downloadCoordinator.deleteDownload(id, deleteFile)
-                                },
-                                onClearCompleted = {
-                                    scope.launch { app.clearDownloadHistory(activeAccount.id) }
-                                },
-                                onShowToast = { app.showToast(it) },
-                                onBack = { popRoute() },
-                            )
-
-                            AppRoute.Userscripts -> UserscriptsScreen(
-                                scripts = allUserscripts,
-                                available = pendingUpdates,
-                                interval = settings.scriptCheckInterval,
-                                onInterval = { interval ->
-                                    scope.launch { app.repository.updateSettings { it.copy(scriptCheckInterval = interval) } }
-                                },
-                                onCheck = { id -> com.github.gbandszxc.yuuka.userscript.ScriptUpdateWorker.check(app, id) },
-                                installer = app.userscriptInstaller,
-                                onToggleEnabled = { scriptId, enabled ->
-                                    app.repository.setUserscriptEnabled(scriptId, enabled)
-                                },
-                                onOpenSource = { openUrlInBrowser(it, newTab = true) },
-                                onDeleteScript = { scriptId ->
-                                    app.repository.deleteUserscript(scriptId)
-                                },
-                                onShowToast = { app.showToast(it) },
-                                onBack = { popRoute() },
-                            )
-
-                            AppRoute.Plugins, AppRoute.AdBlock -> PluginsScreen(
-                                openAdBlock = route == AppRoute.AdBlock,
-                                plugins = app.pluginHost.plugins.mapNotNull { pluginStates[it.id] },
-                                onTogglePlugin = { id, enabled ->
-                                    app.setPluginEnabled(id, enabled)
-                                },
-                                onUpdatePluginConfig = { id, configJson ->
-                                    app.updatePluginConfig(id, configJson)
-                                },
-                                onShowToast = { app.showToast(it) },
-                                onBack = { popRoute() },
-                            )
-
-                            AppRoute.Settings -> SettingsHubScreen(
-                                notificationSettings = {
-                                    val access by app.repository.notificationAccess.collectAsStateWithLifecycle()
-                                    val locale = currentUserscriptLocaleTag()
-                                    if (access.account == activeAccount.id) NotificationSettings(
-                                        access = access,
-                                        scripts = allUserscripts.associate { it.id to it.metadata.displayName(locale) },
-                                        currentOrigin = activeTab?.takeUnless { it.isIncognito || it.isHome }?.let { loginOrigin(it.url) },
-                                    ) { key, enabled ->
-                                        if (enabled) app.notifications.requestPermission?.invoke()
-                                        scope.launch { app.repository.setNotificationAccess(access.account, key, enabled) }
-                                    }
-                                },
-                                settings = settings,
-                                accounts = accounts,
-                                activeAccount = activeAccount,
-                                profile = profile,
-                                webDavSummary = webDavSummary,
-                                webViewDiagnostics = webViewDiagnostics,
-                                scriptUpdates = pendingUpdates.size,
-                                enabledPluginsCount = pluginStates.values.count { it.enabled },
-                                onEditHome = workspaceActions.onEditHome,
-                                isCompactWidth = isCompactWidth,
-                                onSwitchAccount = { accountId -> scope.launch { app.switchAccount(accountId) } },
-                                onCreateAccount = { nick, avatar ->
-                                    app.createAndSwitchAccount(nick, avatarBytes = avatar)
-                                },
-                                onDeleteAccount = { accountId -> app.deleteAccount(accountId) },
-                                onUpdateSettings = { transform -> app.repository.updateSettings(transform) },
-                                onClearBrowsingData = { selection ->
-                                    app.tabManager.clearWebViewData(selection)
-                                    scope.launch {
-                                        if (selection.clearHistory) {
-                                            app.repository.clearHistory()
-                                        }
-                                        if (selection.clearDownloadRecords) {
-                                            app.clearDownloadHistory(activeAccount.id)
-                                        }
-                                    }
-                                },
-                                onOpenRoute = { next -> pushRoute(next, RouteTransitionStyle.Settings) },
-                                onOpenUrl = { url -> openUrlInBrowser(url, newTab = true) },
-                                onRefreshWebViewDiagnostics = {
-                                    webViewDiagnostics = WebViewInspector.inspectSystemWebView(context)
-                                },
-                                onSaveProfile = app.repository::updateUserProfile,
-                                onSaveAvatarBytes = { bytes, name ->
-                                    app.repository.saveAvatarBytes(bytes, name)
-                                },
-                                onClearAvatar = { app.repository.clearAvatar() },
-                                onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory ->
-                                    app.repository.saveWebDavConfig(
-                                        presetId = presetId,
-                                        serverUrl = serverUrl,
-                                        remotePath = remotePath,
-                                        username = username,
-                                        password = password,
-                                        syncSettings = syncSettings,
-                                        syncBookmarks = syncBookmarks,
-                                        syncProfile = syncProfile,
-                                        syncUserscripts = syncUserscripts,
-                                        syncHome = syncHome,
-                                        syncHistory = syncHistory,
-                                    )
-                                },
-                                onClearWebDavConfig = { app.repository.clearWebDavConfig() },
-                                onTestWebDav = { creds -> app.repository.testWebDav(creds) },
-                                backups = app.repository.backups,
-                                onCheckAppUpdate = checkAppUpdate,
-                                onShowToast = { app.showToast(it) },
-                                onBack = { popRoute() },
-                                backEnabled = route == currentRoute,
-                            )
-
-                            AppRoute.ProfileSync -> ProfileSyncScreen(
-                                accounts = accounts,
-                                activeAccount = activeAccount,
-                                profile = profile,
-                                webDavSummary = webDavSummary,
-                                onSwitchAccount = { accountId -> scope.launch { app.switchAccount(accountId) } },
-                                onCreateAccount = { nick, avatar ->
-                                    app.createAndSwitchAccount(nick, avatarBytes = avatar)
-                                },
-                                onDeleteAccount = { accountId -> app.deleteAccount(accountId) },
-                                onSaveProfile = app.repository::updateUserProfile,
-                                onSaveAvatarBytes = { bytes, name ->
-                                    app.repository.saveAvatarBytes(bytes, name)
-                                },
-                                onClearAvatar = { app.repository.clearAvatar() },
-                                onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory ->
-                                    app.repository.saveWebDavConfig(
-                                        presetId = presetId,
-                                        serverUrl = serverUrl,
-                                        remotePath = remotePath,
-                                        username = username,
-                                        password = password,
-                                        syncSettings = syncSettings,
-                                        syncBookmarks = syncBookmarks,
-                                        syncProfile = syncProfile,
-                                        syncUserscripts = syncUserscripts,
-                                        syncHome = syncHome,
-                                        syncHistory = syncHistory,
-                                    )
-                                },
-                                onClearWebDavConfig = { app.repository.clearWebDavConfig() },
-                                onTestWebDav = { creds -> app.repository.testWebDav(creds) },
-                                backups = app.repository.backups,
-                                onShowToast = { app.showToast(it) },
-                                onBack = { popRoute() },
-                            )
-
-                            AppRoute.HelpFaq -> HelpFaqScreen(
-                                onBack = { popRoute() },
-                            )
-                        }
-                    }
+            LaunchedEffect(isCompactWidth) {
+                if (!isCompactWidth) {
+                    navigator.collapseSettingsDetailsForTablet()?.let { tabletSettingsCategory = it }
                 }
             }
 
-            if (predictiveBackPreview != null && predictiveBackPreview != currentRoute) {
-                Box(Modifier.fillMaxSize()) {
-                    RouteSurface(predictiveBackPreview!!, outgoing = false)
-                    RouteSurface(currentRoute, outgoing = true)
-                }
-            } else {
-                AnimatedContent(
-                    targetState = currentRoute,
-                    transitionSpec = {
-                        if (routeTransitionDirection == 0) {
-                            EnterTransition.None togetherWith ExitTransition.None
-                        } else if (routeTransitionStyle == RouteTransitionStyle.Settings) {
-                            val enterFrom = if (routeTransitionDirection > 0) 1 else -1
-                            (fadeIn(motion.effectsTween(160)) + slideInHorizontally(
-                                animationSpec = motion.spatialSpring<IntOffset>(),
-                                initialOffsetX = { enterFrom * it / 2 },
-                            )) togetherWith (fadeOut(motion.effectsTween(140)) + slideOutHorizontally(
-                                animationSpec = motion.spatialSpring<IntOffset>(),
-                                targetOffsetX = { -enterFrom * it / 2 },
-                            ))
-                        } else {
-                            val enterFrom = if (routeTransitionDirection > 0) 1 else -1
-                            val exitTo = -enterFrom
-                            if (targetState == AppRoute.Browser && routeTransitionDirection < 0) {
-                                EnterTransition.None togetherWith (fadeOut(motion.effectsTween(150)) + slideOutHorizontally(
-                                    animationSpec = motion.spatialSpring<IntOffset>(),
-                                    targetOffsetX = { exitTo * it / 2 },
-                                ) + if (initialState == AppRoute.ProfileSync) {
-                                    ExitTransition.None
-                                } else {
-                                    scaleOut(
-                                        animationSpec = motion.spatialSpring(),
-                                        targetScale = 0.95f,
-                                        transformOrigin = TransformOrigin.Center,
-                                    )
-                                })
-                            } else {
-                                (fadeIn(motion.effectsTween(180)) + slideInHorizontally(
-                                    animationSpec = motion.spatialSpring<IntOffset>(),
-                                    initialOffsetX = { enterFrom * it / 2 },
-                                ) + scaleIn(
-                                    animationSpec = motion.spatialSpring(),
-                                    initialScale = 0.95f,
-                                    transformOrigin = TransformOrigin.Center,
-                                )) togetherWith (fadeOut(motion.effectsTween(150)) + slideOutHorizontally(
-                                    animationSpec = motion.spatialSpring<IntOffset>(),
-                                    targetOffsetX = { exitTo * it / 2 },
-                                ) + scaleOut(
-                                    animationSpec = motion.spatialSpring(),
-                                    targetScale = 0.95f,
-                                    transformOrigin = TransformOrigin.Center,
-                                ))
+            RouteLayerHost(
+                navigator = navigator,
+                saveableStateHolder = saveableStateHolder,
+                modifier = Modifier.fillMaxSize(),
+            ) { entry, isInteractiveTop ->
+                when (val route = entry.route) {
+                    AppRoute.Browser -> Unit
+
+                    is AppRoute.Bookmarks -> BookmarksScreen(
+                        bookmarks = bookmarks,
+                        initialFolderId = route.folderId,
+                        onOpenUrl = { url -> openUrlInBrowser(url) },
+                        onAddBookmark = { title, url, parentId ->
+                            app.repository.addBookmark(title, url, parentId)
+                        },
+                        onAddFolder = { title, parentId ->
+                            app.repository.addFolder(title, parentId)
+                        },
+                        onUpdateBookmark = app.repository::updateBookmark,
+                        onMoveBookmarks = app.repository::moveBookmarks,
+                        onDeleteBookmarks = app.repository::deleteBookmarks,
+                        onImportHtml = { html, targetParentId ->
+                            app.repository.importBookmarksHtml(html, targetParentId)
+                        },
+                        onExportHtml = {
+                            app.repository.exportBookmarksHtml()
+                        },
+                        onShowToast = { app.showToast(it) },
+                        onBack = { navigator.popIfTop(entry.id) },
+                        backEnabled = isInteractiveTop,
+                    )
+
+                    AppRoute.History -> HistoryScreen(
+                        history = remember(app) { app.repository.observeHistory() }
+                            .collectAsStateWithLifecycle(emptyList()).value,
+                        onOpenUrl = { url -> openUrlInBrowser(url) },
+                        onDeleteItem = { id -> app.repository.deleteHistoryItem(id) },
+                        onClearAll = { app.repository.clearHistory() },
+                        onShowToast = { app.showToast(it) },
+                        onBack = { navigator.popIfTop(entry.id) },
+                    )
+
+                    AppRoute.Downloads -> DownloadsScreen(
+                        downloads = downloads.filter { it.accountId == activeAccount.id && (!it.incognito || activeTab?.isIncognito == true) },
+                        removedDownloadIds = app.downloadCoordinator::removedDownloadIds,
+                        onOpenFile = { record ->
+                            app.downloadCoordinator.openDownloadedFile(context, record)
+                        },
+                        onCancelDownload = { id ->
+                            app.downloadCoordinator.cancelDownload(id)
+                        },
+                        onRetryDownload = { id ->
+                            app.downloadCoordinator.retryDownload(id)
+                        },
+                        onDeleteDownload = { id, deleteFile ->
+                            app.downloadCoordinator.deleteDownload(id, deleteFile)
+                        },
+                        onClearCompleted = {
+                            scope.launch { app.clearDownloadHistory(activeAccount.id) }
+                        },
+                        onShowToast = { app.showToast(it) },
+                        onBack = { navigator.popIfTop(entry.id) },
+                    )
+
+                    AppRoute.Userscripts -> UserscriptsScreen(
+                        scripts = allUserscripts,
+                        available = pendingUpdates,
+                        interval = settings.scriptCheckInterval,
+                        onInterval = { interval ->
+                            scope.launch { app.repository.updateSettings { it.copy(scriptCheckInterval = interval) } }
+                        },
+                        onCheck = { id -> com.github.gbandszxc.yuuka.userscript.ScriptUpdateWorker.check(app, id) },
+                        installer = app.userscriptInstaller,
+                        onToggleEnabled = { scriptId, enabled ->
+                            app.repository.setUserscriptEnabled(scriptId, enabled)
+                        },
+                        onOpenSource = { openUrlInBrowser(it, newTab = true) },
+                        onDeleteScript = { scriptId ->
+                            app.repository.deleteUserscript(scriptId)
+                        },
+                        onShowToast = { app.showToast(it) },
+                        onBack = { navigator.popIfTop(entry.id) },
+                    )
+
+                    AppRoute.Plugins, AppRoute.AdBlock -> PluginsScreen(
+                        openAdBlock = route == AppRoute.AdBlock,
+                        plugins = app.pluginHost.plugins.mapNotNull { pluginStates[it.id] },
+                        onTogglePlugin = { id, enabled ->
+                            app.setPluginEnabled(id, enabled)
+                        },
+                        onUpdatePluginConfig = { id, configJson ->
+                            app.updatePluginConfig(id, configJson)
+                        },
+                        onShowToast = { app.showToast(it) },
+                        onBack = { navigator.popIfTop(entry.id) },
+                        onOpenAdBlock = { navigator.push(AppRoute.AdBlock, RouteTransitionStyle.Settings) },
+                    )
+
+                    AppRoute.Settings -> SettingsHubScreen(
+                        notificationSettings = {
+                            val access by app.repository.notificationAccess.collectAsStateWithLifecycle()
+                            val locale = currentUserscriptLocaleTag()
+                            if (access.account == activeAccount.id) NotificationSettings(
+                                access = access,
+                                scripts = allUserscripts.associate { it.id to it.metadata.displayName(locale) },
+                                currentOrigin = activeTab?.takeUnless { it.isIncognito || it.isHome }?.let { loginOrigin(it.url) },
+                            ) { key, enabled ->
+                                if (enabled) app.notifications.requestPermission?.invoke()
+                                scope.launch { app.repository.setNotificationAccess(access.account, key, enabled) }
                             }
-                        }
-                    },
-                    label = "route-overlay",
-                    modifier = Modifier.fillMaxSize(),
-                ) { route -> RouteSurface(route, outgoing = false) }
+                        },
+                        settings = settings,
+                        accounts = accounts,
+                        activeAccount = activeAccount,
+                        profile = profile,
+                        webDavSummary = webDavSummary,
+                        webViewDiagnostics = webViewDiagnostics,
+                        scriptUpdates = pendingUpdates.size,
+                        enabledPluginsCount = pluginStates.values.count { it.enabled },
+                        onEditHome = workspaceActions.onEditHome,
+                        isCompactWidth = isCompactWidth,
+                        selectedTabletCategory = tabletSettingsCategory,
+                        onSelectTabletCategory = { tabletSettingsCategory = it },
+                        onOpenCategory = { category ->
+                            navigator.push(AppRoute.SettingsDetail(category), RouteTransitionStyle.Settings)
+                        },
+                        onOpenCredits = {
+                            navigator.push(AppRoute.OpenSourceCredits, RouteTransitionStyle.Settings)
+                        },
+                        onSwitchAccount = { accountId -> scope.launch { app.switchAccount(accountId) } },
+                        onCreateAccount = { nick, avatar ->
+                            app.createAndSwitchAccount(nick, avatarBytes = avatar)
+                        },
+                        onDeleteAccount = { accountId -> app.deleteAccount(accountId) },
+                        onUpdateSettings = { transform -> app.repository.updateSettings(transform) },
+                        onClearBrowsingData = { selection ->
+                            app.tabManager.clearWebViewData(selection)
+                            scope.launch {
+                                if (selection.clearHistory) {
+                                    app.repository.clearHistory()
+                                }
+                                if (selection.clearDownloadRecords) {
+                                    app.clearDownloadHistory(activeAccount.id)
+                                }
+                            }
+                        },
+                        onOpenRoute = { next -> navigator.push(next, RouteTransitionStyle.Settings) },
+                        onOpenUrl = { url -> openUrlInBrowser(url, newTab = true) },
+                        onRefreshWebViewDiagnostics = {
+                            webViewDiagnostics = WebViewInspector.inspectSystemWebView(context)
+                        },
+                        onSaveProfile = app.repository::updateUserProfile,
+                        onSaveAvatarBytes = { bytes, name ->
+                            app.repository.saveAvatarBytes(bytes, name)
+                        },
+                        onClearAvatar = { app.repository.clearAvatar() },
+                        onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory ->
+                            app.repository.saveWebDavConfig(
+                                presetId = presetId,
+                                serverUrl = serverUrl,
+                                remotePath = remotePath,
+                                username = username,
+                                password = password,
+                                syncSettings = syncSettings,
+                                syncBookmarks = syncBookmarks,
+                                syncProfile = syncProfile,
+                                syncUserscripts = syncUserscripts,
+                                syncHome = syncHome,
+                                syncHistory = syncHistory,
+                            )
+                        },
+                        onClearWebDavConfig = { app.repository.clearWebDavConfig() },
+                        onTestWebDav = { creds -> app.repository.testWebDav(creds) },
+                        backups = app.repository.backups,
+                        onCheckAppUpdate = checkAppUpdate,
+                        onShowToast = { app.showToast(it) },
+                        onBack = { navigator.popIfTop(entry.id) },
+                    )
+
+                    is AppRoute.SettingsDetail -> SettingsCategoryScreen(
+                        category = route.category,
+                        notificationSettings = {
+                            val access by app.repository.notificationAccess.collectAsStateWithLifecycle()
+                            val locale = currentUserscriptLocaleTag()
+                            if (access.account == activeAccount.id) NotificationSettings(
+                                access = access,
+                                scripts = allUserscripts.associate { it.id to it.metadata.displayName(locale) },
+                                currentOrigin = activeTab?.takeUnless { it.isIncognito || it.isHome }?.let { loginOrigin(it.url) },
+                            ) { key, enabled ->
+                                if (enabled) app.notifications.requestPermission?.invoke()
+                                scope.launch { app.repository.setNotificationAccess(access.account, key, enabled) }
+                            }
+                        },
+                        settings = settings,
+                        accounts = accounts,
+                        activeAccount = activeAccount,
+                        profile = profile,
+                        webDavSummary = webDavSummary,
+                        webViewDiagnostics = webViewDiagnostics,
+                        scriptUpdates = pendingUpdates.size,
+                        enabledPluginsCount = pluginStates.values.count { it.enabled },
+                        onEditHome = workspaceActions.onEditHome,
+                        onSwitchAccount = { accountId -> scope.launch { app.switchAccount(accountId) } },
+                        onCreateAccount = { nick, avatar ->
+                            app.createAndSwitchAccount(nick, avatarBytes = avatar)
+                        },
+                        onDeleteAccount = { accountId -> app.deleteAccount(accountId) },
+                        onUpdateSettings = { transform -> app.repository.updateSettings(transform) },
+                        onClearBrowsingData = { selection ->
+                            app.tabManager.clearWebViewData(selection)
+                            scope.launch {
+                                if (selection.clearHistory) {
+                                    app.repository.clearHistory()
+                                }
+                                if (selection.clearDownloadRecords) {
+                                    app.clearDownloadHistory(activeAccount.id)
+                                }
+                            }
+                        },
+                        onOpenRoute = { next -> navigator.push(next, RouteTransitionStyle.Settings) },
+                        onOpenUrl = { url -> openUrlInBrowser(url, newTab = true) },
+                        onRefreshWebViewDiagnostics = {
+                            webViewDiagnostics = WebViewInspector.inspectSystemWebView(context)
+                        },
+                        onSaveProfile = app.repository::updateUserProfile,
+                        onSaveAvatarBytes = { bytes, name ->
+                            app.repository.saveAvatarBytes(bytes, name)
+                        },
+                        onClearAvatar = { app.repository.clearAvatar() },
+                        onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory ->
+                            app.repository.saveWebDavConfig(
+                                presetId = presetId,
+                                serverUrl = serverUrl,
+                                remotePath = remotePath,
+                                username = username,
+                                password = password,
+                                syncSettings = syncSettings,
+                                syncBookmarks = syncBookmarks,
+                                syncProfile = syncProfile,
+                                syncUserscripts = syncUserscripts,
+                                syncHome = syncHome,
+                                syncHistory = syncHistory,
+                            )
+                        },
+                        onClearWebDavConfig = { app.repository.clearWebDavConfig() },
+                        onTestWebDav = { creds -> app.repository.testWebDav(creds) },
+                        backups = app.repository.backups,
+                        onShowToast = { app.showToast(it) },
+                        onBack = { navigator.popIfTop(entry.id) },
+                    )
+
+                    AppRoute.OpenSourceCredits -> OpenSourceCreditsScreen(
+                        onBack = { navigator.popIfTop(entry.id) },
+                        onOpenUrl = { url -> openUrlInBrowser(url, newTab = true) },
+                    )
+
+                    AppRoute.ProfileSync -> ProfileSyncScreen(
+                        accounts = accounts,
+                        activeAccount = activeAccount,
+                        profile = profile,
+                        webDavSummary = webDavSummary,
+                        onSwitchAccount = { accountId -> scope.launch { app.switchAccount(accountId) } },
+                        onCreateAccount = { nick, avatar ->
+                            app.createAndSwitchAccount(nick, avatarBytes = avatar)
+                        },
+                        onDeleteAccount = { accountId -> app.deleteAccount(accountId) },
+                        onSaveProfile = app.repository::updateUserProfile,
+                        onSaveAvatarBytes = { bytes, name ->
+                            app.repository.saveAvatarBytes(bytes, name)
+                        },
+                        onClearAvatar = { app.repository.clearAvatar() },
+                        onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory ->
+                            app.repository.saveWebDavConfig(
+                                presetId = presetId,
+                                serverUrl = serverUrl,
+                                remotePath = remotePath,
+                                username = username,
+                                password = password,
+                                syncSettings = syncSettings,
+                                syncBookmarks = syncBookmarks,
+                                syncProfile = syncProfile,
+                                syncUserscripts = syncUserscripts,
+                                syncHome = syncHome,
+                                syncHistory = syncHistory,
+                            )
+                        },
+                        onClearWebDavConfig = { app.repository.clearWebDavConfig() },
+                        onTestWebDav = { creds -> app.repository.testWebDav(creds) },
+                        backups = app.repository.backups,
+                        onShowToast = { app.showToast(it) },
+                        onBack = { navigator.popIfTop(entry.id) },
+                    )
+
+                    AppRoute.HelpFaq -> HelpFaqScreen(
+                        onBack = { navigator.popIfTop(entry.id) },
+                    )
+                }
             }
             if (editingHome) androidx.compose.runtime.key(activeAccount.id, slot) {
                 HomeEditor(
