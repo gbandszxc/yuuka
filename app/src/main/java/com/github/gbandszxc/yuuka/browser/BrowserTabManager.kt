@@ -387,7 +387,7 @@ class BrowserTabManager(
         }
         clearTabSniffedMedia(tabId)
         val view = getOrCreateWebView(tabId, tab.isIncognito)
-        if (tab.isHome) {
+        if (!view.url.isNullOrBlank() && view.url != "about:blank") {
             view.stopLoading()
             view.visibility = View.INVISIBLE
         }
