@@ -175,12 +175,22 @@ fun SettingsHubScreen(
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
 
-    var selected by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
+    var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
+    val selected = selectedName?.let { name -> SettingsCategory.entries.firstOrNull { it.name == name } }
+    var categoryTransitionDirection by remember { mutableIntStateOf(1) }
     val category = if (isCompactWidth) selected else selected ?: SettingsCategory.Appearance
     val showDetailOnly = isCompactWidth && category != null
     var showCredits by rememberSaveable { mutableStateOf(false) }
     var backProgress by remember { mutableFloatStateOf(0f) }
     var suppressDetailTransition by remember { mutableStateOf(false) }
+    fun selectCategory(next: SettingsCategory) {
+        categoryTransitionDirection = 1
+        selectedName = next.name
+    }
+    fun backFromCategory() {
+        categoryTransitionDirection = -1
+        selectedName = null
+    }
     PredictiveBackHandler(enabled = showCredits || showDetailOnly) { progress ->
         try {
             progress.collect { backProgress = it.progress }
@@ -189,7 +199,8 @@ fun SettingsHubScreen(
                 showCredits = false
             } else {
                 suppressDetailTransition = true
-                selected = null
+                categoryTransitionDirection = -1
+                selectedName = null
             }
         } catch (ce: CancellationException) {
             backProgress = 0f
@@ -232,7 +243,7 @@ fun SettingsHubScreen(
     ) {
         GlassTopBar(
             title = topBarTitle,
-            onBack = { if (showDetailOnly) selected = null else onBack() },
+            onBack = { if (showDetailOnly) backFromCategory() else onBack() },
             actions = {
                 if (category == SettingsCategory.WebViewCore) {
                     GlassCircleButton(
@@ -256,7 +267,8 @@ fun SettingsHubScreen(
             category = category,
             backProgress = backProgress,
             suppressDetailTransition = suppressDetailTransition,
-            onSelect = { selected = it },
+            transitionDirection = categoryTransitionDirection,
+            onSelect = ::selectCategory,
             modifier = Modifier.weight(1f),
             shortcuts = {
                 HelpAboutCard(
@@ -1221,6 +1233,7 @@ private fun SettingsPanes(
     category: SettingsCategory?,
     backProgress: Float,
     suppressDetailTransition: Boolean,
+    transitionDirection: Int,
     onSelect: (SettingsCategory) -> Unit,
     modifier: Modifier,
     shortcuts: @Composable () -> Unit,
@@ -1238,8 +1251,7 @@ private fun SettingsPanes(
                     if (suppressDetailTransition) {
                         EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
                     } else {
-                        val forward = initialState == null && targetState != null
-                        val enterFrom = if (forward) 1 else -1
+                        val enterFrom = if (transitionDirection > 0) 1 else -1
                         (fadeIn(motion.effectsTween(160)) + slideInHorizontally(
                             animationSpec = motion.spatialSpring<IntOffset>(),
                             initialOffsetX = { enterFrom * it / 2 },
@@ -1304,8 +1316,7 @@ private fun SettingsPanes(
                     AnimatedContent(
                         targetState = category,
                         transitionSpec = {
-                            val forward = targetState.ordinal >= initialState.ordinal
-                            val enterFrom = if (forward) 1 else -1
+                            val enterFrom = if (transitionDirection > 0) 1 else -1
                             (fadeIn(motion.effectsTween(160)) + slideInHorizontally(
                                 animationSpec = motion.spatialSpring<IntOffset>(),
                                 initialOffsetX = { enterFrom * it / 3 },

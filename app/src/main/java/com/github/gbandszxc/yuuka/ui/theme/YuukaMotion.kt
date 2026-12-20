@@ -132,7 +132,7 @@ data class YuukaMotionSpec(
         slideOffsetRatioX: Float = 0f,
     ): ExitTransition {
         if (!systemAnimationsEnabled) return fadeOut(snap())
-        return fadeOut(effectsTween(150)) +
+        return fadeOut(effectsTween(180)) +
             scaleOut(
                 animationSpec = spatialSpring(),
                 targetScale = targetScale,

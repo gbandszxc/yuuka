@@ -135,7 +135,7 @@ fun BrowserMenuSheet(
         closing = true
         onDismiss()
         scope.launch {
-            val closeDelay = if (motion.systemAnimationsEnabled) motion.effectsDuration(220) + 80 else 0
+            val closeDelay = if (motion.systemAnimationsEnabled) motion.effectsDuration(300) + 80 else 0
             delay(closeDelay.toLong())
             sheetVisible = false
             closing = false
@@ -336,7 +336,7 @@ fun BrowserMenuSheet(
         modifier = sheetModifier,
         slideOffsetRatioY = if (state.isCompactWidth) 0.22f else 0.14f,
         enterScale = if (state.isCompactWidth) 0.82f else 0.88f,
-        exitScale = if (state.isCompactWidth) 0.78f else 0.84f,
+        exitScale = if (state.isCompactWidth) 0.82f else 0.88f,
         slideOffsetRatioX = if (state.isCompactWidth) 0.12f else 0.08f,
     ) {
         AnimatedContent(
