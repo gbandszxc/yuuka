@@ -229,6 +229,7 @@
     <string name="menu_blocked">已拦截</string>
     <string name="menu_customize_toolbar">自定义工具菜单</string>
     <string name="menu_exit_app">退出应用</string>
+    <string name="menu_collapse">收起</string>
     <string name="menu_remove_action">移除%1$s</string>
     <string name="menu_label_full_new_tab">新标签页</string>
     <string name="menu_label_full_incognito">无痕模式</string>

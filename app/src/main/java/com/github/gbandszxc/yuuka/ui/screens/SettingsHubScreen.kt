@@ -1,7 +1,13 @@
 package com.github.gbandszxc.yuuka.ui.screens
 
 import androidx.annotation.StringRes
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -11,6 +17,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +64,7 @@ import androidx.compose.ui.semantics.contentDescription
 import com.github.gbandszxc.yuuka.R
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import com.github.gbandszxc.yuuka.BuildConfig
 import com.github.gbandszxc.yuuka.browser.WebViewDiagnostics
 import com.github.gbandszxc.yuuka.browser.WebViewHealth
@@ -99,6 +108,7 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 import kotlin.math.roundToInt
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 
 private enum class SettingsCategory(
@@ -167,9 +177,30 @@ fun SettingsHubScreen(
     val category = if (isCompactWidth) selected else selected ?: SettingsCategory.Appearance
     val showDetailOnly = isCompactWidth && category != null
     var showCredits by rememberSaveable { mutableStateOf(false) }
+    var backProgress by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler(enabled = showCredits || showDetailOnly) { progress ->
+        try {
+            progress.collect { backProgress = it.progress }
+            backProgress = 1f
+            if (showCredits) showCredits = false else selected = null
+        } catch (ce: CancellationException) {
+            backProgress = 0f
+            throw ce
+        } finally {
+            backProgress = 0f
+        }
+    }
     if (showCredits) {
-        BackHandler { showCredits = false }
-        OpenSourceCredits(onBack = { showCredits = false }, onOpenUrl = onOpenUrl)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationX = size.width * backProgress
+                    alpha = 1f - backProgress * 0.12f
+                },
+        ) {
+            OpenSourceCredits(onBack = { showCredits = false }, onOpenUrl = onOpenUrl)
+        }
         return
     }
     var showSearchEngineDialog by remember { mutableStateOf(false) }
@@ -184,10 +215,11 @@ fun SettingsHubScreen(
     val browsingDataClearedMessage = stringResource(R.string.toast_browsing_data_cleared)
     val toolbarMenuUpdatedMessage = stringResource(R.string.toast_toolbar_menu_updated)
 
-    BackHandler(enabled = showDetailOnly) { selected = null }
-
     Column(
-        modifier = modifier.fillMaxSize().yuukaCanvasBackdrop(),
+        modifier = modifier.fillMaxSize().yuukaCanvasBackdrop().graphicsLayer {
+            translationX = size.width * backProgress
+            alpha = 1f - backProgress * 0.12f
+        },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         GlassTopBar(
@@ -1183,38 +1215,103 @@ private fun SettingsPanes(
     index: @Composable ((SettingsCategory) -> Unit) -> Unit,
     content: @Composable (SettingsCategory) -> Unit,
 ) {
+    val motion = LocalYuukaMotion.current
     val menuScroll = rememberScrollState()
     BoxWithConstraints(modifier.widthIn(max = 1080.dp).fillMaxWidth()) {
         val sidebarWidth = (maxWidth * 0.31f).coerceIn(192.dp, 280.dp)
-        Row(Modifier.fillMaxSize()) {
-            if (category == null || !isCompactWidth) {
-                Column(
-                    modifier = (if (isCompactWidth) Modifier.fillMaxWidth() else Modifier.width(sidebarWidth))
-                        .verticalScroll(menuScroll)
-                        .navigationBarsPadding()
-                        .padding(start = YuukaSpacing.lg, end = if (isCompactWidth) YuukaSpacing.lg else 0.dp)
-                        .padding(vertical = YuukaSpacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.lg),
-                ) {
-                    if (category == null) index(onSelect) else TabletCategorySidebar(category, onSelect)
-                    shortcuts()
+        if (isCompactWidth) {
+            AnimatedContent(
+                targetState = category,
+                transitionSpec = {
+                    val forward = initialState == null && targetState != null
+                    val enterFrom = if (forward) 1 else -1
+                    (fadeIn(motion.effectsTween(160)) + slideInHorizontally(
+                        animationSpec = motion.spatialSpring<IntOffset>(),
+                        initialOffsetX = { enterFrom * it / 2 },
+                    )) togetherWith (fadeOut(motion.effectsTween(140)) + slideOutHorizontally(
+                        animationSpec = motion.spatialSpring<IntOffset>(),
+                        targetOffsetX = { -enterFrom * it / 2 },
+                    ))
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "settings-phone-pane",
+            ) { selectedCategory ->
+                if (selectedCategory == null) {
+                    SettingsSidebar(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(menuScroll)
+                            .navigationBarsPadding()
+                            .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
+                        content = { index(onSelect); shortcuts() },
+                    )
+                } else {
+                    SettingsCategoryPane(selectedCategory, content)
                 }
             }
-            if (category != null) {
-                key(category) {
-                    if (category == SettingsCategory.ProfileSync || category == SettingsCategory.WebViewCore) {
-                        content(category)
-                    } else {
-                        Column(
-                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                                .navigationBarsPadding()
-                                .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
-                            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.lg),
-                        ) {
-                            content(category)
-                        }
+        } else {
+            Row(Modifier.fillMaxSize()) {
+                SettingsSidebar(
+                    modifier = Modifier
+                        .width(sidebarWidth)
+                        .verticalScroll(menuScroll)
+                        .navigationBarsPadding()
+                        .padding(start = YuukaSpacing.lg, top = YuukaSpacing.sm, bottom = YuukaSpacing.sm),
+                    content = { TabletCategorySidebar(category ?: SettingsCategory.Appearance, onSelect); shortcuts() },
+                )
+                if (category != null) {
+                    AnimatedContent(
+                        targetState = category,
+                        transitionSpec = {
+                            val forward = targetState.ordinal >= initialState.ordinal
+                            val enterFrom = if (forward) 1 else -1
+                            (fadeIn(motion.effectsTween(160)) + slideInHorizontally(
+                                animationSpec = motion.spatialSpring<IntOffset>(),
+                                initialOffsetX = { enterFrom * it / 3 },
+                            )) togetherWith (fadeOut(motion.effectsTween(140)) + slideOutHorizontally(
+                                animationSpec = motion.spatialSpring<IntOffset>(),
+                                targetOffsetX = { -enterFrom * it / 3 },
+                            ))
+                        },
+                        modifier = Modifier.weight(1f),
+                        label = "settings-tablet-pane",
+                    ) { selectedCategory ->
+                        SettingsCategoryPane(selectedCategory, content)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSidebar(
+    modifier: Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(YuukaSpacing.lg),
+        content = content,
+    )
+}
+
+@Composable
+private fun SettingsCategoryPane(
+    category: SettingsCategory,
+    content: @Composable (SettingsCategory) -> Unit,
+) {
+    key(category) {
+        if (category == SettingsCategory.ProfileSync || category == SettingsCategory.WebViewCore) {
+            content(category)
+        } else {
+            Column(
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.lg),
+            ) {
+                content(category)
             }
         }
     }

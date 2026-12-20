@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -400,6 +401,7 @@ private fun YuukaRootHost(
     }
 
     var routeStack by remember { mutableStateOf<List<AppRoute>>(listOf(AppRoute.Browser)) }
+    var routeTransitionDirection by remember { mutableIntStateOf(1) }
     val saveableStateHolder = rememberSaveableStateHolder()
 
     LaunchedEffect(navigateToBrowserTrigger) {
@@ -407,12 +409,16 @@ private fun YuukaRootHost(
             routeStack.drop(1).forEach {
                 saveableStateHolder.removeState(it::class.qualifiedName ?: it.toString())
             }
+            routeTransitionDirection = -1
             routeStack = listOf(AppRoute.Browser)
         }
     }
 
     LaunchedEffect(downloadsTrigger) {
-        if (downloadsTrigger > 0) routeStack = listOf(AppRoute.Browser, AppRoute.Downloads)
+        if (downloadsTrigger > 0) {
+            routeTransitionDirection = 1
+            routeStack = listOf(AppRoute.Browser, AppRoute.Downloads)
+        }
     }
     val currentRoute = routeStack.lastOrNull() ?: AppRoute.Browser
     LifecycleResumeEffect(currentRoute) {
@@ -435,6 +441,11 @@ private fun YuukaRootHost(
     }
 
     fun pushRoute(route: AppRoute) {
+        if (route != AppRoute.Browser && routeStack.lastOrNull() != route) {
+            routeTransitionDirection = 1
+        } else if (route == AppRoute.Browser && routeStack.size > 1) {
+            routeTransitionDirection = -1
+        }
         routeStack = when {
             route == AppRoute.Browser -> {
                 routeStack.drop(1).forEach {
@@ -449,6 +460,7 @@ private fun YuukaRootHost(
 
     fun popRoute() {
         if (routeStack.size > 1) {
+            routeTransitionDirection = -1
             val popped = routeStack.last()
             saveableStateHolder.removeState(popped::class.qualifiedName ?: popped.toString())
             routeStack = routeStack.dropLast(1)
@@ -456,6 +468,7 @@ private fun YuukaRootHost(
     }
 
     fun openUrlInBrowser(url: String, newTab: Boolean = false) {
+        routeTransitionDirection = -1
         routeStack = listOf(AppRoute.Browser)
         if (newTab) {
             val isIncognito = app.tabManager.activeTab?.isIncognito == true
@@ -728,36 +741,23 @@ private fun YuukaRootHost(
             AnimatedContent(
                 targetState = currentRoute,
                 transitionSpec = {
-                    if (targetState == AppRoute.Browser) {
-                        (fadeIn(motion.effectsTween(150)) + slideInHorizontally(
-                            animationSpec = motion.spatialSpring<IntOffset>(),
-                            initialOffsetX = { -it / 2 },
-                        ) + scaleIn(
-                            animationSpec = motion.spatialSpring(),
-                            initialScale = 0.98f,
-                            transformOrigin = TransformOrigin.Center,
-                        )) togetherWith
-                            (fadeOut(motion.effectsTween(150)) + slideOutHorizontally(
-                                animationSpec = motion.spatialSpring<IntOffset>(),
-                                targetOffsetX = { it / 2 },
-                            ) + scaleOut(
-                                animationSpec = motion.spatialSpring(),
-                                targetScale = 0.94f,
-                                transformOrigin = TransformOrigin.Center,
-                            ))
-                    } else {
-                        (fadeIn(motion.effectsTween(180)) + slideInHorizontally(
-                            animationSpec = motion.spatialSpring<IntOffset>(),
-                            initialOffsetX = { it / 2 },
-                        ) + scaleIn(
-                            animationSpec = motion.spatialSpring(),
-                            initialScale = 0.95f,
-                            transformOrigin = TransformOrigin.Center,
-                        )) togetherWith (fadeOut(motion.effectsTween(140)) + slideOutHorizontally(
-                            animationSpec = motion.spatialSpring<IntOffset>(),
-                            targetOffsetX = { -it / 2 },
-                        ))
-                    }
+                    val enterFrom = if (routeTransitionDirection > 0) 1 else -1
+                    val exitTo = -enterFrom
+                    (fadeIn(motion.effectsTween(180)) + slideInHorizontally(
+                        animationSpec = motion.spatialSpring<IntOffset>(),
+                        initialOffsetX = { enterFrom * it / 2 },
+                    ) + scaleIn(
+                        animationSpec = motion.spatialSpring(),
+                        initialScale = 0.95f,
+                        transformOrigin = TransformOrigin.Center,
+                    )) togetherWith (fadeOut(motion.effectsTween(150)) + slideOutHorizontally(
+                        animationSpec = motion.spatialSpring<IntOffset>(),
+                        targetOffsetX = { exitTo * it / 2 },
+                    ) + scaleOut(
+                        animationSpec = motion.spatialSpring(),
+                        targetScale = 0.95f,
+                        transformOrigin = TransformOrigin.Center,
+                    ))
                 },
                 label = "route-overlay",
                 modifier = Modifier.fillMaxSize(),

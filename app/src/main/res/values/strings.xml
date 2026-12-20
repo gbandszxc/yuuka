@@ -229,6 +229,7 @@
     <string name="menu_blocked">Blocked</string>
     <string name="menu_customize_toolbar">Customize Menu</string>
     <string name="menu_exit_app">Exit App</string>
+    <string name="menu_collapse">Collapse</string>
     <string name="menu_remove_action">Remove %1$s</string>
     <string name="menu_label_full_new_tab">New Tab</string>
     <string name="menu_label_full_incognito">Incognito Mode</string>

@@ -70,8 +70,11 @@ data class YuukaMotionSpec(
 
     fun <T> effectsTween(baseMillis: Int = 220): FiniteAnimationSpec<T> {
         if (!systemAnimationsEnabled) return snap()
-        val duration = (baseMillis * preset.durationScale).roundToInt().coerceAtLeast(80)
-        return tween(durationMillis = duration, easing = ExpoOut)
+        return tween(durationMillis = effectsDuration(baseMillis), easing = ExpoOut)
+    }
+
+    fun effectsDuration(baseMillis: Int = 220): Int {
+        return (baseMillis * preset.durationScale).roundToInt().coerceAtLeast(80)
     }
 
     fun originExpandEnter(
@@ -101,12 +104,13 @@ data class YuukaMotionSpec(
     fun sheetOriginEnter(
         origin: TransformOrigin,
         slideOffsetRatioY: Float = 0.14f,
+        initialScale: Float = 0.88f,
     ): EnterTransition {
         if (!systemAnimationsEnabled) return fadeIn(snap())
         return fadeIn(effectsTween(180)) +
             scaleIn(
                 animationSpec = spatialSpring(),
-                initialScale = 0.88f,
+                initialScale = initialScale,
                 transformOrigin = origin,
             ) +
             slideInVertically(
@@ -118,12 +122,13 @@ data class YuukaMotionSpec(
     fun sheetOriginExit(
         origin: TransformOrigin,
         slideOffsetRatioY: Float = 0.14f,
+        targetScale: Float = 0.88f,
     ): ExitTransition {
         if (!systemAnimationsEnabled) return fadeOut(snap())
         return fadeOut(effectsTween(150)) +
             scaleOut(
                 animationSpec = spatialSpring(),
-                targetScale = 0.88f,
+                targetScale = targetScale,
                 transformOrigin = origin,
             ) +
             slideOutVertically(

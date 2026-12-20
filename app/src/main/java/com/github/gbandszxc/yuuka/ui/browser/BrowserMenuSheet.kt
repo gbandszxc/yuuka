@@ -1,6 +1,13 @@
 package com.github.gbandszxc.yuuka.ui.browser
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -35,6 +42,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
@@ -51,6 +59,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.github.gbandszxc.yuuka.R
@@ -74,6 +83,9 @@ import com.github.gbandszxc.yuuka.ui.theme.yuukaBottomSystemInsets
 import com.github.gbandszxc.yuuka.ui.theme.yuukaTopSystemInsets
 import com.github.gbandszxc.yuuka.userscript.RegisteredMenuCommand
 import kotlin.math.roundToInt
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private data class MenuActionSpec(
     val label: String,
@@ -98,6 +110,7 @@ fun BrowserMenuSheet(
     onOpenClearData: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
+    val motion = LocalYuukaMotion.current
     val context = LocalContext.current
     val tab = state.activeTab
     val isHome = tab?.isHome != false
@@ -106,14 +119,25 @@ fun BrowserMenuSheet(
     val isLoading = tab?.isLoading == true
     val blockedCount = tab?.blockedAdsCount ?: 0
     var showCustomizeDialog by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var closing by remember(visible, tab?.id) { mutableStateOf(false) }
+    fun collapse() {
+        if (!visible || closing) return
+        closing = true
+        scope.launch {
+            val closeDelay = if (motion.systemAnimationsEnabled) motion.effectsDuration(220) + 80 else 0
+            delay(closeDelay.toLong())
+            onDismiss()
+        }
+    }
 
     val groups = state.menuCommands.groupBy { it.scriptId }
     var selectedScript by remember(visible, tab?.id) { mutableStateOf<String?>(null) }
     var showScripts by remember(visible, tab?.id) { mutableStateOf(false) }
-    val commands = groups[selectedScript] ?: groups.values.singleOrNull()
+    var levelBackProgress by remember(visible, tab?.id) { mutableFloatStateOf(0f) }
     fun back() {
         when {
-            !showScripts || groups.isEmpty() -> onDismiss()
+            !showScripts || groups.isEmpty() -> collapse()
             selectedScript != null && groups.size > 1 -> selectedScript = null
             else -> {
                 selectedScript = null
@@ -121,7 +145,19 @@ fun BrowserMenuSheet(
             }
         }
     }
-    BackHandler(enabled = visible, onBack = ::back)
+    BackHandler(enabled = visible && !showScripts, onBack = ::back)
+    PredictiveBackHandler(enabled = visible && showScripts) { progress ->
+        try {
+            progress.collect { levelBackProgress = it.progress }
+            levelBackProgress = 1f
+            back()
+        } catch (ce: CancellationException) {
+            levelBackProgress = 0f
+            throw ce
+        } finally {
+            levelBackProgress = 0f
+        }
+    }
 
     val origin = if (state.isCompactWidth) {
         TransformOrigin(0.92f, 0.96f)
@@ -282,30 +318,70 @@ fun BrowserMenuSheet(
     val showBlocking = !isHome && (blockedCount > 0 || state.pluginStates[PluginIds.ADBLOCK]?.enabled == true)
 
     GlassAnchoredSheet(
-        visible = visible,
-        onDismiss = onDismiss,
+        visible = visible && !closing,
+        onDismiss = ::collapse,
         origin = origin,
         alignment = if (state.isCompactWidth) Alignment.BottomEnd else Alignment.TopEnd,
         modifier = sheetModifier,
+        slideOffsetRatioY = if (state.isCompactWidth) 0.22f else 0.14f,
+        enterScale = if (state.isCompactWidth) 0.82f else 0.88f,
+        exitScale = if (state.isCompactWidth) 0.78f else 0.84f,
     ) {
-        if (showScripts && groups.isNotEmpty()) {
-            ScriptCommandList(
-                title = commands?.first()?.scriptName ?: stringResource(R.string.menu_script_menu),
-                rows = commands ?: groups.values.map { it.first() },
-                showNames = commands == null,
-                onBack = ::back,
-                onSelect = { cmd ->
-                    if (commands == null) {
-                        selectedScript = cmd.scriptId
-                    } else {
-                        actions.onInvokeMenuCommand(cmd.commandId)
-                        onDismiss()
-                    }
+        AnimatedContent(
+            targetState = showScripts && groups.isNotEmpty(),
+            transitionSpec = {
+                val enterFrom = if (targetState) 1 else -1
+                (fadeIn(motion.effectsTween(160)) + slideInHorizontally(
+                    animationSpec = motion.spatialSpring<IntOffset>(),
+                    initialOffsetX = { enterFrom * it / 2 },
+                )) togetherWith (fadeOut(motion.effectsTween(140)) + slideOutHorizontally(
+                    animationSpec = motion.spatialSpring<IntOffset>(),
+                    targetOffsetX = { -enterFrom * it / 2 },
+                ))
+            },
+            label = "menu-level",
+        ) { scriptsVisible ->
+        if (scriptsVisible) {
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    translationX = size.width * levelBackProgress
+                    alpha = 1f - levelBackProgress * 0.12f
                 },
-            )
-            return@GlassAnchoredSheet
-        }
-
+            ) {
+                AnimatedContent(
+                    targetState = selectedScript,
+                    transitionSpec = {
+                        val forward = targetState != null
+                        val enterFrom = if (forward) 1 else -1
+                        (fadeIn(motion.effectsTween(150)) + slideInHorizontally(
+                            animationSpec = motion.spatialSpring<IntOffset>(),
+                            initialOffsetX = { enterFrom * it / 2 },
+                        )) togetherWith (fadeOut(motion.effectsTween(130)) + slideOutHorizontally(
+                            animationSpec = motion.spatialSpring<IntOffset>(),
+                            targetOffsetX = { -enterFrom * it / 2 },
+                        ))
+                    },
+                    label = "menu-script-level",
+                ) { scriptId ->
+                    val scriptCommands = groups[scriptId]
+                    ScriptCommandList(
+                        title = scriptCommands?.first()?.scriptName
+                            ?: stringResource(R.string.menu_script_menu),
+                        rows = scriptCommands ?: groups.values.map { it.first() },
+                        showNames = scriptId == null,
+                        onBack = ::back,
+                        onSelect = { cmd ->
+                            if (scriptId == null) {
+                                selectedScript = cmd.scriptId
+                            } else {
+                                actions.onInvokeMenuCommand(cmd.commandId)
+                                onDismiss()
+                            }
+                        },
+                    )
+                }
+            }
+        } else {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = YuukaSpacing.sm)) {
             val columns = if (maxWidth >= 280.dp * LocalDensity.current.fontScale) 5 else 4
             val pageColumns = if (maxWidth >= 300.dp * LocalDensity.current.fontScale) 2 else 1
@@ -374,22 +450,24 @@ fun BrowserMenuSheet(
                     horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
                 ) {
                     MenuFooterAction(
-                        icon = YuukaIcons.Close,
-                        label = stringResource(R.string.common_close),
-                        tint = colors.textSecondary,
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
-                    )
-                    MenuFooterAction(
                         icon = YuukaIcons.Power,
                         label = stringResource(R.string.menu_exit_app),
                         tint = colors.danger,
                         onClick = actions.onExitApp,
                         modifier = Modifier.weight(1f),
                     )
+                    MenuFooterAction(
+                        icon = YuukaIcons.Shrink,
+                        label = stringResource(R.string.menu_collapse),
+                        tint = colors.textSecondary,
+                        onClick = ::collapse,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
+    }
+    }
     }
 
     MenuCustomizeDialog(
