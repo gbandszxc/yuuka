@@ -51,6 +51,8 @@ data class BrowserWorkspaceState(
     val tabs: List<BrowserTabState>,
     val activeTab: BrowserTabState?,
     val activeWebView: WebView?,
+    val thumbnailProvider: (String) -> android.graphics.Bitmap? = { null },
+    val thumbnailVersion: Int = 0,
     val settings: BrowserSettings,
     val activeAccount: UserAccount,
     val homeWallpaperPath: String?,

@@ -534,12 +534,11 @@ class UserscriptRuntimeBridge(
                     requestBuilder.header("User-Agent", DEFAULT_USER_AGENT)
                 }
 
-                val cookieManager = runCatching { CookieManager.getInstance() }.getOrNull()
+                val isPrivate = hostActions.isPrivateTab(runtime.tabId)
                 if (!anonymous &&
-                    cookieManager != null &&
                     headerMap.keys.none { it.equals("Cookie", ignoreCase = true) }
                 ) {
-                    val cookie = cookieManager.getCookie(url)
+                    val cookie = hostActions.downloadCookie(url, isPrivate)
                     if (!cookie.isNullOrBlank()) {
                         requestBuilder.header("Cookie", cookie)
                     }
@@ -593,9 +592,9 @@ class UserscriptRuntimeBridge(
 
                 call.execute().use { response ->
                     val finalUrl = response.request.url.toString()
-                    if (!anonymous && cookieManager != null) {
+                    if (!anonymous) {
                         response.headers("Set-Cookie").forEach { setCookie ->
-                            cookieManager.setCookie(finalUrl, setCookie)
+                            hostActions.setDownloadCookie(finalUrl, isPrivate, setCookie)
                         }
                     }
 
@@ -623,6 +622,9 @@ class UserscriptRuntimeBridge(
 
                     val body = response.body
                     val totalBytes = body?.contentLength() ?: -1L
+                    if (totalBytes > MAX_GM_XHR_BYTES) {
+                        throw IOException("GM_xmlhttpRequest response exceeds size limit")
+                    }
                     val buffer = ByteArrayOutputStream()
                     if (body != null) {
                         body.byteStream().use { input ->
@@ -632,8 +634,11 @@ class UserscriptRuntimeBridge(
                             while (true) {
                                 val read = input.read(chunk)
                                 if (read < 0) break
-                                buffer.write(chunk, 0, read)
                                 loaded += read
+                                if (loaded > MAX_GM_XHR_BYTES) {
+                                    throw IOException("GM_xmlhttpRequest response exceeds size limit")
+                                }
+                                buffer.write(chunk, 0, read)
                                 val now = System.currentTimeMillis()
                                 if (now - lastProgressAt >= 120L) {
                                     lastProgressAt = now
@@ -868,6 +873,7 @@ class UserscriptRuntimeBridge(
 
     companion object {
         const val BRIDGE_NAME = "__yuukaGmBridge"
+        private const val MAX_GM_XHR_BYTES = 24L * 1024L * 1024L
         private const val BOOTSTRAP_ASSET_NAME = "userscript_bootstrap.js"
         private const val DEFAULT_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Yuuka/1.0 Safari/537.36"

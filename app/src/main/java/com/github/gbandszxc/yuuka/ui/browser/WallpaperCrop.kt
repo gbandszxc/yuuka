@@ -83,12 +83,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal suspend fun decodeHomeImage(source: () -> ImageDecoder.Source): Bitmap? = withContext(Dispatchers.IO) {
+internal suspend fun decodeHomeImage(
+    maxEdge: Int = 1440,
+    source: () -> ImageDecoder.Source,
+): Bitmap? = withContext(Dispatchers.IO) {
     runCatching {
         ImageDecoder.decodeBitmap(source()) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             val (w, h) = info.size.width to info.size.height
-            val scale = minOf(1f, 2400f / maxOf(w, h))
+            val scale = minOf(1f, maxEdge.toFloat() / maxOf(w, h))
             decoder.setTargetSize((w * scale).roundToInt().coerceAtLeast(1), (h * scale).roundToInt().coerceAtLeast(1))
         }
     }.getOrNull()
@@ -167,7 +170,17 @@ private class CropSelection(val bitmap: Bitmap, private val aspect: Float, initi
     private fun cropped() = Bitmap.createBitmap(bitmap, left, top, width, height)
 
     suspend fun encodeAvatar(): ByteArray = withContext(Dispatchers.Default) {
-        Bitmap.createScaledBitmap(cropped(), 200, 200, true).encode(Bitmap.CompressFormat.WEBP_LOSSY)
+        val raw = cropped()
+        val scaled = if (raw.width != 200 || raw.height != 200) {
+            Bitmap.createScaledBitmap(raw, 200, 200, true).also {
+                if (raw !== bitmap) raw.recycle()
+            }
+        } else raw
+        try {
+            scaled.encode(Bitmap.CompressFormat.WEBP_LOSSY)
+        } finally {
+            if (scaled !== bitmap) scaled.recycle()
+        }
     }
 
     suspend fun encodeWallpaper(includeSource: Boolean, background: Color): WallpaperEdit = withContext(Dispatchers.Default) {
@@ -179,7 +192,12 @@ private class CropSelection(val bitmap: Bitmap, private val aspect: Float, initi
             }
         } else bitmap
         val selection = Bitmap.createBitmap(source, left, top, width, height)
-        WallpaperEdit(selection.encode(), if (includeSource) source.encode() else null, frame)
+        try {
+            WallpaperEdit(selection.encode(), if (includeSource) source.encode() else null, frame)
+        } finally {
+            if (selection !== source && selection !== bitmap) selection.recycle()
+            if (source !== bitmap) source.recycle()
+        }
     }
 
     private fun Bitmap.encode(format: Bitmap.CompressFormat = Bitmap.CompressFormat.JPEG) =
@@ -232,7 +250,7 @@ internal fun rememberAvatarPicker(
 ): () -> Unit {
     val resolvedTitle = title ?: stringResource(R.string.crop_avatar_title)
     var crop by remember { mutableStateOf<CropSelection?>(null) }
-    val pick = rememberImagePicker(allowUrl) { crop = CropSelection(it, 1f) }
+    val pick = rememberImagePicker(allowUrl, maxEdge = 400) { crop = CropSelection(it, 1f) }
     crop?.let { selected ->
         val colors = LocalYuukaColors.current
         val scope = rememberCoroutineScope()
@@ -321,6 +339,7 @@ internal fun HomeEditor(
     val pick = rememberImagePicker {
         if (image == null) draft = draft.withWallpaperOpacity(100)
         tool = HomeTool.Wallpaper
+        original = null
         image = it
         removed = false
     }

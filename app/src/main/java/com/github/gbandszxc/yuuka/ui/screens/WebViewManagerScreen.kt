@@ -100,6 +100,7 @@ fun WebViewManagerContent(
             val result = WebViewInspector.installWebViewArchive(
                 context = context,
                 uri = uri,
+                stagedArchivePath = inspection?.stagedArchivePath,
                 onUserConfirmIntent = { confirmIntent ->
                     mainHandler.post {
                         confirmInstallLauncher.launch(confirmIntent)

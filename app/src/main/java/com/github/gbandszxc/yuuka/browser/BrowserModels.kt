@@ -26,7 +26,6 @@ data class BrowserTabState(
     val canGoForward: Boolean = false,
     val isDesktopUa: Boolean = false,
     val favicon: Bitmap? = null,
-    val thumbnail: Bitmap? = null,
     val blockedAdsCount: Int = 0,
     val sniffedMediaCount: Int = 0,
     val findMatchIndex: Int = 0,

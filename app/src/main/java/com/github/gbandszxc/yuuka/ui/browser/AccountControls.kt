@@ -57,6 +57,9 @@ import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.absoluteValue
 
 private val AccountPalette = listOf(
@@ -77,11 +80,14 @@ fun AccountAvatarBadge(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalYuukaColors.current
-    val avatarBitmap = remember(account.avatarPath, account.updatedAt) {
-        account.avatarPath?.let { path ->
-            runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
-        }
-    }
+    val avatarPath = account.avatarPath
+    val avatarBitmap = produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        initialValue = avatarPath?.let { BitmapCaches.cachedSmall("av:$it:${account.updatedAt}:256") },
+        key1 = avatarPath,
+        key2 = account.updatedAt,
+    ) {
+        value = if (avatarPath != null) BitmapCaches.decodeAvatarFile(avatarPath, account.updatedAt, 256) else null
+    }.value
     val tintColor = remember(account.id, account.nickname) {
         val seed = account.id.hashCode().absoluteValue
         AccountPalette[seed % AccountPalette.size]
@@ -223,11 +229,16 @@ fun CreateAccountDialog(
     var nickname by remember(visible) { mutableStateOf("") }
     var avatarBytes by remember(visible) { mutableStateOf<ByteArray?>(null) }
 
-    val previewBitmap = remember(avatarBytes) {
-        avatarBytes?.let { bytes ->
-            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+    val previewBitmap = produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        initialValue = null,
+        key1 = avatarBytes,
+    ) {
+        value = avatarBytes?.let { bytes ->
+            withContext(Dispatchers.IO) {
+                runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+            }
         }
-    }
+    }.value
 
     val avatarPicker = rememberAvatarPicker { avatarBytes = it }
 

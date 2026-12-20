@@ -326,6 +326,7 @@ object WebViewInspector {
     suspend fun installWebViewArchive(
         context: Context,
         uri: Uri,
+        stagedArchivePath: String? = null,
         displayName: String? = null,
         onUserConfirmIntent: (Intent) -> Unit,
     ): Result<Int> = withContext(Dispatchers.IO) {
@@ -334,10 +335,13 @@ object WebViewInspector {
         }
 
         val inspectDir = File(context.cacheDir, "webview-inspect").apply { mkdirs() }
+        val existingStaged = stagedArchivePath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
+        val ownsStagedFile = existingStaged == null
         val resolvedName = displayName?.takeIf { it.isNotBlank() }
             ?: queryDisplayName(context, uri)
             ?: "webview_update.apk"
-        val stagedFile = File(inspectDir, "install_${System.currentTimeMillis()}_${MediaStoreSaver.sanitizeFilename(resolvedName)}")
+        val stagedFile = existingStaged
+            ?: File(inspectDir, "install_${System.currentTimeMillis()}_${MediaStoreSaver.sanitizeFilename(resolvedName)}")
 
         var session: PackageInstaller.Session? = null
         var receiverRegistered = false
@@ -346,8 +350,9 @@ object WebViewInspector {
         var actionString = ""
         var receiver: BroadcastReceiver? = null
 
+        var installSucceeded = false
         try {
-            copyUriToFile(context, uri, stagedFile)
+            if (ownsStagedFile) copyUriToFile(context, uri, stagedFile)
             val packageInstaller = appContext.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                 setInstallReason(PackageManager.INSTALL_REASON_USER)
@@ -411,7 +416,9 @@ object WebViewInspector {
             session.close()
             session = null
 
-            resultDeferred.await()
+            val outcome = resultDeferred.await()
+            installSucceeded = outcome.isSuccess
+            outcome
         } catch (t: Throwable) {
             runCatching { session?.abandon() }
             runCatching { session?.close() }
@@ -420,7 +427,9 @@ object WebViewInspector {
             if (receiverRegistered && receiver != null) {
                 runCatching { appContext.unregisterReceiver(receiver) }
             }
-            runCatching { stagedFile.delete() }
+            if (ownsStagedFile || installSucceeded) {
+                runCatching { stagedFile.delete() }
+            }
         }
     }
 

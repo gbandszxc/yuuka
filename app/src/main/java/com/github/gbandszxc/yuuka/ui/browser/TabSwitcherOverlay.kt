@@ -343,6 +343,9 @@ fun TabSwitcherOverlay(
                         val cell: @Composable (BrowserTabState) -> Unit = { tab ->
                             TabThumbnailCard(
                                 tab = tab,
+                                thumbnail = if (visible && !listMode) {
+                                    remember(tab.id, state.thumbnailVersion) { state.thumbnailProvider(tab.id) }
+                                } else null,
                                 listMode = listMode,
                                 isActive = tab.id == state.activeTab?.id,
                                 onSelect = {
@@ -411,6 +414,7 @@ fun TabSwitcherOverlay(
 @Composable
 private fun TabThumbnailCard(
     tab: BrowserTabState,
+    thumbnail: android.graphics.Bitmap?,
     listMode: Boolean,
     isActive: Boolean,
     onSelect: () -> Unit,
@@ -493,7 +497,7 @@ private fun TabThumbnailCard(
             ),
     ) {
         if (!listMode) Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
-            val thumbBitmap = remember(tab.thumbnail) { tab.thumbnail?.asImageBitmap() }
+            val thumbBitmap = remember(thumbnail) { thumbnail?.asImageBitmap() }
             when {
                 !tab.isHome && thumbBitmap != null -> {
                     Image(

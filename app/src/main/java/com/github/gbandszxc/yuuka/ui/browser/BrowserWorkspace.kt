@@ -181,13 +181,20 @@ fun BrowserWorkspace(
     }
 
     val colors = LocalYuukaColors.current
-    val wallpaper = if (isHome && state.homeWallpaperPath != null) {
-        androidx.compose.runtime.key(state.homeWallpaperPath, state.settings.wallpaper.updatedAt) {
-            produceState<Bitmap?>(null) {
-                value = decodeHomeImage { ImageDecoder.createSource(File(state.homeWallpaperPath)) }
-            }.value
-        }
-    } else null
+    val wallpaperMaxEdge = remember {
+        val dm = android.content.res.Resources.getSystem().displayMetrics
+        maxOf(dm.widthPixels, dm.heightPixels).coerceIn(720, 1440)
+    }
+    val wallpaper by androidx.compose.runtime.produceState<Bitmap?>(
+        initialValue = null,
+        key1 = state.homeWallpaperPath,
+        key2 = state.settings.wallpaper.updatedAt,
+        key3 = isHome,
+    ) {
+        value = if (isHome && state.homeWallpaperPath != null) {
+            BitmapCaches.loadWallpaper(state.homeWallpaperPath, state.settings.wallpaper.updatedAt, wallpaperMaxEdge)
+        } else null
+    }
     val mode = state.settings.homeTextColor
     val opacity = state.settings.wallpaper.opacity
     val contentColor = remember(wallpaper, mode, opacity, colors.canvas, colors.textPrimary) {

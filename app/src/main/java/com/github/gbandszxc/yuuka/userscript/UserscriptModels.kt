@@ -135,6 +135,7 @@ interface UserscriptHostActions {
     fun openTab(url: String, active: Boolean)
     fun isPrivateTab(tabId: String): Boolean
     fun downloadCookie(url: String, incognito: Boolean): String?
+    fun setDownloadCookie(url: String, incognito: Boolean, setCookieHeader: String) {}
     suspend fun downloadUrl(
         incognito: Boolean,
         url: String,

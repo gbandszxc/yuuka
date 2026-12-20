@@ -55,6 +55,12 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
         pending.value = null
     }
 
+    fun detach(view: WebView) {
+        if (supported) {
+            runCatching { WebViewCompat.removeWebMessageListener(view, "YuukaLogin") }
+        }
+    }
+
     fun update(next: PasswordState): Boolean {
         val changed = state.account != next.account || state.enabled != next.enabled ||
             state.locked != next.locked || state.allowedLan != next.allowedLan

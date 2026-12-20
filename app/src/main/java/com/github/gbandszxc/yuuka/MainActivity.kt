@@ -366,6 +366,7 @@ private fun YuukaRootHost(
     val menuCommandsByTab by app.userscriptRuntimeBridge.menuCommandsByTab.collectAsStateWithLifecycle()
     val pluginStates by app.pluginHost.states.collectAsStateWithLifecycle()
     val sniffedMediaByTab by app.tabManager.sniffedMediaByTab.collectAsStateWithLifecycle()
+    val thumbnailVersion by app.tabManager.thumbnailVersion.collectAsStateWithLifecycle()
     val devToolsLogs by app.tabManager.devtoolsLogs.collectAsStateWithLifecycle()
     val canReopenClosedTab by app.tabManager.canReopenClosedTab.collectAsStateWithLifecycle()
     val pendingLinkContext by app.pendingLinkContext.collectAsStateWithLifecycle()
@@ -530,6 +531,8 @@ private fun YuukaRootHost(
                 tabs = tabs,
                 activeTab = activeTab,
                 activeWebView = activeWebView,
+                thumbnailProvider = app.tabManager::thumbnailFor,
+                thumbnailVersion = thumbnailVersion,
                 settings = homeSettings,
                 activeAccount = activeAccount,
                 homeWallpaperPath = wallpaperPath,

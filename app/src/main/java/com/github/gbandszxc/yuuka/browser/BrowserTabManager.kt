@@ -68,7 +68,7 @@ class BrowserTabManager(
     private val callbacks: BrowserTabHostCallbacks,
     private val pluginHost: PluginHost,
     private val userscriptBridge: UserscriptWebViewBridge? = null,
-    private val maxLiveWebViews: Int = 6,
+    private val maxLiveWebViews: Int = 3,
     initialAccountId: String = AccountIds.DEFAULT,
 ) {
     private data class PooledWebView(
@@ -96,6 +96,29 @@ class BrowserTabManager(
         val savedBundles: HashMap<String, Bundle>,
         val closedTabs: List<ClosedTabEntry>,
     )
+
+    private val thumbnailCache = object : android.util.LruCache<String, Bitmap>(6 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
+    private val _thumbnailVersion = MutableStateFlow(0)
+    val thumbnailVersion: StateFlow<Int> = _thumbnailVersion.asStateFlow()
+
+    fun thumbnailFor(tabId: String): Bitmap? = thumbnailCache.get(tabId)
+
+    private fun putThumbnail(tabId: String, bitmap: Bitmap) {
+        thumbnailCache.put(tabId, bitmap)
+        _thumbnailVersion.update { it + 1 }
+    }
+
+    private fun removeThumbnail(tabId: String) {
+        if (thumbnailCache.remove(tabId) != null) _thumbnailVersion.update { it + 1 }
+    }
+
+    private fun evictThumbnails(ids: Set<String>) {
+        var changed = false
+        for (id in ids) if (thumbnailCache.remove(id) != null) changed = true
+        if (changed) _thumbnailVersion.update { it + 1 }
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -137,8 +160,11 @@ class BrowserTabManager(
     var activeAccountId: String = if (AccountIds.isValid(initialAccountId)) initialAccountId else AccountIds.DEFAULT
         private set
     private var lastRegularId: String? = null
-    private val liveWebViews = LinkedHashMap<String, PooledWebView>(16, 0.75f, true)
-    private val savedWebViewBundles = HashMap<String, Bundle>()
+    private val liveWebViews = LinkedHashMap<String, PooledWebView>(8, 0.75f, true)
+    private val savedWebViewBundles = object : LinkedHashMap<String, Bundle>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bundle>?): Boolean =
+            size > MAX_SAVED_BUNDLES
+    }
     private val closedTabStack = ArrayDeque<ClosedTabEntry>()
     private val accountSessions = HashMap<String, AccountTabSession>()
 
@@ -315,7 +341,7 @@ class BrowserTabManager(
         if (switchTo || _activeTabId.value == null) {
             selectTab(tabId)
         } else if (effectiveUrl != null) {
-            getOrCreateWebView(tabId, isIncognito)
+            getOrCreateWebView(tabId, isIncognito).onPause()
         }
         return tabId
     }
@@ -383,13 +409,13 @@ class BrowserTabManager(
         updateTab(tabId) {
             it.copy(
                 url = targetUrl,
-                thumbnail = null,
                 isHome = false,
                 isLoading = true,
                 progress = 10,
                 blockedAdsCount = 0,
             )
         }
+        removeThumbnail(tabId)
         clearTabSniffedMedia(tabId)
         val view = getOrCreateWebView(tabId, tab.isIncognito)
         if (tabId == _activeTabId.value) {
@@ -426,7 +452,6 @@ class BrowserTabManager(
                 url = "",
                 title = "",
                 favicon = null,
-                thumbnail = null,
                 isHome = true,
                 isLoading = false,
                 progress = 0,
@@ -434,6 +459,7 @@ class BrowserTabManager(
                 findMatchCount = 0,
             )
         }
+        removeThumbnail(tabId)
     }
 
     fun reload(tabId: String) {
@@ -526,6 +552,7 @@ class BrowserTabManager(
             if (tab.id in ids) releaseTab(tab, index)
         }
         _sniffedMediaByTab.update { it - ids }
+        evictThumbnails(ids)
         _tabs.value = remaining
         if (currentList.any { it.isIncognito } && remaining.none { it.isIncognito }) {
             cleanupIncognitoProfile()
@@ -551,7 +578,14 @@ class BrowserTabManager(
             if (closedTabStack.size >= MAX_CLOSED_STACK) {
                 closedTabStack.removeFirst()
             }
-            closedTabStack.addLast(ClosedTabEntry(targetTab, index, bundle))
+            val keepBundle = bundle.takeIf { closedTabStack.size < MAX_CLOSED_BUNDLES }
+            closedTabStack.addLast(ClosedTabEntry(targetTab.copy(favicon = null), index, keepBundle))
+            if (closedTabStack.size > MAX_CLOSED_BUNDLES) {
+                val trimIdx = closedTabStack.size - MAX_CLOSED_BUNDLES - 1
+                if (trimIdx >= 0 && closedTabStack[trimIdx].savedBundle != null) {
+                    closedTabStack[trimIdx] = closedTabStack[trimIdx].copy(savedBundle = null)
+                }
+            }
             _canReopenClosedTab.value = true
         }
     }
@@ -686,6 +720,8 @@ class BrowserTabManager(
         }
         savedWebViewBundles.clear()
         closedTabStack.clear()
+        thumbnailCache.evictAll()
+        _thumbnailVersion.update { it + 1 }
         _canReopenClosedTab.value = false
         _sniffedMediaByTab.update { items -> items.filterKeys { key -> incognito.any { it.id == key } } }
         _tabs.value = tabs + incognito
@@ -728,12 +764,14 @@ class BrowserTabManager(
         _devtoolsLogs.value = emptyList()
 
         accountSessions[activeAccountId] = AccountTabSession(
-            tabs = _tabs.value,
+            tabs = _tabs.value.map { it.copy(favicon = null) },
             activeTabId = currentActiveId,
             lastRegularId = lastRegularId,
-            savedBundles = HashMap(savedWebViewBundles),
-            closedTabs = closedTabStack.toList(),
+            savedBundles = HashMap(),
+            closedTabs = emptyList(),
         )
+        thumbnailCache.evictAll()
+        _thumbnailVersion.update { it + 1 }
         savedWebViewBundles.clear()
         closedTabStack.clear()
 
@@ -779,8 +817,33 @@ class BrowserTabManager(
         }
         liveWebViews.clear()
         savedWebViewBundles.clear()
+        thumbnailCache.evictAll()
         if (_tabs.value.any { it.isIncognito }) cleanupIncognitoProfile()
         scope.cancel()
+    }
+
+    fun trimMemory(level: Int) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            val activeId = _activeTabId.value
+            val toEvict = liveWebViews.keys.filter { it != activeId }
+            for (id in toEvict) {
+                val pooled = liveWebViews.remove(id) ?: continue
+                pooled.saveState()?.let { savedWebViewBundles[pooled.tabId] = it }
+                destroyPooledWebView(pooled)
+            }
+            thumbnailCache.trimToSize(thumbnailCache.maxSize() / 2)
+        }
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            thumbnailCache.evictAll()
+            _thumbnailVersion.update { it + 1 }
+            while (savedWebViewBundles.size > 4) {
+                val firstKey = savedWebViewBundles.keys.firstOrNull() ?: break
+                savedWebViewBundles.remove(firstKey)
+            }
+            accountSessions.replaceAll { _, session ->
+                session.copy(savedBundles = HashMap(), closedTabs = emptyList())
+            }
+        }
     }
 
     private fun getOrCreateWebView(tabId: String, isIncognito: Boolean): WebView {
@@ -1010,12 +1073,15 @@ class BrowserTabManager(
         }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-            if (_tabs.value.firstOrNull { it.id == tabId }?.isHome == true) return
+            val existingTab = _tabs.value.firstOrNull { it.id == tabId }
+            if (existingTab?.isHome == true) return
             passwords.prompt.value?.let {
                 if (it.tab == tabId && it.proposed == null) passwords.dismiss()
             }
             val currentUrl = url.orEmpty()
             applySite(tabId, view, currentUrl)
+            val scaledFavicon = favicon?.let(::downsampleFavicon)
+            if (existingTab != null && currentUrl != existingTab.url) removeThumbnail(tabId)
             updateTab(tabId) {
                 it.copy(
                     url = currentUrl.ifBlank { it.url },
@@ -1026,8 +1092,7 @@ class BrowserTabManager(
                     blockedAdsCount = 0,
                     findMatchIndex = 0,
                     findMatchCount = 0,
-                    favicon = favicon ?: it.favicon,
-                    thumbnail = if (currentUrl == it.url) it.thumbnail else null,
+                    favicon = scaledFavicon ?: it.favicon,
                 )
             }
             clearTabSniffedMedia(tabId)
@@ -1102,7 +1167,8 @@ class BrowserTabManager(
 
         override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
             if (icon != null) {
-                updateTab(tabId) { it.copy(favicon = icon) }
+                val scaled = downsampleFavicon(icon)
+                updateTab(tabId) { it.copy(favicon = scaled) }
             }
         }
 
@@ -1294,12 +1360,18 @@ class BrowserTabManager(
 
     private fun destroyPooledWebView(pooled: PooledWebView) {
         userscriptBridge?.detachFromWebView(pooled.tabId, pooled.webView)
+        passwords.detach(pooled.webView)
         pooled.scriptHandlers.forEach { handler -> runCatching { handler.remove() } }
         pooled.scriptHandlers.clear()
         (pooled.webView.parent as? android.view.ViewGroup)?.removeView(pooled.webView)
         pooled.webView.apply {
             stopLoading()
             onPause()
+            removeJavascriptInterface(JS_BRIDGE_NAME)
+            setDownloadListener(null)
+            setOnLongClickListener(null)
+            setFindListener(null)
+            loadUrl("about:blank")
             removeAllViews()
             destroy()
         }
@@ -1361,35 +1433,12 @@ class BrowserTabManager(
         val height = webView.height
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
         if (tab.isHome || webView.visibility == View.INVISIBLE || width <= 0 || height <= 0) return
-        if (!fromWindow && tab.thumbnail != null) return
-        val scale = minOf(360f / width, 720f / height)
+        if (!fromWindow && thumbnailCache.get(tabId) != null) return
+        if (!fromWindow || !webView.isShown) return
+        val scale = minOf(240f / width, 480f / height)
         val targetW = (width * scale).toInt().coerceAtLeast(1)
         val targetH = (height * scale).toInt().coerceAtLeast(1)
-        val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-
-        fun publish(): Boolean {
-            val first = bitmap.getPixel(0, 0)
-            val hasContent = (1..16).any { y ->
-                (1..16).any { x -> bitmap.getPixel(targetW * x / 17, targetH * y / 17) != first }
-            }
-            if (!hasContent) return false
-            updateTab(tabId) {
-                if (it.isHome || it.url != tab.url) it else it.copy(thumbnail = bitmap)
-            }
-            return true
-        }
-
-        fun drawFallback() {
-            if (liveWebViews[tabId]?.webView !== webView) return
-            runCatching {
-                val canvas = Canvas(bitmap)
-                canvas.scale(scale, scale)
-                webView.draw(canvas)
-                publish()
-            }
-        }
-
-        if (!fromWindow || !webView.isShown) return drawFallback()
+        val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
         val (x, y) = IntArray(2).also(webView::getLocationInWindow)
         try {
             val request = PixelCopy.Request.Builder.ofWindow(webView)
@@ -1397,11 +1446,36 @@ class BrowserTabManager(
                 .setDestinationBitmap(bitmap)
                 .build()
             PixelCopy.request(request, context.mainExecutor) { result ->
-                if (result.status != PixelCopy.SUCCESS || !publish()) drawFallback()
+                if (result.status != PixelCopy.SUCCESS || liveWebViews[tabId]?.webView !== webView) {
+                    bitmap.recycle()
+                    return@request
+                }
+                val first = bitmap.getPixel(0, 0)
+                val hasContent = (1..4).any { py ->
+                    (1..4).any { px -> bitmap.getPixel(targetW * px / 5, targetH * py / 5) != first }
+                }
+                val currentTab = _tabs.value.firstOrNull { it.id == tabId }
+                if (!hasContent || currentTab == null || currentTab.isHome || currentTab.url != tab.url) {
+                    bitmap.recycle()
+                    return@request
+                }
+                putThumbnail(tabId, bitmap)
             }
         } catch (_: IllegalArgumentException) {
-            drawFallback()
+            bitmap.recycle()
         }
+    }
+
+    private fun downsampleFavicon(icon: Bitmap): Bitmap {
+        val maxSide = maxOf(icon.width, icon.height)
+        if (maxSide <= MAX_FAVICON_PX) return icon
+        val scale = MAX_FAVICON_PX.toFloat() / maxSide
+        return Bitmap.createScaledBitmap(
+            icon,
+            (icon.width * scale).toInt().coerceAtLeast(1),
+            (icon.height * scale).toInt().coerceAtLeast(1),
+            true,
+        )
     }
 
     private fun recordSniffedMedia(candidate: SniffedMediaCandidate) {
@@ -1482,6 +1556,9 @@ class BrowserTabManager(
         private const val ACCOUNT_PROFILE_PREFIX = "yuuka-acc-"
         private const val JS_BRIDGE_NAME = "__YuukaPluginBridge"
         private const val MAX_CLOSED_STACK = 20
+        private const val MAX_CLOSED_BUNDLES = 5
+        private const val MAX_SAVED_BUNDLES = 10
+        private const val MAX_FAVICON_PX = 64
         private const val MAX_DEVTOOLS_LOGS = 200
         private const val MAX_SNIFFED_MEDIA_PER_TAB = 100
         private val CHROME_MAJOR = Regex("Chrome/[0-9]+")

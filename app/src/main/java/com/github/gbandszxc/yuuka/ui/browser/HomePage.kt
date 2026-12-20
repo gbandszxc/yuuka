@@ -635,7 +635,12 @@ private fun QuickDialTile(
     val colors = LocalYuukaColors.current
     val host = remember(dial.url) { extractDisplayHost(dial.url) }
     val preset = remember(dial.url) { HomeQuickDialPresets.byUrl(dial.url) }
-    val favicon = remember(dial.favicon) { dial.favicon?.let(QuickDialSite::decodeIcon)?.asImageBitmap() }
+    val favicon = androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        initialValue = dial.favicon?.let { BitmapCaches.cachedSmall("qd:${it.hashCode()}:${it.length}") },
+        key1 = dial.favicon,
+    ) {
+        value = dial.favicon?.let { BitmapCaches.decodeQuickDialIcon(it) }
+    }.value
     val monogram = remember(dial.title, host) {
         val source = dial.title.trim().ifEmpty { host }
         source.firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
@@ -903,7 +908,12 @@ private fun QuickDialEditorDialog(
             horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
         ) {
             val icon = customIcon ?: initialIcon?.takeIf { !QuickDialSite.isCustom(it) && url.trim() == initialUrl }
-            val preview = remember(icon) { icon?.let(QuickDialSite::decodeIcon)?.asImageBitmap() }
+            val preview = androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+                initialValue = icon?.let { BitmapCaches.cachedSmall("qd:${it.hashCode()}:${it.length}") },
+                key1 = icon,
+            ) {
+                value = icon?.let { BitmapCaches.decodeQuickDialIcon(it) }
+            }.value
             val preset = HomeQuickDialPresets.byUrl(url.trim())
             Row(
                 Modifier.weight(1f).clip(YuukaShapes.pill).clickable(role = Role.Button, onClick = pickIcon),

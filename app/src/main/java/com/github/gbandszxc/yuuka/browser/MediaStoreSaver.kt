@@ -198,13 +198,21 @@ class MediaStoreSaver(
         }
 
         private fun decodeRawBase64(raw: String): ByteArray? = runCatching {
-            val sanitized = raw
-                .replace("\n", "")
-                .replace("\r", "")
-                .replace(" ", "")
-                .replace('-', '+')
-                .replace('_', '/')
-            Base64.decode(sanitized, Base64.DEFAULT)
+            val needsUrlFix = raw.indexOf('-') >= 0 || raw.indexOf('_') >= 0
+            val input = if (!needsUrlFix) {
+                raw
+            } else {
+                buildString(raw.length) {
+                    for (c in raw) {
+                        append(when (c) {
+                            '-' -> '+'
+                            '_' -> '/'
+                            else -> c
+                        })
+                    }
+                }
+            }
+            Base64.decode(input, Base64.DEFAULT)
         }.getOrNull()
 
         fun sanitizeFilename(rawName: String): String {

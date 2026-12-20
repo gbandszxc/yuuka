@@ -46,7 +46,82 @@ import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
+import android.content.ComponentCallbacks2
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal object BitmapCaches {
+    private val smallImages = object : LruCache<String, ImageBitmap>(4 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
+    }
+
+    @Volatile
+    private var wallpaperKey: String? = null
+    @Volatile
+    private var wallpaperBitmap: Bitmap? = null
+
+    fun cachedSmall(key: String): ImageBitmap? = smallImages.get(key)
+
+    fun putSmall(key: String, bitmap: ImageBitmap) {
+        smallImages.put(key, bitmap)
+    }
+
+    suspend fun decodeAvatarFile(path: String, updatedAt: Long, maxPx: Int = 256): ImageBitmap? {
+        val cacheKey = "av:$path:$updatedAt:$maxPx"
+        smallImages.get(cacheKey)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            smallImages.get(cacheKey)?.let { return@withContext it }
+            runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(path, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > maxPx * 2 || bounds.outHeight / sample > maxPx * 2) {
+                    sample *= 2
+                }
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                BitmapFactory.decodeFile(path, opts)?.asImageBitmap()?.also { smallImages.put(cacheKey, it) }
+            }.getOrNull()
+        }
+    }
+
+    suspend fun decodeQuickDialIcon(encoded: String): ImageBitmap? {
+        val cacheKey = "qd:${encoded.hashCode()}:${encoded.length}"
+        smallImages.get(cacheKey)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            smallImages.get(cacheKey)?.let { return@withContext it }
+            QuickDialSite.decodeIcon(encoded)?.asImageBitmap()?.also { smallImages.put(cacheKey, it) }
+        }
+    }
+
+    suspend fun loadWallpaper(path: String, updatedAt: Long, maxEdge: Int): Bitmap? {
+        val key = "$path:$updatedAt:$maxEdge"
+        if (wallpaperKey == key) wallpaperBitmap?.takeUnless { it.isRecycled }?.let { return it }
+        val decoded = decodeHomeImage(maxEdge = maxEdge) {
+            ImageDecoder.createSource(java.io.File(path))
+        }
+        if (decoded != null) {
+            wallpaperKey = key
+            wallpaperBitmap = decoded
+        }
+        return decoded
+    }
+
+    fun trimMemory(level: Int) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            smallImages.trimToSize(smallImages.maxSize() / 2)
+        }
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            smallImages.evictAll()
+            wallpaperKey = null
+            wallpaperBitmap = null
+        }
+    }
+}
 
 internal fun Context.isExternalContentUri(uri: Uri): Boolean =
     uri.scheme == "content" && !uri.authority.isNullOrBlank() &&
@@ -116,7 +191,7 @@ internal fun ImageSourceDialog(
 }
 
 @Composable
-internal fun rememberImagePicker(allowUrl: Boolean = false, onPicked: (Bitmap) -> Unit): () -> Unit {
+internal fun rememberImagePicker(allowUrl: Boolean = false, maxEdge: Int = 1440, onPicked: (Bitmap) -> Unit): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var choosing by remember { mutableStateOf(false) }
@@ -126,14 +201,14 @@ internal fun rememberImagePicker(allowUrl: Boolean = false, onPicked: (Bitmap) -
         val uri = result.data?.data ?: result.data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
         scope.launch {
             val image = uri?.takeIf(context::isExternalContentUri)?.let {
-                decodeHomeImage { ImageDecoder.createSource(context.contentResolver, it) }
+                decodeHomeImage(maxEdge = maxEdge) { ImageDecoder.createSource(context.contentResolver, it) }
             }
             if (image != null) onPicked(image)
             else (context.applicationContext as YuukaApp).showToast(context.getString(R.string.picker_image_read_failed))
         }
     }
     if (enteringUrl) {
-        ImageUrlDialog(onDismiss = { enteringUrl = false }) { image ->
+        ImageUrlDialog(maxEdge = maxEdge, onDismiss = { enteringUrl = false }) { image ->
             enteringUrl = false
             choosing = false
             onPicked(image)
@@ -155,7 +230,7 @@ internal fun rememberImagePicker(allowUrl: Boolean = false, onPicked: (Bitmap) -
 }
 
 @Composable
-private fun ImageUrlDialog(onDismiss: () -> Unit, onPicked: (Bitmap) -> Unit) {
+private fun ImageUrlDialog(maxEdge: Int, onDismiss: () -> Unit, onPicked: (Bitmap) -> Unit) {
     val context = LocalContext.current
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
@@ -172,7 +247,7 @@ private fun ImageUrlDialog(onDismiss: () -> Unit, onPicked: (Bitmap) -> Unit) {
         loading = true
         error = null
         scope.launch {
-            val image = decodeHomeImage { ImageDecoder.createSource(QuickDialSite.downloadIcon(url)) }
+            val image = decodeHomeImage(maxEdge = maxEdge) { ImageDecoder.createSource(QuickDialSite.downloadIcon(url)) }
             loading = false
             if (image != null) onPicked(image)
             else error = context.getString(R.string.picker_invalid_image_limit)

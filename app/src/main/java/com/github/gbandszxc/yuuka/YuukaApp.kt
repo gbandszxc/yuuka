@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.github.gbandszxc.yuuka.userscript.ScriptUpdateWorker
+import android.content.ComponentCallbacks2
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -255,6 +256,10 @@ class YuukaApp : Application() {
 
             override fun downloadCookie(url: String, incognito: Boolean) =
                 tabManager.activeCookieManager(incognito).getCookie(url)
+
+            override fun setDownloadCookie(url: String, incognito: Boolean, setCookieHeader: String) {
+                tabManager.activeCookieManager(incognito).setCookie(url, setCookieHeader)
+            }
 
             override suspend fun downloadUrl(
                 incognito: Boolean,
@@ -575,6 +580,18 @@ class YuukaApp : Application() {
                 }
             }
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::tabManager.isInitialized) tabManager.trimMemory(level)
+        com.github.gbandszxc.yuuka.ui.browser.BitmapCaches.trimMemory(level)
+        if (::pluginHost.isInitialized) pluginHost.trimMemory()
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
     }
 
     fun clearSiteData(view: WebView, page: HttpUrl, selection: ClearDataSelection) {

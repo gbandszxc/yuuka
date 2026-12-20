@@ -223,6 +223,12 @@ class PluginHost(
 
     fun getPlugin(pluginId: String): YuukaPlugin? = pluginMap[pluginId]
 
+    fun trimMemory() {
+        if (!isEnabled(PluginIds.ADBLOCK)) {
+            adBlockPlugin.trimMemory()
+        }
+    }
+
     companion object {
         fun parseAdBlockHosts(inputStream: InputStream): Set<String> {
             val hosts = HashSet<String>(512)

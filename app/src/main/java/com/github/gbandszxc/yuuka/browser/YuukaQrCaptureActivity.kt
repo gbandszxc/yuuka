@@ -112,16 +112,18 @@ class YuukaQrCaptureActivity : CaptureActivity() {
             }
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
-        return bitmap.withBitmap { image ->
-            val pixels = IntArray(image.width * image.height)
-            image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
-            val source = RGBLuminanceSource(image.width, image.height, pixels)
+        return try {
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            val source = RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
             val reader = MultiFormatReader()
             val hints = mapOf(
                 DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
                 DecodeHintType.TRY_HARDER to true,
             )
             runCatching { reader.decode(BinaryBitmap(HybridBinarizer(source)), hints).text }.getOrNull()
+        } finally {
+            bitmap.recycle()
         }
     }
 
@@ -136,7 +138,7 @@ class YuukaQrCaptureActivity : CaptureActivity() {
 
     private companion object {
         const val GALLERY_REQUEST = 8101
-        const val MAX_IMAGE_DIMENSION = 2048
+        const val MAX_IMAGE_DIMENSION = 1024
     }
 }
 
