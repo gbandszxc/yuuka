@@ -36,7 +36,9 @@ class PasswordBridge(private val active: (String, WebView) -> Boolean) {
     private var state = PasswordState("")
     private val pending = MutableStateFlow<PasswordPrompt?>(null)
     val prompt = pending.asStateFlow()
-    private val supported = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+    private val supported by lazy(LazyThreadSafetyMode.NONE) {
+        WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+    }
     val allowedLan get() = state.allowedLan
 
     fun formScript(origin: String? = null): String? {

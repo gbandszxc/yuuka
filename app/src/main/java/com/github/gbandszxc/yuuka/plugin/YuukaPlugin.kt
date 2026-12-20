@@ -79,16 +79,20 @@ interface YuukaPlugin {
 }
 
 class PluginHost(
-    private val adBlockHosts: Set<String>,
+    adBlockHostsProvider: () -> Set<String>,
 ) {
+    constructor(adBlockHosts: Set<String>) : this({ adBlockHosts })
+
     @Volatile
     var onAdBlockedListener: ((tabId: String) -> Unit)? = null
 
     @Volatile
     var onMediaSniffedListener: ((SniffedMediaCandidate) -> Unit)? = null
 
+    private val adBlockPlugin = AdBlockPlugin(adBlockHostsProvider)
+
     val plugins: List<YuukaPlugin> = listOf(
-        AdBlockPlugin(adBlockHosts),
+        adBlockPlugin,
         ReaderPlugin(),
         DevToolsPlugin(),
         MediaSnifferPlugin { candidate -> onMediaSniffedListener?.invoke(candidate) },
@@ -245,6 +249,9 @@ class PluginHost(
             context.assets.open("adblock_hosts.txt").use { parseAdBlockHosts(it) }
         }.getOrDefault(emptySet())
 
-        fun createFromContext(context: Context): PluginHost = PluginHost(loadAdBlockHosts(context))
+        fun createFromContext(context: Context): PluginHost {
+            val appContext = context.applicationContext
+            return PluginHost { loadAdBlockHosts(appContext) }
+        }
     }
 }

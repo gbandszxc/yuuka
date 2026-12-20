@@ -173,7 +173,7 @@ class BrowserTabManager(
     fun setDarkMode(enabled: Boolean) {
         if (darkModeEnabled == enabled) return
         darkModeEnabled = enabled
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+        if (liveWebViews.isNotEmpty() && WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             liveWebViews.values.forEach { pooled ->
                 WebSettingsCompat.setAlgorithmicDarkeningAllowed(pooled.webView.settings, enabled)
             }
@@ -199,9 +199,11 @@ class BrowserTabManager(
         this.customUserAgent = customUa.trim()
         this.searchEngineUrlTemplate = searchEngineUrlTemplate
 
-        runCatching {
-            val cm = activeCookieManager()
-            cm.setAcceptCookie(acceptCookies)
+        if (liveWebViews.isNotEmpty()) {
+            runCatching {
+                val cm = activeCookieManager()
+                cm.setAcceptCookie(acceptCookies)
+            }
         }
         liveWebViews.forEach { (tabId, pooled) ->
             val tab = _tabs.value.firstOrNull { it.id == tabId }
@@ -352,6 +354,9 @@ class BrowserTabManager(
         passwords.dismiss()
         if (!targetTab.isIncognito) lastRegularId = tabId
         _activeTabId.value = tabId
+        if (targetTab.isHome && targetTab.url.isBlank() && !liveWebViews.containsKey(tabId)) {
+            return
+        }
         val webView = getOrCreateWebView(tabId, targetTab.isIncognito)
         webView.onResume()
         callbacks.onAttachWebViewToTab(tabId, webView)
@@ -387,6 +392,10 @@ class BrowserTabManager(
         }
         clearTabSniffedMedia(tabId)
         val view = getOrCreateWebView(tabId, tab.isIncognito)
+        if (tabId == _activeTabId.value) {
+            view.onResume()
+            callbacks.onAttachWebViewToTab(tabId, view)
+        }
         if (!view.url.isNullOrBlank() && view.url != "about:blank") {
             view.stopLoading()
             view.visibility = View.INVISIBLE
@@ -408,6 +417,7 @@ class BrowserTabManager(
     fun goHome(tabId: String) {
         val view = liveWebViews[tabId]?.webView
         view?.stopLoading()
+        view?.onPause()
         view?.visibility = View.INVISIBLE
         updateTab(tabId) {
             it.copy(
@@ -430,6 +440,10 @@ class BrowserTabManager(
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
         if (tab.isHome && tab.url.isBlank()) return
         val wv = getOrCreateWebView(tabId, tab.isIncognito)
+        if (tabId == _activeTabId.value) {
+            wv.onResume()
+            callbacks.onAttachWebViewToTab(tabId, wv)
+        }
         if ((wv.visibility == View.INVISIBLE || wv.url.isNullOrBlank()) && tab.url.isNotBlank()) {
             wv.loadUrl(tab.url)
         } else {
@@ -1108,6 +1122,10 @@ class BrowserTabManager(
             )
             updateTab(newTabId) { it.copy(isHome = false, isLoading = true, openerTabId = tabId) }
             val newWebView = getOrCreateWebView(newTabId, parentTab.isIncognito)
+            if (newTabId == _activeTabId.value) {
+                newWebView.onResume()
+                callbacks.onAttachWebViewToTab(newTabId, newWebView)
+            }
             transport.webView = newWebView
             resultMsg.sendToTarget()
             return true

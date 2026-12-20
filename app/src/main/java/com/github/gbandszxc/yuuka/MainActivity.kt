@@ -422,12 +422,27 @@ private fun YuukaRootHost(
     }
     val context = LocalContext.current
     var webViewDiagnostics by remember {
-        mutableStateOf(WebViewInspector.inspectSystemWebView(context))
+        mutableStateOf(
+            com.github.gbandszxc.yuuka.browser.WebViewDiagnostics(
+                packageName = null,
+                versionName = null,
+                versionCode = 0L,
+                majorVersion = 0,
+                health = com.github.gbandszxc.yuuka.browser.WebViewHealth.Missing,
+                primaryAbi = null,
+                signingSha256 = null,
+                providerType = com.github.gbandszxc.yuuka.browser.WebViewProviderType.Unknown,
+                features = emptyMap(),
+                isMultiProcessEnabled = false,
+            ),
+        )
     }
 
     LaunchedEffect(currentRoute) {
         if (currentRoute is AppRoute.Settings || currentRoute == AppRoute.SettingsDetail(SettingsCategory.WebViewCore)) {
-            webViewDiagnostics = WebViewInspector.inspectSystemWebView(context)
+            webViewDiagnostics = withContext(Dispatchers.IO) {
+                WebViewInspector.inspectSystemWebView(context)
+            }
         }
     }
 
@@ -500,8 +515,15 @@ private fun YuukaRootHost(
             val isCompactWidth = maxWidth < 600.dp
             val slot = WallpaperSlot.forScreen(LocalConfiguration.current.smallestScreenWidthDp, maxWidth > maxHeight)
             val homeSettings = remember(settings, slot) { settings.copy(wallpaperSlot = slot) }
-            val wallpaperPath = remember(activeAccount.id, slot, homeSettings.wallpaper) {
-                app.repository.getWallpaperFile(homeSettings.wallpaper.fileName, activeAccount.id)?.absolutePath
+            val wallpaperPath by androidx.compose.runtime.produceState<String?>(
+                initialValue = null,
+                key1 = activeAccount.id,
+                key2 = slot,
+                key3 = homeSettings.wallpaper.fileName to homeSettings.wallpaper.updatedAt,
+            ) {
+                value = withContext(Dispatchers.IO) {
+                    app.repository.getWallpaperFile(homeSettings.wallpaper.fileName, activeAccount.id)?.absolutePath
+                }
             }
 
             val workspaceState = BrowserWorkspaceState(
@@ -831,7 +853,11 @@ private fun YuukaRootHost(
                         onOpenRoute = { next -> navigator.push(next, RouteTransitionStyle.Settings) },
                         onOpenUrl = { url -> openUrlInBrowser(url, newTab = true) },
                         onRefreshWebViewDiagnostics = {
-                            webViewDiagnostics = WebViewInspector.inspectSystemWebView(context)
+                            scope.launch {
+                                webViewDiagnostics = withContext(Dispatchers.IO) {
+                                    WebViewInspector.inspectSystemWebView(context)
+                                }
+                            }
                         },
                         onSaveProfile = app.repository::updateUserProfile,
                         onSaveAvatarBytes = { bytes, name ->
@@ -904,7 +930,11 @@ private fun YuukaRootHost(
                         onOpenRoute = { next -> navigator.push(next, RouteTransitionStyle.Settings) },
                         onOpenUrl = { url -> openUrlInBrowser(url, newTab = true) },
                         onRefreshWebViewDiagnostics = {
-                            webViewDiagnostics = WebViewInspector.inspectSystemWebView(context)
+                            scope.launch {
+                                webViewDiagnostics = withContext(Dispatchers.IO) {
+                                    WebViewInspector.inspectSystemWebView(context)
+                                }
+                            }
                         },
                         onSaveProfile = app.repository::updateUserProfile,
                         onSaveAvatarBytes = { bytes, name ->

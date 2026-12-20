@@ -65,10 +65,10 @@ import kotlinx.coroutines.withContext
 class YuukaRepository(context: Context) {
     private val appContext = context.applicationContext
     private val registryDb = AccountRegistryDatabase.getInstance(appContext)
-    private val legacyAvatarDir = File(appContext.filesDir, AVATARS_DIR).apply { mkdirs() }
-    private val legacyWallpaperDir = File(appContext.filesDir, WALLPAPERS_DIR).apply { mkdirs() }
-    private val accountsRootDir = File(appContext.filesDir, ACCOUNTS_DIR).apply { mkdirs() }
-    private val webDavClient = WebDavClient(context = appContext)
+    private val legacyAvatarDir by lazy { File(appContext.filesDir, AVATARS_DIR).apply { mkdirs() } }
+    private val legacyWallpaperDir by lazy { File(appContext.filesDir, WALLPAPERS_DIR).apply { mkdirs() } }
+    private val accountsRootDir by lazy { File(appContext.filesDir, ACCOUNTS_DIR).apply { mkdirs() } }
+    private val webDavClient by lazy { WebDavClient(context = appContext) }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -84,10 +84,14 @@ class YuukaRepository(context: Context) {
 
     private val _activeAccountId = MutableStateFlow(AccountIds.DEFAULT)
     val activeAccountId: StateFlow<String> = _activeAccountId.asStateFlow()
-    val passwords = PasswordStore(
-        appContext, scope, activeAccountId, { dbFor(it).settingDao() }, ::getResolvedWebDavCredentials, webDavClient, syncMutex,
-    )
-    val backups = BackupManager(appContext, this, CloudBackups(webDavClient), syncMutex, registryDb.metaDao())
+    val passwords by lazy {
+        PasswordStore(
+            appContext, scope, activeAccountId, { dbFor(it).settingDao() }, ::getResolvedWebDavCredentials, webDavClient, syncMutex,
+        )
+    }
+    val backups by lazy {
+        BackupManager(appContext, this, CloudBackups(webDavClient), syncMutex, registryDb.metaDao())
+    }
 
     val notificationAccess = activeAccountId.flatMapLatest { account ->
         dbFor(account).settingDao().observeAll().map { settings ->

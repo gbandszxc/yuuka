@@ -19,12 +19,17 @@ object PluginIds {
 }
 
 class AdBlockPlugin(
-    private val baseHosts: Set<String>,
+    private val baseHostsProvider: () -> Set<String>,
 ) : YuukaPlugin {
+    constructor(baseHosts: Set<String>) : this({ baseHosts })
+
     override val id: String = PluginIds.ADBLOCK
     override val iconKey: String = "shield"
     override val hasSettings: Boolean = true
     override val defaultEnabled: Boolean = false
+
+    @Volatile
+    private var loadedBaseHosts: Set<String>? = null
 
     private data class ParsedConfig(
         val rawJson: String,
@@ -34,6 +39,18 @@ class AdBlockPlugin(
 
     @Volatile
     private var cachedConfig = ParsedConfig("{}", emptySet(), emptySet())
+
+    fun trimMemory() {
+        loadedBaseHosts = null
+        cachedConfig = ParsedConfig("{}", emptySet(), emptySet())
+    }
+
+    private fun baseHosts(): Set<String> {
+        loadedBaseHosts?.let { return it }
+        return synchronized(this) {
+            loadedBaseHosts ?: baseHostsProvider().also { loadedBaseHosts = it }
+        }
+    }
 
     override fun onInterceptRequest(
         tabId: String,
@@ -45,7 +62,7 @@ class AdBlockPlugin(
         if (matchesDomainSet(host, PROTECTED_MEDIA_HOSTS)) return null
         val config = parseConfig(configJson)
         if (config.allowHosts.isNotEmpty() && matchesDomainSet(host, config.allowHosts)) return null
-        val blocked = matchesDomainSet(host, baseHosts) ||
+        val blocked = matchesDomainSet(host, baseHosts()) ||
             (config.customBlockHosts.isNotEmpty() && matchesDomainSet(host, config.customBlockHosts))
         if (!blocked) return null
         return WebResourceResponse(

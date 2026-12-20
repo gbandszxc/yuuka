@@ -67,7 +67,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.github.gbandszxc.yuuka.userscript.ScriptUpdateWorker
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -125,16 +124,15 @@ class YuukaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         repository = YuukaRepository.getInstance(this)
-        val initialAccountId = runBlocking(Dispatchers.IO) {
+        pluginHost = PluginHost.createFromContext(this)
+        appScope.launch {
             repository.awaitInitialized()
             val overrideLanguage = AppLocale.readSystemOverride(this@YuukaApp)
             val currentLanguage = repository.getCurrentSettings(repository.activeAccountId.value).appLanguage
             if (overrideLanguage != currentLanguage) {
                 repository.updateSettings { it.copy(appLanguage = overrideLanguage) }
             }
-            repository.activeAccountId.value
         }
-        pluginHost = PluginHost.createFromContext(this)
 
         val downloadSink = object : DownloadPersistenceSink {
             override suspend fun upsertDownload(record: DownloadRecord) {
@@ -225,7 +223,7 @@ class YuukaApp : Application() {
         }
         userscriptInstaller = UserscriptInstaller(userscriptStore)
         appScope.launch {
-            repository.observeSettings()
+            repository.settings
                 .map { it.appLanguage }
                 .distinctUntilChanged()
                 .collect { language ->
@@ -235,8 +233,12 @@ class YuukaApp : Application() {
                 }
         }
         appScope.launch {
-            repository.observeSettings().map { it.scriptCheckInterval }.distinctUntilChanged().collect {
-                ScriptUpdateWorker.schedule(this@YuukaApp, it.hours)
+            var hadScheduledInterval = false
+            repository.settings.map { it.scriptCheckInterval }.distinctUntilChanged().collect {
+                if (it.hours > 0L || hadScheduledInterval) {
+                    hadScheduledInterval = it.hours > 0L
+                    ScriptUpdateWorker.schedule(this@YuukaApp, it.hours)
+                }
             }
         }
 
@@ -436,7 +438,7 @@ class YuukaApp : Application() {
             callbacks = tabCallbacks,
             pluginHost = pluginHost,
             userscriptBridge = webViewUserscriptBridge,
-            initialAccountId = initialAccountId,
+            initialAccountId = AccountIds.DEFAULT,
         )
         appScope.launch(Dispatchers.Main) {
             repository.notificationAccess.collect {
@@ -455,6 +457,7 @@ class YuukaApp : Application() {
         }
 
         appScope.launch {
+            repository.awaitInitialized()
             repository.passwords.states.collect { state ->
                 withContext(Dispatchers.Main) {
                     if (state.account == repository.activeAccountId.value) {
@@ -531,7 +534,8 @@ class YuukaApp : Application() {
         }
 
         appScope.launch {
-            var lastAccountId = initialAccountId
+            repository.awaitInitialized()
+            var lastAccountId = repository.activeAccountId.value
             repository.activeAccountId.collect { nextId ->
                 if (nextId != lastAccountId) {
                     lastAccountId = nextId
@@ -608,6 +612,7 @@ class YuukaApp : Application() {
     }
 
     suspend fun openBrowser(launchUrl: String? = null) = browserMutex.withLock {
+        repository.awaitInitialized()
         val account = repository.activeAccountId.value
         if (tabManager.activeAccountId == account && tabManager.tabs.value.isNotEmpty()) {
             if (launchUrl != null) tabManager.createTab(url = launchUrl)

@@ -144,6 +144,7 @@ fun rememberAppUpdateChecker(
 
     LaunchedEffect(checkOnLaunch) {
         if (checkOnLaunch && !BuildConfig.DEBUG) {
+            kotlinx.coroutines.delay(3500L)
             check(manual = false)
         }
     }
