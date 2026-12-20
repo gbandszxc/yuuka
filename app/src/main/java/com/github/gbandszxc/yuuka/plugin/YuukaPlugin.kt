@@ -3,6 +3,7 @@ package com.github.gbandszxc.yuuka.plugin
 import android.content.Context
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import com.github.gbandszxc.yuuka.browser.SniffedMediaKind
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,6 +50,19 @@ data class SniffedMediaCandidate(
     val url: String,
     val mimeType: String,
     val title: String,
+    val kind: SniffedMediaKind = SniffedMediaKind.Video,
+    val posterUrl: String = "",
+    val width: Int = 0,
+    val height: Int = 0,
+    val durationSec: Int = 0,
+    val referer: String = "",
+)
+
+data class DevToolsNetworkCandidate(
+    val tabId: String,
+    val method: String,
+    val url: String,
+    val resourceType: String,
 )
 
 interface YuukaPlugin {
@@ -83,6 +97,9 @@ class PluginHost(
 
     @Volatile
     var onMediaSniffedListener: ((SniffedMediaCandidate) -> Unit)? = null
+
+    @Volatile
+    var onDevToolsRequestListener: ((DevToolsNetworkCandidate) -> Unit)? = null
 
     private val adBlockPlugin = AdBlockPlugin(adBlockHostsProvider)
     private val mediaSnifferPlugin = MediaSnifferPlugin { candidate -> onMediaSniffedListener?.invoke(candidate) }
@@ -164,6 +181,22 @@ class PluginHost(
         if (snifferState?.enabled == true) {
             mediaSnifferPlugin.onInterceptRequest(tabId, request, snifferState.configJson)
         }
+        val devToolsState = snapshot[PluginIds.DEVTOOLS]
+        if (devToolsState?.enabled == true) {
+            val reqUrl = request.url?.toString().orEmpty()
+            if (reqUrl.startsWith("http", ignoreCase = true)) {
+                val headers = request.requestHeaders
+                val accept = headers?.entries?.firstOrNull { it.key.equals("Accept", ignoreCase = true) }?.value
+                onDevToolsRequestListener?.invoke(
+                    DevToolsNetworkCandidate(
+                        tabId = tabId,
+                        method = request.method.orEmpty().ifBlank { "GET" },
+                        url = reqUrl,
+                        resourceType = DevToolsPlugin.inferResourceType(reqUrl, accept, request.isForMainFrame),
+                    ),
+                )
+            }
+        }
         return null
     }
 
@@ -218,6 +251,10 @@ class PluginHost(
         if (!isEnabled(PluginIds.READER)) return null
         return ReaderPlugin.EXTRACT_EXPRESSION_JS
     }
+
+    fun buildDevToolsDocumentStartJs(): String = DevToolsPlugin.RUNTIME_JS
+
+    fun buildMediaScanJs(): String = MediaSnifferPlugin.SCAN_MEDIA_JS
 
     fun trimMemory() {
         if (!isEnabled(PluginIds.ADBLOCK)) {

@@ -36,6 +36,7 @@ import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.data.db.SessionTabEntity
 import com.github.gbandszxc.yuuka.data.repository.PasswordState
 import com.github.gbandszxc.yuuka.plugin.ConsoleLogEntry
+import com.github.gbandszxc.yuuka.plugin.DevToolsNetworkCandidate
 import com.github.gbandszxc.yuuka.plugin.ExternalSchemeDecision
 import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
@@ -46,6 +47,8 @@ import com.github.gbandszxc.yuuka.plugin.PluginIds
 import com.github.gbandszxc.yuuka.plugin.ReaderArticle
 import com.github.gbandszxc.yuuka.plugin.ReaderPlugin
 import com.github.gbandszxc.yuuka.plugin.SniffedMediaCandidate
+import org.json.JSONObject
+import org.json.JSONTokener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -62,6 +65,7 @@ import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 class BrowserTabManager(
     private val context: Context,
@@ -135,6 +139,13 @@ class BrowserTabManager(
     private val _devtoolsLogs = MutableStateFlow<List<ConsoleLogEntry>>(emptyList())
     val devtoolsLogs: StateFlow<List<ConsoleLogEntry>> = _devtoolsLogs.asStateFlow()
 
+    private val _devtoolsNetworkByTab = MutableStateFlow<Map<String, List<DevToolsNetworkEntry>>>(emptyMap())
+    val devtoolsNetworkByTab: StateFlow<Map<String, List<DevToolsNetworkEntry>>> = _devtoolsNetworkByTab.asStateFlow()
+
+    private val pickedElementNonce = AtomicLong(0L)
+    private val _pickedElement = MutableStateFlow<PickedElementEvent?>(null)
+    val pickedElement: StateFlow<PickedElementEvent?> = _pickedElement.asStateFlow()
+
     private val _canReopenClosedTab = MutableStateFlow(false)
     val canReopenClosedTab: StateFlow<Boolean> = _canReopenClosedTab.asStateFlow()
 
@@ -186,6 +197,17 @@ class BrowserTabManager(
         }
         pluginHost.onMediaSniffedListener = { candidate ->
             recordSniffedMedia(candidate)
+        }
+        pluginHost.onDevToolsRequestListener = { candidate ->
+            recordDevToolsNetwork(
+                DevToolsNetworkEntry(
+                    id = UUID.randomUUID().toString(),
+                    tabId = candidate.tabId,
+                    method = candidate.method,
+                    url = candidate.url,
+                    resourceType = candidate.resourceType,
+                ),
+            )
         }
         scope.launch {
             var lastScripts = emptyList<Pair<String, String>>()
@@ -409,6 +431,7 @@ class BrowserTabManager(
         }
         removeThumbnail(tabId)
         clearTabSniffedMedia(tabId)
+        clearDevToolsNetwork(tabId)
         val view = getOrCreateWebView(tabId, tab.isIncognito)
         if (tabId == _activeTabId.value) {
             view.onResume()
@@ -544,6 +567,7 @@ class BrowserTabManager(
             if (tab.id in ids) releaseTab(tab, index)
         }
         _sniffedMediaByTab.update { it - ids }
+        _devtoolsNetworkByTab.update { it - ids }
         evictThumbnails(ids)
         _tabs.value = remaining
         if (currentList.any { it.isIncognito } && remaining.none { it.isIncognito }) {
@@ -642,9 +666,78 @@ class BrowserTabManager(
         _devtoolsLogs.value = emptyList()
     }
 
+    fun clearDevToolsNetwork(tabId: String) {
+        _devtoolsNetworkByTab.update { it - tabId }
+    }
+
     fun clearTabSniffedMedia(tabId: String) {
         _sniffedMediaByTab.update { it - tabId }
         updateTab(tabId) { it.copy(sniffedMediaCount = 0) }
+    }
+
+    fun consumePickedElement() {
+        _pickedElement.value = null
+    }
+
+    fun ensureDevToolsInjected(tabId: String) {
+        val wv = liveWebViews[tabId]?.webView ?: return
+        wv.evaluateJavascript(pluginHost.buildDevToolsDocumentStartJs(), null)
+    }
+
+    fun executeDevToolsConsole(tabId: String, expression: String) {
+        val trimmed = expression.trim()
+        if (trimmed.isEmpty()) return
+        appendDevToolsLog(tabId, "cmd", trimmed, "")
+        val wv = liveWebViews[tabId]?.webView ?: run {
+            appendDevToolsLog(tabId, "error", "No active WebView", "")
+            return
+        }
+        val script = """
+            (function() {
+                ${pluginHost.buildDevToolsDocumentStartJs()}
+                return window.__yuukaDevTools.evalCommand(${JSONObject.quote(trimmed)});
+            })()
+        """.trimIndent()
+        wv.evaluateJavascript(script) { raw ->
+            val parsed = runCatching {
+                val unwrapped = JSONTokener(raw.orEmpty()).nextValue()
+                when (unwrapped) {
+                    is JSONObject -> unwrapped
+                    is String -> JSONObject(unwrapped)
+                    else -> null
+                }
+            }.getOrNull()
+            if (parsed != null) {
+                val ok = parsed.optBoolean("ok", true)
+                val value = parsed.optString("value", "undefined")
+                appendDevToolsLog(tabId, if (ok) "result" else "error", value, "")
+            } else if (!raw.isNullOrBlank() && raw != "null") {
+                appendDevToolsLog(tabId, "result", raw, "")
+            }
+        }
+    }
+
+    fun triggerMediaScan(tabId: String) {
+        val wv = liveWebViews[tabId]?.webView ?: return
+        wv.evaluateJavascript(pluginHost.buildMediaScanJs(), null)
+    }
+
+    fun startElementPicker(tabId: String) {
+        val wv = liveWebViews[tabId]?.webView ?: return
+        val script = """
+            (function() {
+                ${pluginHost.buildDevToolsDocumentStartJs()}
+                if (window.__yuukaDevTools && window.__yuukaDevTools.startPicker) {
+                    window.__yuukaDevTools.startPicker();
+                }
+            })()
+        """.trimIndent()
+        wv.evaluateJavascript(script, null)
+    }
+
+    fun stopElementPicker(tabId: String) {
+        val wv = liveWebViews[tabId]?.webView ?: return
+        wv.evaluateJavascript("if (window.__yuukaDevTools && window.__yuukaDevTools.stopPicker) window.__yuukaDevTools.stopPicker();", null)
     }
 
     fun openExternalUrl(url: String): Boolean {
@@ -716,6 +809,7 @@ class BrowserTabManager(
         _thumbnailVersion.update { it + 1 }
         _canReopenClosedTab.value = false
         _sniffedMediaByTab.update { items -> items.filterKeys { key -> incognito.any { it.id == key } } }
+        _devtoolsNetworkByTab.update { items -> items.filterKeys { key -> incognito.any { it.id == key } } }
         _tabs.value = tabs + incognito
         selectTab(selected)
     }
@@ -754,6 +848,7 @@ class BrowserTabManager(
         liveWebViews.clear()
         _sniffedMediaByTab.value = emptyMap()
         _devtoolsLogs.value = emptyList()
+        _devtoolsNetworkByTab.value = emptyMap()
 
         accountSessions[activeAccountId] = AccountTabSession(
             tabs = _tabs.value.map { it.copy(favicon = null) },
@@ -1091,6 +1186,7 @@ class BrowserTabManager(
                 )
             }
             clearTabSniffedMedia(tabId)
+            clearDevToolsNetwork(tabId)
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 view.evaluateJavascript(PAGE_GESTURES, null)
                 pluginHost.collectDocumentStartJs()?.let { js ->
@@ -1481,19 +1577,66 @@ class BrowserTabManager(
             url = candidate.url,
             mimeType = candidate.mimeType,
             title = candidate.title,
+            kind = candidate.kind,
+            posterUrl = candidate.posterUrl,
+            width = candidate.width,
+            height = candidate.height,
+            durationSec = candidate.durationSec,
+            referer = candidate.referer,
         )
         var newCount = 0
         _sniffedMediaByTab.update { current ->
             val existing = current[candidate.tabId].orEmpty()
-            if (existing.any { it.url == item.url }) {
+            val matchIndex = existing.indexOfFirst { it.url == item.url }
+            if (matchIndex >= 0) {
+                val prev = existing[matchIndex]
+                val betterTitle = if (item.title.isNotBlank() && item.title != item.url && (prev.title.isBlank() || prev.title == prev.url)) {
+                    item.title
+                } else prev.title
+                val merged = prev.copy(
+                    title = betterTitle,
+                    mimeType = if (prev.mimeType.endsWith("/*") && !item.mimeType.endsWith("/*")) item.mimeType else prev.mimeType,
+                    posterUrl = prev.posterUrl.ifBlank { item.posterUrl },
+                    width = if (prev.width > 0) prev.width else item.width,
+                    height = if (prev.height > 0) prev.height else item.height,
+                    durationSec = if (prev.durationSec > 0) prev.durationSec else item.durationSec,
+                    referer = prev.referer.ifBlank { item.referer },
+                )
                 newCount = existing.size
-                return@update current
+                if (merged == prev) return@update current
+                val copy = existing.toMutableList()
+                copy[matchIndex] = merged
+                return@update current + (candidate.tabId to copy)
             }
             val updated = (existing + item).takeLast(MAX_SNIFFED_MEDIA_PER_TAB)
             newCount = updated.size
             current + (candidate.tabId to updated)
         }
         updateTab(candidate.tabId) { it.copy(sniffedMediaCount = newCount) }
+    }
+
+    private fun recordDevToolsNetwork(entry: DevToolsNetworkEntry) {
+        if (!pluginHost.isEnabled(PluginIds.DEVTOOLS)) return
+        _devtoolsNetworkByTab.update { current ->
+            val existing = current[entry.tabId].orEmpty()
+            val updated = if (entry.status != null) {
+                val matchIndex = existing.indexOfLast {
+                    it.status == null && it.url == entry.url && it.method.equals(entry.method, ignoreCase = true)
+                }
+                if (matchIndex >= 0) {
+                    existing.toMutableList().apply { this[matchIndex] = entry }
+                } else {
+                    (existing + entry).takeLast(MAX_DEVTOOLS_NETWORK)
+                }
+            } else {
+                val dupRecent = existing.takeLast(8).any {
+                    it.status == null && it.url == entry.url && it.method.equals(entry.method, ignoreCase = true)
+                }
+                if (dupRecent) return@update current
+                (existing + entry).takeLast(MAX_DEVTOOLS_NETWORK)
+            }
+            current + (entry.tabId to updated)
+        }
     }
 
     private val lastVisitedByTab = HashMap<String, Pair<String, String>>()
@@ -1542,18 +1685,84 @@ class BrowserTabManager(
 
         @JavascriptInterface
         fun onMediaSniffed(url: String?, mimeType: String?, title: String?) {
+            onMediaSniffedEx(url, mimeType, title, "video", "", 0, 0, 0)
+        }
+
+        @JavascriptInterface
+        fun onMediaSniffedEx(
+            url: String?,
+            mimeType: String?,
+            title: String?,
+            kind: String?,
+            posterUrl: String?,
+            width: Int,
+            height: Int,
+            durationSec: Int,
+        ) {
             if (!pluginHost.isEnabled(PluginIds.MEDIA_SNIFFER)) return
-            val cleanUrl = url?.trim()?.takeIf { it.startsWith("http") } ?: return
-            val cleanMime = mimeType?.takeIf { it.isNotBlank() } ?: "video/*"
-            val cleanTitle = title?.takeIf { it.isNotBlank() } ?: cleanUrl
+            val cleanUrl = url?.trim()?.takeIf {
+                it.startsWith("http", ignoreCase = true) || it.startsWith("data:image/", ignoreCase = true)
+            } ?: return
+            val parsedKind = when (kind?.lowercase(Locale.US)) {
+                "image" -> SniffedMediaKind.Image
+                "audio" -> SniffedMediaKind.Audio
+                else -> SniffedMediaKind.Video
+            }
+            val defaultMime = when (parsedKind) {
+                SniffedMediaKind.Image -> "image/*"
+                SniffedMediaKind.Audio -> "audio/*"
+                SniffedMediaKind.Video -> "video/*"
+            }
+            val cleanMime = mimeType?.takeIf { it.isNotBlank() } ?: defaultMime
+            val cleanTitle = title?.takeIf { it.isNotBlank() } ?: cleanUrl.substringBefore('?').substringAfterLast('/').ifBlank { cleanUrl }
             recordSniffedMedia(
                 SniffedMediaCandidate(
                     tabId = tabId,
                     url = cleanUrl,
                     mimeType = cleanMime,
                     title = cleanTitle,
+                    kind = parsedKind,
+                    posterUrl = posterUrl?.trim().orEmpty(),
+                    width = width.coerceAtLeast(0),
+                    height = height.coerceAtLeast(0),
+                    durationSec = durationSec.coerceAtLeast(0),
                 ),
             )
+        }
+
+        @JavascriptInterface
+        fun onNetworkEvent(json: String?) {
+            if (!pluginHost.isEnabled(PluginIds.DEVTOOLS)) return
+            val raw = json?.takeIf { it.isNotBlank() } ?: return
+            val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return
+            val url = obj.optString("url").takeIf { it.isNotBlank() } ?: return
+            recordDevToolsNetwork(
+                DevToolsNetworkEntry(
+                    id = UUID.randomUUID().toString(),
+                    tabId = tabId,
+                    method = obj.optString("method", "GET").ifBlank { "GET" },
+                    url = url,
+                    resourceType = obj.optString("type", "fetch").ifBlank { "fetch" },
+                    status = if (obj.has("status") && !obj.isNull("status")) obj.optInt("status") else null,
+                    durationMs = if (obj.has("durationMs") && !obj.isNull("durationMs")) obj.optLong("durationMs") else null,
+                    contentType = obj.optString("contentType", ""),
+                    requestBody = obj.optString("requestBody", ""),
+                    responsePreview = obj.optString("responsePreview", ""),
+                ),
+            )
+        }
+
+        @JavascriptInterface
+        fun onElementPicked(json: String?) {
+            if (!pluginHost.isEnabled(PluginIds.DEVTOOLS)) return
+            val raw = json?.takeIf { it.isNotBlank() } ?: return
+            mainHandler.post {
+                _pickedElement.value = PickedElementEvent(
+                    nonce = pickedElementNonce.incrementAndGet(),
+                    tabId = tabId,
+                    payloadJson = raw,
+                )
+            }
         }
     }
 
@@ -1566,7 +1775,8 @@ class BrowserTabManager(
         private const val MAX_SAVED_BUNDLES = 10
         private const val MAX_FAVICON_PX = 64
         private const val MAX_DEVTOOLS_LOGS = 200
-        private const val MAX_SNIFFED_MEDIA_PER_TAB = 100
+        private const val MAX_DEVTOOLS_NETWORK = 150
+        private const val MAX_SNIFFED_MEDIA_PER_TAB = 160
         private val CHROME_MAJOR = Regex("Chrome/[0-9]+")
 
         private val LINK_HIT_TYPES = setOf(

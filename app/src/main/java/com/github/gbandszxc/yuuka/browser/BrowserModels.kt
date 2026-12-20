@@ -71,11 +71,43 @@ internal fun List<BrowserTabState>.nextTabAfterClosing(index: Int, closing: Set<
         ?: candidates.firstOrNull { !it.isIncognito }
 }
 
+enum class SniffedMediaKind {
+    Image,
+    Video,
+    Audio,
+}
+
 data class SniffedMediaItem(
     val url: String,
     val mimeType: String,
     val title: String,
     val detectedAtMs: Long = System.currentTimeMillis(),
+    val kind: SniffedMediaKind = SniffedMediaKind.Video,
+    val posterUrl: String = "",
+    val width: Int = 0,
+    val height: Int = 0,
+    val durationSec: Int = 0,
+    val referer: String = "",
+)
+
+data class DevToolsNetworkEntry(
+    val id: String,
+    val tabId: String,
+    val method: String,
+    val url: String,
+    val resourceType: String,
+    val status: Int? = null,
+    val durationMs: Long? = null,
+    val contentType: String = "",
+    val requestBody: String = "",
+    val responsePreview: String = "",
+    val timestampMs: Long = System.currentTimeMillis(),
+)
+
+data class PickedElementEvent(
+    val nonce: Long,
+    val tabId: String,
+    val payloadJson: String,
 )
 
 data class WebLinkContextTarget(
