@@ -923,6 +923,7 @@ fun GlassAnchoredSheet(
     slideOffsetRatioY: Float = 0.14f,
     enterScale: Float = 0.88f,
     exitScale: Float = 0.88f,
+    slideOffsetRatioX: Float = 0f,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalYuukaColors.current
@@ -947,8 +948,8 @@ fun GlassAnchoredSheet(
 
         AnimatedVisibility(
             visible = visible,
-            enter = motion.sheetOriginEnter(origin, slideOffsetRatioY, enterScale),
-            exit = motion.sheetOriginExit(origin, slideOffsetRatioY, exitScale),
+            enter = motion.sheetOriginEnter(origin, slideOffsetRatioY, enterScale, slideOffsetRatioX),
+            exit = motion.sheetOriginExit(origin, slideOffsetRatioY, exitScale, slideOffsetRatioX),
             modifier = Modifier.align(alignment),
         ) {
             Column(

@@ -39,6 +39,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Menu
 import com.composables.icons.lucide.Monitor
 import com.composables.icons.lucide.Pencil
+import com.composables.icons.lucide.PanelBottomClose
 import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Power
@@ -145,6 +146,7 @@ object YuukaIcons {
     val MotionWave: ImageVector get() = Lucide.Sparkles
     val Expand: ImageVector get() = Lucide.Expand
     val Shrink: ImageVector get() = Lucide.Shrink
+    val PanelBottomClose: ImageVector get() = Lucide.PanelBottomClose
     val Image: ImageVector get() = Lucide.Image
     val Sliders: ImageVector get() = Lucide.SlidersHorizontal
     val FileDoc: ImageVector get() = Lucide.FileText

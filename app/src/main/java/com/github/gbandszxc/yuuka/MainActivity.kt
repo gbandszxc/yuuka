@@ -503,16 +503,24 @@ private fun YuukaRootHost(
     }
 
     var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
+    var predictiveBackPreview by remember { mutableStateOf<AppRoute?>(null) }
 
     PredictiveBackHandler(enabled = routeStack.size > 1) { progress: Flow<BackEventCompat> ->
         try {
             progress.collect { event ->
+                if (predictiveBackPreview == null) {
+                    predictiveBackPreview = routeStack.getOrNull(routeStack.lastIndex - 1)
+                    routeTransitionDirection = -1
+                }
                 predictiveBackProgress = event.progress
             }
             predictiveBackProgress = 0f
             popRoute()
+            predictiveBackPreview = null
         } catch (ce: CancellationException) {
             predictiveBackProgress = 0f
+            predictiveBackPreview = null
+            routeTransitionDirection = 1
             throw ce
         }
     }
@@ -740,7 +748,7 @@ private fun YuukaRootHost(
             }
 
             AnimatedContent(
-                targetState = currentRoute,
+                targetState = predictiveBackPreview ?: currentRoute,
                 transitionSpec = {
                     val enterFrom = if (routeTransitionDirection > 0) 1 else -1
                     val exitTo = -enterFrom
@@ -776,8 +784,9 @@ private fun YuukaRootHost(
             ) { route ->
                 if (route != AppRoute.Browser) {
                     saveableStateHolder.SaveableStateProvider(route::class.qualifiedName ?: route.toString()) {
-                        val backScale = 1f - predictiveBackProgress * 0.06f
-                        val backAlpha = 1f - predictiveBackProgress * 0.14f
+                        val outgoing = predictiveBackPreview != null && route == currentRoute
+                        val backScale = if (outgoing) 1f - predictiveBackProgress * 0.06f else 1f
+                        val backAlpha = if (outgoing) 1f - predictiveBackProgress * 0.14f else 1f
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -785,7 +794,7 @@ private fun YuukaRootHost(
                                     scaleX = backScale
                                     scaleY = backScale
                                     alpha = backAlpha
-                                    translationX = size.width * predictiveBackProgress
+                                    translationX = if (outgoing) size.width * predictiveBackProgress else 0f
                                 },
                         ) {
                         when (route) {

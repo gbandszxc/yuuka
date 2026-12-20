@@ -337,6 +337,7 @@ fun BrowserMenuSheet(
         slideOffsetRatioY = if (state.isCompactWidth) 0.22f else 0.14f,
         enterScale = if (state.isCompactWidth) 0.82f else 0.88f,
         exitScale = if (state.isCompactWidth) 0.78f else 0.84f,
+        slideOffsetRatioX = if (state.isCompactWidth) 0.12f else 0.08f,
     ) {
         AnimatedContent(
             targetState = showScripts && groups.isNotEmpty(),
@@ -468,7 +469,7 @@ fun BrowserMenuSheet(
                         modifier = Modifier.weight(1f),
                     )
                     MenuFooterAction(
-                        icon = YuukaIcons.Shrink,
+                        icon = YuukaIcons.PanelBottomClose,
                         label = stringResource(R.string.menu_collapse),
                         tint = colors.textSecondary,
                         onClick = ::collapse,

@@ -16,6 +16,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.TransformOrigin
@@ -105,6 +107,7 @@ data class YuukaMotionSpec(
         origin: TransformOrigin,
         slideOffsetRatioY: Float = 0.14f,
         initialScale: Float = 0.88f,
+        slideOffsetRatioX: Float = 0f,
     ): EnterTransition {
         if (!systemAnimationsEnabled) return fadeIn(snap())
         return fadeIn(effectsTween(180)) +
@@ -116,6 +119,9 @@ data class YuukaMotionSpec(
             slideInVertically(
                 animationSpec = spatialSpring(),
                 initialOffsetY = { (it * slideOffsetRatioY).roundToInt() },
+            ) + slideInHorizontally(
+                animationSpec = spatialSpring(),
+                initialOffsetX = { (it * slideOffsetRatioX).roundToInt() },
             )
     }
 
@@ -123,6 +129,7 @@ data class YuukaMotionSpec(
         origin: TransformOrigin,
         slideOffsetRatioY: Float = 0.14f,
         targetScale: Float = 0.88f,
+        slideOffsetRatioX: Float = 0f,
     ): ExitTransition {
         if (!systemAnimationsEnabled) return fadeOut(snap())
         return fadeOut(effectsTween(150)) +
@@ -134,6 +141,9 @@ data class YuukaMotionSpec(
             slideOutVertically(
                 animationSpec = spatialSpring(),
                 targetOffsetY = { (it * slideOffsetRatioY).roundToInt() },
+            ) + slideOutHorizontally(
+                animationSpec = spatialSpring(),
+                targetOffsetX = { (it * slideOffsetRatioX).roundToInt() },
             )
     }
 
