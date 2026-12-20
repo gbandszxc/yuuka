@@ -78,6 +78,8 @@ import com.github.gbandszxc.yuuka.ui.screens.PluginsScreen
 import com.github.gbandszxc.yuuka.ui.screens.PasswordPromptDialog
 import com.github.gbandszxc.yuuka.ui.screens.ProfileSyncScreen
 import com.github.gbandszxc.yuuka.ui.screens.SettingsCategoryScreen
+import com.github.gbandszxc.yuuka.ui.screens.SettingsHostActions
+import com.github.gbandszxc.yuuka.ui.screens.SettingsHostState
 import com.github.gbandszxc.yuuka.ui.screens.SettingsHubScreen
 import com.github.gbandszxc.yuuka.ui.screens.UserscriptInstallDialog
 import com.github.gbandszxc.yuuka.ui.screens.UserscriptsScreen
@@ -715,6 +717,62 @@ private fun YuukaRootHost(
                 saveableStateHolder = saveableStateHolder,
                 modifier = Modifier.fillMaxSize(),
             ) { entry, isInteractiveTop ->
+                val settingsHostState = SettingsHostState(
+                    settings = settings,
+                    accounts = accounts,
+                    activeAccount = activeAccount,
+                    profile = profile,
+                    webDavSummary = webDavSummary,
+                    webViewDiagnostics = webViewDiagnostics,
+                    scriptUpdates = pendingUpdates.size,
+                    enabledPluginsCount = pluginStates.values.count { it.enabled },
+                    backups = app.repository.backups,
+                    notificationSettings = {
+                        val access by app.repository.notificationAccess.collectAsStateWithLifecycle()
+                        val locale = currentUserscriptLocaleTag()
+                        val scriptNames = remember(allUserscripts, locale) {
+                            allUserscripts.associate { it.id to it.metadata.displayName(locale) }
+                        }
+                        if (access.account == activeAccount.id) NotificationSettings(
+                            access = access,
+                            scripts = scriptNames,
+                            currentOrigin = activeTab?.takeUnless { it.isIncognito || it.isHome }?.let { loginOrigin(it.url) },
+                        ) { key, enabled ->
+                            if (enabled) app.notifications.requestPermission?.invoke()
+                            scope.launch { app.repository.setNotificationAccess(access.account, key, enabled) }
+                        }
+                    },
+                )
+                val settingsHostActions = SettingsHostActions(
+                    onEditHome = workspaceActions.onEditHome,
+                    onSwitchAccount = { accountId -> scope.launch { app.switchAccount(accountId) } },
+                    onCreateAccount = { nick, avatar -> app.createAndSwitchAccount(nick, avatarBytes = avatar) },
+                    onDeleteAccount = { accountId -> app.deleteAccount(accountId) },
+                    onUpdateSettings = { transform -> app.repository.updateSettings(transform) },
+                    onClearBrowsingData = { selection ->
+                        app.tabManager.clearWebViewData(selection)
+                        scope.launch {
+                            if (selection.clearHistory) app.repository.clearHistory()
+                            if (selection.clearDownloadRecords) app.clearDownloadHistory(activeAccount.id)
+                        }
+                    },
+                    onOpenUrl = { url -> openUrlInBrowser(url, newTab = true) },
+                    onRefreshWebViewDiagnostics = {
+                        scope.launch {
+                            webViewDiagnostics = withContext(Dispatchers.IO) {
+                                WebViewInspector.inspectSystemWebView(context)
+                            }
+                        }
+                    },
+                    onSaveProfile = app.repository::updateUserProfile,
+                    onSaveAvatarBytes = { bytes, name -> app.repository.saveAvatarBytes(bytes, name) },
+                    onClearAvatar = { app.repository.clearAvatar() },
+                    onSaveWebDavConfig = { input -> app.repository.saveWebDavConfig(input) },
+                    onClearWebDavConfig = { app.repository.clearWebDavConfig() },
+                    onTestWebDav = { creds -> app.repository.testWebDav(creds) },
+                    onCheckAppUpdate = checkAppUpdate,
+                    onShowToast = { app.showToast(it) },
+                )
                 when (val route = entry.route) {
                     AppRoute.Browser -> Unit
 
@@ -814,30 +872,8 @@ private fun YuukaRootHost(
                     )
 
                     AppRoute.Settings -> SettingsHubScreen(
-                        notificationSettings = {
-                            val access by app.repository.notificationAccess.collectAsStateWithLifecycle()
-                            val locale = currentUserscriptLocaleTag()
-                            val scriptNames = remember(allUserscripts, locale) {
-                                allUserscripts.associate { it.id to it.metadata.displayName(locale) }
-                            }
-                            if (access.account == activeAccount.id) NotificationSettings(
-                                access = access,
-                                scripts = scriptNames,
-                                currentOrigin = activeTab?.takeUnless { it.isIncognito || it.isHome }?.let { loginOrigin(it.url) },
-                            ) { key, enabled ->
-                                if (enabled) app.notifications.requestPermission?.invoke()
-                                scope.launch { app.repository.setNotificationAccess(access.account, key, enabled) }
-                            }
-                        },
-                        settings = settings,
-                        accounts = accounts,
-                        activeAccount = activeAccount,
-                        profile = profile,
-                        webDavSummary = webDavSummary,
-                        webViewDiagnostics = webViewDiagnostics,
-                        scriptUpdates = pendingUpdates.size,
-                        enabledPluginsCount = pluginStates.values.count { it.enabled },
-                        onEditHome = workspaceActions.onEditHome,
+                        hostState = settingsHostState,
+                        hostActions = settingsHostActions,
                         isCompactWidth = isCompactWidth,
                         selectedTabletCategory = tabletSettingsCategory,
                         onSelectTabletCategory = { tabletSettingsCategory = it },
@@ -847,122 +883,15 @@ private fun YuukaRootHost(
                         onOpenCredits = {
                             navigator.push(AppRoute.OpenSourceCredits, RouteTransitionStyle.Settings)
                         },
-                        onSwitchAccount = { accountId -> scope.launch { app.switchAccount(accountId) } },
-                        onCreateAccount = { nick, avatar ->
-                            app.createAndSwitchAccount(nick, avatarBytes = avatar)
-                        },
-                        onDeleteAccount = { accountId -> app.deleteAccount(accountId) },
-                        onUpdateSettings = { transform -> app.repository.updateSettings(transform) },
-                        onClearBrowsingData = { selection ->
-                            app.tabManager.clearWebViewData(selection)
-                            scope.launch {
-                                if (selection.clearHistory) {
-                                    app.repository.clearHistory()
-                                }
-                                if (selection.clearDownloadRecords) {
-                                    app.clearDownloadHistory(activeAccount.id)
-                                }
-                            }
-                        },
                         onOpenRoute = { next -> navigator.push(next, RouteTransitionStyle.Settings) },
-                        onOpenUrl = { url -> openUrlInBrowser(url, newTab = true) },
-                        onRefreshWebViewDiagnostics = {
-                            scope.launch {
-                                webViewDiagnostics = withContext(Dispatchers.IO) {
-                                    WebViewInspector.inspectSystemWebView(context)
-                                }
-                            }
-                        },
-                        onSaveProfile = app.repository::updateUserProfile,
-                        onSaveAvatarBytes = { bytes, name ->
-                            app.repository.saveAvatarBytes(bytes, name)
-                        },
-                        onClearAvatar = { app.repository.clearAvatar() },
-                        onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory ->
-                            app.repository.saveWebDavConfig(
-                                com.github.gbandszxc.yuuka.data.repository.WebDavConfigInput(
-                                    presetId, serverUrl, remotePath, username, password,
-                                    syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory,
-                                ),
-                            )
-                        },
-                        onClearWebDavConfig = { app.repository.clearWebDavConfig() },
-                        onTestWebDav = { creds -> app.repository.testWebDav(creds) },
-                        backups = app.repository.backups,
-                        onCheckAppUpdate = checkAppUpdate,
-                        onShowToast = { app.showToast(it) },
                         onBack = { navigator.popIfTop(entry.id) },
                     )
 
                     is AppRoute.SettingsDetail -> SettingsCategoryScreen(
                         category = route.category,
-                        notificationSettings = {
-                            val access by app.repository.notificationAccess.collectAsStateWithLifecycle()
-                            val locale = currentUserscriptLocaleTag()
-                            val scriptNames = remember(allUserscripts, locale) {
-                                allUserscripts.associate { it.id to it.metadata.displayName(locale) }
-                            }
-                            if (access.account == activeAccount.id) NotificationSettings(
-                                access = access,
-                                scripts = scriptNames,
-                                currentOrigin = activeTab?.takeUnless { it.isIncognito || it.isHome }?.let { loginOrigin(it.url) },
-                            ) { key, enabled ->
-                                if (enabled) app.notifications.requestPermission?.invoke()
-                                scope.launch { app.repository.setNotificationAccess(access.account, key, enabled) }
-                            }
-                        },
-                        settings = settings,
-                        accounts = accounts,
-                        activeAccount = activeAccount,
-                        profile = profile,
-                        webDavSummary = webDavSummary,
-                        webViewDiagnostics = webViewDiagnostics,
-                        scriptUpdates = pendingUpdates.size,
-                        enabledPluginsCount = pluginStates.values.count { it.enabled },
-                        onEditHome = workspaceActions.onEditHome,
-                        onSwitchAccount = { accountId -> scope.launch { app.switchAccount(accountId) } },
-                        onCreateAccount = { nick, avatar ->
-                            app.createAndSwitchAccount(nick, avatarBytes = avatar)
-                        },
-                        onDeleteAccount = { accountId -> app.deleteAccount(accountId) },
-                        onUpdateSettings = { transform -> app.repository.updateSettings(transform) },
-                        onClearBrowsingData = { selection ->
-                            app.tabManager.clearWebViewData(selection)
-                            scope.launch {
-                                if (selection.clearHistory) {
-                                    app.repository.clearHistory()
-                                }
-                                if (selection.clearDownloadRecords) {
-                                    app.clearDownloadHistory(activeAccount.id)
-                                }
-                            }
-                        },
+                        hostState = settingsHostState,
+                        hostActions = settingsHostActions,
                         onOpenRoute = { next -> navigator.push(next, RouteTransitionStyle.Settings) },
-                        onOpenUrl = { url -> openUrlInBrowser(url, newTab = true) },
-                        onRefreshWebViewDiagnostics = {
-                            scope.launch {
-                                webViewDiagnostics = withContext(Dispatchers.IO) {
-                                    WebViewInspector.inspectSystemWebView(context)
-                                }
-                            }
-                        },
-                        onSaveProfile = app.repository::updateUserProfile,
-                        onSaveAvatarBytes = { bytes, name ->
-                            app.repository.saveAvatarBytes(bytes, name)
-                        },
-                        onClearAvatar = { app.repository.clearAvatar() },
-                        onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory ->
-                            app.repository.saveWebDavConfig(
-                                com.github.gbandszxc.yuuka.data.repository.WebDavConfigInput(
-                                    presetId, serverUrl, remotePath, username, password,
-                                    syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory,
-                                ),
-                            )
-                        },
-                        onClearWebDavConfig = { app.repository.clearWebDavConfig() },
-                        onTestWebDav = { creds -> app.repository.testWebDav(creds) },
-                        backups = app.repository.backups,
-                        onShowToast = { app.showToast(it) },
                         onBack = { navigator.popIfTop(entry.id) },
                     )
 
@@ -972,32 +901,8 @@ private fun YuukaRootHost(
                     )
 
                     AppRoute.ProfileSync -> ProfileSyncScreen(
-                        accounts = accounts,
-                        activeAccount = activeAccount,
-                        profile = profile,
-                        webDavSummary = webDavSummary,
-                        onSwitchAccount = { accountId -> scope.launch { app.switchAccount(accountId) } },
-                        onCreateAccount = { nick, avatar ->
-                            app.createAndSwitchAccount(nick, avatarBytes = avatar)
-                        },
-                        onDeleteAccount = { accountId -> app.deleteAccount(accountId) },
-                        onSaveProfile = app.repository::updateUserProfile,
-                        onSaveAvatarBytes = { bytes, name ->
-                            app.repository.saveAvatarBytes(bytes, name)
-                        },
-                        onClearAvatar = { app.repository.clearAvatar() },
-                        onSaveWebDavConfig = { presetId, serverUrl, remotePath, username, password, syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory ->
-                            app.repository.saveWebDavConfig(
-                                com.github.gbandszxc.yuuka.data.repository.WebDavConfigInput(
-                                    presetId, serverUrl, remotePath, username, password,
-                                    syncSettings, syncBookmarks, syncProfile, syncUserscripts, syncHome, syncHistory,
-                                ),
-                            )
-                        },
-                        onClearWebDavConfig = { app.repository.clearWebDavConfig() },
-                        onTestWebDav = { creds -> app.repository.testWebDav(creds) },
-                        backups = app.repository.backups,
-                        onShowToast = { app.showToast(it) },
+                        hostState = settingsHostState,
+                        hostActions = settingsHostActions,
                         onBack = { navigator.popIfTop(entry.id) },
                     )
 

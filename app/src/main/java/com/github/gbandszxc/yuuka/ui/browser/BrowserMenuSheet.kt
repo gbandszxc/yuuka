@@ -39,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,10 +70,10 @@ import com.github.gbandszxc.yuuka.plugin.PluginIds
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
+import androidx.annotation.StringRes
 import com.github.gbandszxc.yuuka.ui.components.GlassAnchoredSheet
-import com.github.gbandszxc.yuuka.ui.components.GlassButton
-import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassDialogActions
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaMotion
@@ -120,7 +121,7 @@ fun BrowserMenuSheet(
     val blockedCount = tab?.blockedAdsCount ?: 0
     var showCustomizeDialog by remember { mutableStateOf(false) }
 
-    val isMounted = visible || progress.value > 0.001f
+    val isMounted by remember(progress, visible) { derivedStateOf { visible || progress.value > 0.001f } }
     val groups = if (isMounted) state.menuCommands.groupBy { it.scriptId } else emptyMap()
     var selectedScript by remember(visible, tab?.id) { mutableStateOf<String?>(null) }
     var showScripts by remember(visible, tab?.id) { mutableStateOf(false) }
@@ -188,16 +189,7 @@ fun BrowserMenuSheet(
     ) {
         AnimatedContent(
             targetState = showScripts && groups.isNotEmpty(),
-            transitionSpec = {
-                val enterFrom = if (targetState) 1 else -1
-                (fadeIn(motion.effectsTween(160)) + slideInHorizontally(
-                    animationSpec = motion.spatialSpring<IntOffset>(),
-                    initialOffsetX = { enterFrom * it / 2 },
-                )) togetherWith (fadeOut(motion.effectsTween(140)) + slideOutHorizontally(
-                    animationSpec = motion.spatialSpring<IntOffset>(),
-                    targetOffsetX = { -enterFrom * it / 2 },
-                ))
-            },
+            transitionSpec = { menuSlideSpec(if (targetState) 1 else -1, motion) },
             label = "menu-level",
         ) { scriptsVisible ->
         if (scriptsVisible) {
@@ -209,17 +201,7 @@ fun BrowserMenuSheet(
             ) {
                 AnimatedContent(
                     targetState = selectedScript,
-                    transitionSpec = {
-                        val forward = targetState != null
-                        val enterFrom = if (forward) 1 else -1
-                        (fadeIn(motion.effectsTween(150)) + slideInHorizontally(
-                            animationSpec = motion.spatialSpring<IntOffset>(),
-                            initialOffsetX = { enterFrom * it / 2 },
-                        )) togetherWith (fadeOut(motion.effectsTween(130)) + slideOutHorizontally(
-                            animationSpec = motion.spatialSpring<IntOffset>(),
-                            targetOffsetX = { -enterFrom * it / 2 },
-                        ))
-                    },
+                    transitionSpec = { menuSlideSpec(if (targetState != null) 1 else -1, motion) },
                     label = "menu-script-level",
                 ) { scriptId ->
                     val scriptCommands = groups[scriptId]
@@ -243,7 +225,7 @@ fun BrowserMenuSheet(
         } else {
         val specById = mapOf(
             MenuActionCatalog.NEW_TAB to MenuActionSpec(
-                label = stringResource(R.string.menu_new_tab),
+                label = stringResource(R.string.common_new_tab),
                 icon = YuukaIcons.Plus,
                 onClick = { actions.onCreateTab(null, isIncognito); onDismiss() },
             ),
@@ -409,7 +391,7 @@ fun BrowserMenuSheet(
                     )
                     MenuFooterAction(
                         icon = YuukaIcons.PanelBottomClose,
-                        label = stringResource(R.string.menu_collapse),
+                        label = stringResource(R.string.section_collapse),
                         tint = colors.textSecondary,
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f),
@@ -537,25 +519,14 @@ fun MenuCustomizeDialog(
 
         Spacer(Modifier.height(YuukaSpacing.lg))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-        ) {
-            GlassButton(
-                text = stringResource(R.string.common_cancel),
-                tone = GlassButtonTone.Tonal,
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f),
-            )
-            GlassButton(
-                text = stringResource(R.string.common_save),
-                onClick = {
-                    onSaveOrder(draftIds)
-                    onDismiss()
-                },
-                modifier = Modifier.weight(1f),
-            )
-        }
+        GlassDialogActions(
+            confirmText = stringResource(R.string.common_save),
+            onCancel = onDismiss,
+            onConfirm = {
+                onSaveOrder(draftIds)
+                onDismiss()
+            },
+        )
     }
 }
 
@@ -668,34 +639,34 @@ private fun DraggableMenuActions(ids: List<String>, scroll: ScrollState, onChang
     }
 }
 
-@Composable
-private fun menuActionLabel(id: String): String = when (id) {
-    MenuActionCatalog.NEW_TAB -> stringResource(R.string.menu_label_full_new_tab)
-    MenuActionCatalog.INCOGNITO -> stringResource(R.string.menu_label_full_incognito)
-    MenuActionCatalog.BOOKMARK_PAGE -> stringResource(R.string.menu_label_full_bookmark)
-    MenuActionCatalog.DESKTOP_UA -> stringResource(R.string.menu_label_full_desktop)
-    MenuActionCatalog.FIND_IN_PAGE -> stringResource(R.string.menu_label_full_find)
-    MenuActionCatalog.RELOAD -> stringResource(R.string.menu_reload_stop)
-    MenuActionCatalog.SHARE -> stringResource(R.string.menu_label_full_share)
-    MenuActionCatalog.COPY_URL -> stringResource(R.string.menu_label_full_copy_url)
-    MenuActionCatalog.HOME_CUSTOMIZE -> stringResource(R.string.menu_home_customize_full)
-    MenuActionCatalog.CLEAR_DATA -> stringResource(R.string.menu_label_full_clear_data)
-    else -> id
-}
+private fun menuSlideSpec(direction: Int, motion: com.github.gbandszxc.yuuka.ui.theme.YuukaMotionSpec) =
+    (fadeIn(motion.effectsTween(160)) + slideInHorizontally(
+        animationSpec = motion.spatialSpring<IntOffset>(),
+        initialOffsetX = { direction * it / 2 },
+    )) togetherWith (fadeOut(motion.effectsTween(140)) + slideOutHorizontally(
+        animationSpec = motion.spatialSpring<IntOffset>(),
+        targetOffsetX = { -direction * it / 2 },
+    ))
 
-private fun menuActionIcon(id: String): ImageVector = when (id) {
-    MenuActionCatalog.NEW_TAB -> YuukaIcons.Plus
-    MenuActionCatalog.INCOGNITO -> YuukaIcons.Incognito
-    MenuActionCatalog.BOOKMARK_PAGE -> YuukaIcons.Bookmark
-    MenuActionCatalog.DESKTOP_UA -> YuukaIcons.Desktop
-    MenuActionCatalog.FIND_IN_PAGE -> YuukaIcons.Search
-    MenuActionCatalog.RELOAD -> YuukaIcons.Refresh
-    MenuActionCatalog.SHARE -> YuukaIcons.Share
-    MenuActionCatalog.COPY_URL -> YuukaIcons.Copy
-    MenuActionCatalog.HOME_CUSTOMIZE -> YuukaIcons.Image
-    MenuActionCatalog.CLEAR_DATA -> YuukaIcons.Trash
-    else -> YuukaIcons.Settings
-}
+private val menuActionMeta = mapOf(
+    MenuActionCatalog.NEW_TAB to (R.string.common_new_tab to YuukaIcons.Plus),
+    MenuActionCatalog.INCOGNITO to (R.string.common_incognito_mode to YuukaIcons.Incognito),
+    MenuActionCatalog.BOOKMARK_PAGE to (R.string.bookmark_page_title to YuukaIcons.Bookmark),
+    MenuActionCatalog.DESKTOP_UA to (R.string.menu_label_full_desktop to YuukaIcons.Desktop),
+    MenuActionCatalog.FIND_IN_PAGE to (R.string.common_find_in_page to YuukaIcons.Search),
+    MenuActionCatalog.RELOAD to (R.string.menu_reload_stop to YuukaIcons.Refresh),
+    MenuActionCatalog.SHARE to (R.string.common_share to YuukaIcons.Share),
+    MenuActionCatalog.COPY_URL to (R.string.common_copy_link to YuukaIcons.Copy),
+    MenuActionCatalog.HOME_CUSTOMIZE to (R.string.menu_home_customize_full to YuukaIcons.Image),
+    MenuActionCatalog.CLEAR_DATA to (R.string.common_clear_data to YuukaIcons.Trash),
+)
+
+@Composable
+private fun menuActionLabel(id: String): String =
+    menuActionMeta[id]?.let { stringResource(it.first) } ?: id
+
+private fun menuActionIcon(id: String): ImageVector =
+    menuActionMeta[id]?.second ?: YuukaIcons.Settings
 
 @Composable
 private fun MenuDivider() {

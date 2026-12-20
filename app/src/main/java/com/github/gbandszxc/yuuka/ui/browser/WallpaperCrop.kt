@@ -22,13 +22,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -209,13 +209,35 @@ private class CropSelection(val bitmap: Bitmap, private val aspect: Float, initi
 
 @Composable
 private fun CropImage(crop: CropSelection, opacity: Int = 100, avatar: Boolean = false) {
-    Canvas(Modifier.fillMaxSize()) {
+    val maskMod = if (avatar) {
+        Modifier.drawWithCache {
+            val bounds = Rect(Offset.Zero, size)
+            val mask = Path().apply {
+                fillType = PathFillType.EvenOdd
+                addRect(bounds)
+                addOval(bounds)
+            }
+            val stroke = Stroke(1.dp.toPx())
+            val grid = Color.White.copy(alpha = 0.65f)
+            val gridWidth = 0.75.dp.toPx()
+            onDrawWithContent {
+                drawContent()
+                drawPath(mask, Color.Gray.copy(alpha = 0.72f))
+                drawCircle(Color.White, style = stroke)
+                for (i in 1..2) {
+                    val p = size.width * i / 3
+                    drawLine(grid, Offset(p, 0f), Offset(p, size.height), gridWidth)
+                    drawLine(grid, Offset(0f, p), Offset(size.width, p), gridWidth)
+                }
+            }
+        }
+    } else Modifier
+    Canvas(Modifier.fillMaxSize().then(maskMod)) {
         drawImage(
             crop.image, srcOffset = IntOffset(crop.left, crop.top), srcSize = IntSize(crop.width, crop.height),
             dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
             alpha = opacity / 100f,
         )
-        if (avatar) drawAvatarMask()
     }
 }
 
@@ -228,7 +250,7 @@ private fun SliderRow(
 ) {
     val colors = LocalYuukaColors.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        val label = stringResource(if (opacity) R.string.crop_opacity else R.string.crop_zoom)
+        val label = stringResource(if (opacity) R.string.home_item_opacity else R.string.home_item_zoom)
         val percent = if (opacity) value.roundToInt() else (value * 100).roundToInt()
         GlassSlider(
             value, onChange, if (opacity) 0f..100f else 1f..8f,
@@ -521,8 +543,8 @@ private enum class HomeItem(@StringRes val labelRes: Int, val tool: HomeTool) {
     SearchFont(R.string.home_item_search_font, HomeTool.Text),
     LabelFont(R.string.home_item_label_font, HomeTool.Text),
     ShowLogo(R.string.home_item_show_logo, HomeTool.Logo),
-    LogoSize(R.string.home_item_logo_size, HomeTool.Logo),
-    LogoOpacity(R.string.home_item_logo_opacity, HomeTool.Logo),
+    LogoSize(R.string.home_item_size, HomeTool.Logo),
+    LogoOpacity(R.string.home_item_opacity, HomeTool.Logo),
 }
 
 @Composable
@@ -585,12 +607,33 @@ private fun HomeParameters(
             }
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+            val sliderSpecs: Map<HomeItem, Triple<Int, IntRange, (Int) -> Unit>> = mapOf(
+                HomeItem.Radius to Triple(style.searchRadius, 0..100) { update(style.copy(searchRadius = it)) },
+                HomeItem.Fill to Triple(style.searchOpacity, 0..100) { update(style.copy(searchOpacity = it)) },
+                HomeItem.Height to Triple(style.searchHeight, 48..76) { update(style.copy(searchHeight = it)) },
+                HomeItem.Width to Triple(style.searchWidth, 60..100) { update(style.copy(searchWidth = it)) },
+                HomeItem.Rim to Triple(style.searchRim, 0..30) { update(style.copy(searchRim = it)) },
+                HomeItem.Size to Triple(style.iconSize, 32..56) { update(style.copy(iconSize = it)) },
+                HomeItem.Corners to Triple(style.iconRadius, 0..100) { update(style.copy(iconRadius = it)) },
+                HomeItem.SearchFont to Triple(style.searchFontSize, 12..22) { update(style.copy(searchFontSize = it)) },
+                HomeItem.LabelFont to Triple(style.labelSize, 10..16) { update(style.copy(labelSize = it)) },
+                HomeItem.LogoSize to Triple(style.logoSize, 32..96) { update(style.copy(logoSize = it)) },
+                HomeItem.LogoOpacity to Triple(style.logoOpacity, 0..100) { update(style.copy(logoOpacity = it)) },
+            )
+            sliderSpecs[item]?.let { (value, range, onSet) ->
+                val display = when (item) {
+                    HomeItem.Height, HomeItem.Size, HomeItem.LogoSize -> "$value dp"
+                    HomeItem.Rim -> "${value / 10f} dp"
+                    HomeItem.SearchFont, HomeItem.LabelFont -> "$value sp"
+                    else -> "$value%"
+                }
+                HomeSlider(item, value, range, display, enabled, onSet)
+                return@Box
+            }
             when (item) {
                 HomeItem.Zoom -> if (crop != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) {
-                            SliderRow(crop.zoom, enabled = enabled) { crop.setZoom(it) }
-                        }
+                        Box(Modifier.weight(1f)) { SliderRow(crop.zoom, enabled = enabled) { crop.setZoom(it) } }
                         GlassCircleButton(YuukaIcons.Refresh, stringResource(R.string.home_editor_reset_crop), { crop.reset() }, enabled = enabled, shadowElevation = 2.dp)
                     }
                 }
@@ -609,21 +652,6 @@ private fun HomeParameters(
                         }
                     }
                 }
-                HomeItem.Radius -> HomeSlider(item, style.searchRadius, 0..100, "${style.searchRadius}%", enabled) {
-                    update(style.copy(searchRadius = it))
-                }
-                HomeItem.Fill -> HomeSlider(item, style.searchOpacity, 0..100, "${style.searchOpacity}%", enabled) {
-                    update(style.copy(searchOpacity = it))
-                }
-                HomeItem.Height -> HomeSlider(item, style.searchHeight, 48..76, "${style.searchHeight} dp", enabled) {
-                    update(style.copy(searchHeight = it))
-                }
-                HomeItem.Width -> HomeSlider(item, style.searchWidth, 60..100, "${style.searchWidth}%", enabled) {
-                    update(style.copy(searchWidth = it))
-                }
-                HomeItem.Rim -> HomeSlider(item, style.searchRim, 0..30, "${style.searchRim / 10f} dp", enabled) {
-                    update(style.copy(searchRim = it))
-                }
                 HomeItem.Columns -> {
                     val format = stringResource(R.string.home_editor_columns_format)
                     GlassSegmentedPill(listOf(4, 5, 6), draft.homeGridColumns, { String.format(format, it) },
@@ -634,33 +662,16 @@ private fun HomeParameters(
                     GlassSegmentedPill(listOf(3, 4), draft.homeGridRows, { String.format(format, it) },
                         { onChange(draft.copy(homeGridRows = it)) }, Modifier.fillMaxWidth())
                 }
-                HomeItem.Size -> HomeSlider(item, style.iconSize, 32..56, "${style.iconSize} dp", enabled) {
-                    update(style.copy(iconSize = it))
-                }
-                HomeItem.Corners -> HomeSlider(item, style.iconRadius, 0..100, "${style.iconRadius}%", enabled) {
-                    update(style.copy(iconRadius = it))
-                }
                 HomeItem.Color -> {
                     val labels = HomeTextColor.entries.associateWith { stringResource(AppLocale.homeTextColorLabelRes(it)) }
                     GlassSegmentedPill(HomeTextColor.entries, draft.homeTextColor, { labels.getValue(it) },
                         { onChange(draft.copy(homeTextColor = it)) }, Modifier.fillMaxWidth())
                 }
-                HomeItem.SearchFont -> HomeSlider(item, style.searchFontSize, 12..22, "${style.searchFontSize} sp", enabled) {
-                    update(style.copy(searchFontSize = it))
-                }
-                HomeItem.LabelFont -> HomeSlider(item, style.labelSize, 10..16, "${style.labelSize} sp", enabled) {
-                    update(style.copy(labelSize = it))
-                }
                 HomeItem.ShowLogo -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.home_editor_show_logo_switch), style = YuukaType.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
                     GlassSwitch(draft.homeShowLogo, { onChange(draft.copy(homeShowLogo = it)) }, enabled = enabled)
                 }
-                HomeItem.LogoSize -> HomeSlider(item, style.logoSize, 32..96, "${style.logoSize} dp", enabled) {
-                    update(style.copy(logoSize = it))
-                }
-                HomeItem.LogoOpacity -> HomeSlider(item, style.logoOpacity, 0..100, "${style.logoOpacity}%", enabled) {
-                    update(style.copy(logoOpacity = it))
-                }
+                else -> Unit
             }
         }
     }
@@ -743,22 +754,5 @@ private fun HomePreview(
                 if (enabled) crop?.transform(focus, pan, factor, size)
             }
         })
-    }
-}
-
-private fun DrawScope.drawAvatarMask() {
-    val bounds = Rect(Offset.Zero, size)
-    val mask = Path().apply {
-        fillType = PathFillType.EvenOdd
-        addRect(bounds)
-        addOval(bounds)
-    }
-    drawPath(mask, Color.Gray.copy(alpha = 0.72f))
-    drawCircle(Color.White, style = Stroke(1.dp.toPx()))
-    val grid = Color.White.copy(alpha = 0.65f)
-    for (i in 1..2) {
-        val p = size.width * i / 3
-        drawLine(grid, Offset(p, 0f), Offset(p, size.height), 0.75.dp.toPx())
-        drawLine(grid, Offset(0f, p), Offset(size.width, p), 0.75.dp.toPx())
     }
 }

@@ -41,8 +41,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.R
+import com.github.gbandszxc.yuuka.ui.components.GlassSearchField
 import com.github.gbandszxc.yuuka.ui.components.GroupedListRow
-import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
@@ -54,9 +54,9 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 
 private enum class FaqCategory(@StringRes val titleRes: Int) {
-    All(R.string.help_category_all),
-    WebView(R.string.help_category_webview),
-    Userscripts(R.string.help_category_userscripts),
+    All(R.string.common_all),
+    WebView(R.string.settings_category_webview_core),
+    Userscripts(R.string.quick_dial_userscripts),
     WebDav(R.string.help_category_webdav),
     BookmarksPrivacy(R.string.help_category_bookmarks_privacy),
     ExtensionsMotion(R.string.help_category_extensions_motion),
@@ -251,29 +251,11 @@ fun HelpFaqContent(
     Column(
         modifier = modifier.fillMaxSize(),
     ) {
-        GlassTextField(
-            value = query,
-            onValueChange = { query = it },
+        GlassSearchField(
+            query = query,
+            onQueryChange = { query = it },
             placeholder = stringResource(R.string.help_search_placeholder),
-            leadingIcon = YuukaIcons.Search,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = YuukaSpacing.lg),
-            trailing = if (query.isNotEmpty()) {
-                {
-                    Icon(
-                        imageVector = YuukaIcons.Close,
-                        contentDescription = stringResource(R.string.common_clear),
-                        tint = colors.textMuted,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(YuukaShapes.pill)
-                            .clickable { query = "" },
-                    )
-                }
-            } else {
-                null
-            },
+            modifier = Modifier.padding(horizontal = YuukaSpacing.lg),
         )
 
         Spacer(Modifier.height(YuukaSpacing.md))

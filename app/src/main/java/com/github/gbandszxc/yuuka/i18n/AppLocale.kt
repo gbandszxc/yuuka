@@ -63,7 +63,7 @@ object AppLocale {
     fun pluginNameRes(pluginId: String): Int = when (pluginId) {
         PluginIds.ADBLOCK -> R.string.plugin_adblock
         PluginIds.READER -> R.string.plugin_reader
-        PluginIds.DEVTOOLS -> R.string.plugin_devtools
+        PluginIds.DEVTOOLS -> R.string.menu_devtools
         PluginIds.MEDIA_SNIFFER -> R.string.plugin_media_sniffer
         PluginIds.WEB_DARK -> R.string.plugin_web_dark
         PluginIds.UNLOCK_COPY_ZOOM -> R.string.plugin_unlock_copy_zoom
@@ -87,9 +87,9 @@ object AppLocale {
 
     @StringRes
     fun homeTextColorLabelRes(color: HomeTextColor): Int = when (color) {
-        HomeTextColor.Auto -> R.string.home_text_color_auto
-        HomeTextColor.Light -> R.string.home_text_color_light
-        HomeTextColor.Dark -> R.string.home_text_color_dark
+        HomeTextColor.Auto -> R.string.language_auto
+        HomeTextColor.Light -> R.string.theme_light
+        HomeTextColor.Dark -> R.string.theme_dark
     }
 
     @StringRes

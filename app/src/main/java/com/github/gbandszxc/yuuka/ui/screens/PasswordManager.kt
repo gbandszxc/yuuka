@@ -23,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,6 +38,7 @@ import com.github.gbandszxc.yuuka.data.crypto.privateLanIp
 import com.github.gbandszxc.yuuka.data.repository.SyncResult
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
+import com.github.gbandszxc.yuuka.ui.components.GlassPasswordField
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.SettingActionRow
@@ -56,7 +56,7 @@ internal fun PasswordPromptDialog(request: PasswordPrompt, dismiss: () -> Unit, 
     val colors = LocalYuukaColors.current
     val login = request.proposed
     val fillAction = stringResource(R.string.password_action_fill)
-    val updateAction = stringResource(R.string.password_action_update)
+    val updateAction = stringResource(R.string.userscript_update)
     val saveAction = stringResource(R.string.common_save)
     val action = when {
         login == null -> fillAction
@@ -178,10 +178,6 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
         }
     }
     GlassDialog(true, dismiss, secure = true) {
-        val dialog = LocalView.current
-        androidx.compose.runtime.SideEffect {
-            dialog.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-        }
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
@@ -406,7 +402,7 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                             stringResource(R.string.sync_username_placeholder),
                             Modifier.fillMaxWidth(),
                         )
-                        PasswordGlassField(
+                        GlassPasswordField(
                             secret,
                             { secret = it },
                             stringResource(R.string.password_site_password),
@@ -442,5 +438,5 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
 @Composable
 private fun SecretField(value: String, change: (String) -> Unit, hint: String) {
     var show by remember { mutableStateOf(false) }
-    PasswordGlassField(value, change, hint, show, { show = !show }, Modifier.fillMaxWidth())
+    GlassPasswordField(value, change, hint, show, { show = !show }, Modifier.fillMaxWidth())
 }

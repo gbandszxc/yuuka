@@ -134,7 +134,7 @@ internal fun SiteDialog(state: BrowserWorkspaceState, actions: BrowserWorkspaceA
                 actions.onShowToast(context.getString(R.string.site_reload_to_apply))
             })
             if (state.settings.acceptCookies) {
-                SettingSwitchRow(YuukaIcons.Shield, stringResource(R.string.site_block_3p_cookies),
+                SettingSwitchRow(YuukaIcons.Shield, stringResource(R.string.settings_block_third_party_cookies),
                     rule.blockThirdParty ?: state.settings.blockThirdPartyCookies, { blocked ->
                         actions.onUpdateSite(host) { it.copy(blockThirdParty = blocked) }
                     })
@@ -143,7 +143,7 @@ internal fun SiteDialog(state: BrowserWorkspaceState, actions: BrowserWorkspaceA
             var zoom by remember(percent) { mutableIntStateOf(percent) }
             val zoomDesc = stringResource(R.string.site_text_zoom_desc)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.site_text_zoom), Modifier.weight(1f), style = YuukaType.bodyMedium, color = colors.textPrimary)
+                Text(stringResource(R.string.settings_text_zoom), Modifier.weight(1f), style = YuukaType.bodyMedium, color = colors.textPrimary)
                 ValueChip("$zoom%")
             }
             GlassSlider(

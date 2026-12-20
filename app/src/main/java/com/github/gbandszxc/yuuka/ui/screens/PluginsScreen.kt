@@ -48,10 +48,10 @@ import com.github.gbandszxc.yuuka.plugin.AdRuleError
 import com.github.gbandszxc.yuuka.plugin.AdRuleException
 import com.github.gbandszxc.yuuka.plugin.PluginIds
 import com.github.gbandszxc.yuuka.plugin.PluginRuntimeState
-import com.github.gbandszxc.yuuka.ui.components.GlassButton
-import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
+import com.github.gbandszxc.yuuka.ui.components.GlassCheckboxRow
 import com.github.gbandszxc.yuuka.ui.components.GroupedListRow
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassDialogActions
 import com.github.gbandszxc.yuuka.ui.components.GlassSwitch
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.CardHeading
@@ -187,20 +187,16 @@ fun PluginsScreen(
     }
 
     val targetConfig = configuringPlugin
-    if (targetConfig != null) {
-        when (targetConfig.id) {
-            PluginIds.APPLINK_GUARD -> AppLinkGuardConfigDialog(
-                plugin = targetConfig,
-                onDismiss = { configuringPlugin = null },
-                onSave = { nextJson ->
-                    onUpdatePluginConfig(targetConfig.id, nextJson)
-                    configuringPlugin = null
-                    onShowToast(appLinkWhitelistSavedMessage)
-                },
-            )
-
-            else -> configuringPlugin = null
-        }
+    if (targetConfig != null && targetConfig.id == PluginIds.APPLINK_GUARD) {
+        AppLinkGuardConfigDialog(
+            plugin = targetConfig,
+            onDismiss = { configuringPlugin = null },
+            onSave = { nextJson ->
+                onUpdatePluginConfig(targetConfig.id, nextJson)
+                configuringPlugin = null
+                onShowToast(appLinkWhitelistSavedMessage)
+            },
+        )
     }
 }
 
@@ -242,20 +238,15 @@ private fun AdBlockSettings(
                 )
                 AdRuleSource.entries.forEach { source ->
                     val checked = source.name in selected
-                    Row(
-                        Modifier.fillMaxWidth().clickable(enabled = !saving) {
+                    GlassCheckboxRow(
+                        checked = checked,
+                        label = AppLocale.adRuleSourceLabel(source, context),
+                        enabled = !saving,
+                        onCheckedChange = {
                             selected = if (checked) selected - source.name else selected + source.name
-                        }.padding(horizontal = YuukaSpacing.lg, vertical = 15.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            AppLocale.adRuleSourceLabel(source, context),
-                            color = colors.textPrimary,
-                            style = YuukaType.body,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Checkbox(checked, null)
-                    }
+                        },
+                        modifier = Modifier.padding(horizontal = YuukaSpacing.sm),
+                    )
                 }
             }
             Spacer(Modifier.height(YuukaSpacing.lg))
@@ -286,57 +277,37 @@ private fun AdBlockSettings(
             }
 
             Spacer(Modifier.height(YuukaSpacing.xl))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-            ) {
-                GlassButton(
-                    text = stringResource(R.string.common_cancel),
-                    tone = GlassButtonTone.Tonal,
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                )
-                GlassButton(
-                    text = if (saving) {
-                        stringResource(R.string.common_downloading_ellipsis)
-                    } else {
-                        stringResource(R.string.common_save)
-                    },
-                    enabled = !saving,
-                    onClick = {
-                        saving = true
-                        scope.launch {
-                            try {
-                                val json = withContext(Dispatchers.IO) {
-                                    val domains = AdRuleSource.entries.filter { it.name in selected }
-                                        .flatMapTo(mutableSetOf()) { it.download() }
-                                    JSONObject()
-                                        .put("customDomains", JSONArray(splitDomainLines(customDomainsText)))
-                                        .put("allowDomains", JSONArray(splitDomainLines(allowDomainsText)))
-                                        .put("subscriptions", JSONArray(selected))
-                                        .put("subscribedDomains", JSONArray(domains))
-                                        .toString().also {
-                                            check(it.toByteArray().size < 1_500_000) { tooManyRulesMessage }
-                                        }
-                                }
-                                onSave(json)
-                            } catch (e: kotlinx.coroutines.CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                onShowToast(
-                                    context.getString(
-                                        R.string.toast_adblock_save_failed,
-                                        adblockErrorReason(e, context),
-                                    ),
-                                )
-                            } finally {
-                                saving = false
+            GlassDialogActions(
+                confirmText = stringResource(if (saving) R.string.common_downloading_ellipsis else R.string.common_save),
+                onCancel = onDismiss,
+                onConfirm = {
+                    saving = true
+                    scope.launch {
+                        try {
+                            val json = withContext(Dispatchers.IO) {
+                                val domains = AdRuleSource.entries.filter { it.name in selected }
+                                    .flatMapTo(mutableSetOf()) { it.download() }
+                                JSONObject()
+                                    .put("customDomains", JSONArray(splitDomainLines(customDomainsText)))
+                                    .put("allowDomains", JSONArray(splitDomainLines(allowDomainsText)))
+                                    .put("subscriptions", JSONArray(selected))
+                                    .put("subscribedDomains", JSONArray(domains))
+                                    .toString().also {
+                                        check(it.toByteArray().size < 1_500_000) { tooManyRulesMessage }
+                                    }
                             }
+                            onSave(json)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            onShowToast(context.getString(R.string.toast_adblock_save_failed, adblockErrorReason(e, context)))
+                        } finally {
+                            saving = false
                         }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
+                    }
+                },
+                confirmEnabled = !saving,
+            )
         }
     }
 }
@@ -372,30 +343,14 @@ private fun AppLinkGuardConfigDialog(
         )
 
         Spacer(Modifier.height(YuukaSpacing.xl))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-        ) {
-            GlassButton(
-                text = stringResource(R.string.common_cancel),
-                tone = GlassButtonTone.Tonal,
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f),
-            )
-            GlassButton(
-                text = stringResource(R.string.common_save),
-                onClick = {
-                    val schemes = splitDomainLines(schemesText).map {
-                        it.lowercase().removeSuffix("://")
-                    }
-                    val json = JSONObject()
-                        .put("allowedSchemes", JSONArray(schemes))
-                        .toString()
-                    onSave(json)
-                },
-                modifier = Modifier.weight(1f),
-            )
-        }
+        GlassDialogActions(
+            confirmText = stringResource(R.string.common_save),
+            onCancel = onDismiss,
+            onConfirm = {
+                val schemes = splitDomainLines(schemesText).map { it.lowercase().removeSuffix("://") }
+                onSave(JSONObject().put("allowedSchemes", JSONArray(schemes)).toString())
+            },
+        )
     }
 }
 

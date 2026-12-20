@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,20 +42,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.db.AccountIds
-import com.github.gbandszxc.yuuka.data.repository.BackupManager
 import com.github.gbandszxc.yuuka.data.repository.SyncResult
-import com.github.gbandszxc.yuuka.data.repository.UserAccount
-import com.github.gbandszxc.yuuka.data.repository.UserProfile
+import com.github.gbandszxc.yuuka.data.repository.WebDavConfigInput
 import com.github.gbandszxc.yuuka.data.repository.WebDavConfigSummary
 import com.github.gbandszxc.yuuka.data.sync.ResolvedWebDavCredentials
 import com.github.gbandszxc.yuuka.data.sync.WebDavPresets
@@ -72,6 +66,8 @@ import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCard
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassDialogActions
+import com.github.gbandszxc.yuuka.ui.components.GlassPasswordField
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
 import com.github.gbandszxc.yuuka.ui.components.SettingSwitchRow
@@ -90,33 +86,8 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun ProfileSyncScreen(
-    accounts: List<UserAccount>,
-    activeAccount: UserAccount,
-    profile: UserProfile,
-    webDavSummary: WebDavConfigSummary?,
-    onSwitchAccount: (String) -> Unit,
-    onCreateAccount: suspend (nickname: String, avatarBytes: ByteArray?) -> Unit,
-    onDeleteAccount: suspend (String) -> Unit,
-    onSaveProfile: suspend (nickname: String) -> Unit,
-    onSaveAvatarBytes: suspend (ByteArray, String) -> Unit,
-    onClearAvatar: suspend () -> Unit,
-    onSaveWebDavConfig: suspend (
-        presetId: String,
-        serverUrl: String,
-        remotePath: String,
-        username: String,
-        password: String?,
-        syncSettings: Boolean,
-        syncBookmarks: Boolean,
-        syncProfile: Boolean,
-        syncUserscripts: Boolean,
-        syncHome: Boolean,
-        syncHistory: Boolean,
-    ) -> Unit,
-    onClearWebDavConfig: suspend () -> Unit,
-    onTestWebDav: suspend (ResolvedWebDavCredentials) -> SyncResult,
-    backups: BackupManager,
-    onShowToast: (String) -> Unit,
+    hostState: SettingsHostState,
+    hostActions: SettingsHostActions,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -130,21 +101,8 @@ fun ProfileSyncScreen(
             onBack = onBack,
         )
         ProfileSyncContent(
-            accounts = accounts,
-            activeAccount = activeAccount,
-            profile = profile,
-            webDavSummary = webDavSummary,
-            onSwitchAccount = onSwitchAccount,
-            onCreateAccount = onCreateAccount,
-            onDeleteAccount = onDeleteAccount,
-            onSaveProfile = onSaveProfile,
-            onSaveAvatarBytes = onSaveAvatarBytes,
-            onClearAvatar = onClearAvatar,
-            onSaveWebDavConfig = onSaveWebDavConfig,
-            onClearWebDavConfig = onClearWebDavConfig,
-            onTestWebDav = onTestWebDav,
-            backups = backups,
-            onShowToast = onShowToast,
+            hostState = hostState,
+            hostActions = hostActions,
             modifier = Modifier.weight(1f),
         )
     }
@@ -153,35 +111,25 @@ fun ProfileSyncScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileSyncContent(
-    accounts: List<UserAccount>,
-    activeAccount: UserAccount,
-    profile: UserProfile,
-    webDavSummary: WebDavConfigSummary?,
-    onSwitchAccount: (String) -> Unit,
-    onCreateAccount: suspend (nickname: String, avatarBytes: ByteArray?) -> Unit,
-    onDeleteAccount: suspend (String) -> Unit,
-    onSaveProfile: suspend (nickname: String) -> Unit,
-    onSaveAvatarBytes: suspend (ByteArray, String) -> Unit,
-    onClearAvatar: suspend () -> Unit,
-    onSaveWebDavConfig: suspend (
-        presetId: String,
-        serverUrl: String,
-        remotePath: String,
-        username: String,
-        password: String?,
-        syncSettings: Boolean,
-        syncBookmarks: Boolean,
-        syncProfile: Boolean,
-        syncUserscripts: Boolean,
-        syncHome: Boolean,
-        syncHistory: Boolean,
-    ) -> Unit,
-    onClearWebDavConfig: suspend () -> Unit,
-    onTestWebDav: suspend (ResolvedWebDavCredentials) -> SyncResult,
-    backups: BackupManager,
-    onShowToast: (String) -> Unit,
+    hostState: SettingsHostState,
+    hostActions: SettingsHostActions,
     modifier: Modifier = Modifier,
 ) {
+    val accounts = hostState.accounts
+    val activeAccount = hostState.activeAccount
+    val profile = hostState.profile
+    val webDavSummary = hostState.webDavSummary
+    val backups = hostState.backups
+    val onSwitchAccount = hostActions.onSwitchAccount
+    val onCreateAccount = hostActions.onCreateAccount
+    val onDeleteAccount = hostActions.onDeleteAccount
+    val onSaveProfile = hostActions.onSaveProfile
+    val onSaveAvatarBytes = hostActions.onSaveAvatarBytes
+    val onClearAvatar = hostActions.onClearAvatar
+    val onSaveWebDavConfig = hostActions.onSaveWebDavConfig
+    val onClearWebDavConfig = hostActions.onClearWebDavConfig
+    val onTestWebDav = hostActions.onTestWebDav
+    val onShowToast = hostActions.onShowToast
     val context = LocalContext.current
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
@@ -325,21 +273,18 @@ fun ProfileSyncContent(
                     }
                 }
                 Spacer(Modifier.height(YuukaSpacing.lg))
-                Row(horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-                    GlassButton(
-                        stringResource(R.string.common_cancel),
-                        { editing = false },
-                        Modifier.weight(1f),
-                        tone = GlassButtonTone.Tonal,
-                    )
-                    GlassButton(stringResource(R.string.common_save), {
+                GlassDialogActions(
+                    confirmText = stringResource(R.string.common_save),
+                    onCancel = { editing = false },
+                    onConfirm = {
                         scope.launch {
                             onSaveProfile(nickname)
                             editing = false
                             onShowToast(context.getString(R.string.profile_saved))
                         }
-                    }, Modifier.weight(1f), enabled = nickname.isNotBlank())
-                }
+                    },
+                    confirmEnabled = nickname.isNotBlank(),
+                )
             }
         }
 
@@ -380,45 +325,17 @@ fun ProfileSyncContent(
         },
     )
 
-    GlassDialog(
-        visible = showDeleteAccountDialog,
-        onDismissRequest = { showDeleteAccountDialog = false },
-    ) {
-        Text(
-            stringResource(R.string.profile_delete_account_title),
-            color = colors.textPrimary,
-            style = YuukaType.headline,
+    if (showDeleteAccountDialog) {
+        DeleteConfirmDialog(
+            title = stringResource(R.string.profile_delete_account_title),
+            name = stringResource(R.string.profile_delete_account_body, activeAccount.nickname),
+            onDismiss = { showDeleteAccountDialog = false },
+            onConfirm = {
+                val targetId = activeAccount.id
+                showDeleteAccountDialog = false
+                scope.launch { onDeleteAccount(targetId) }
+            },
         )
-        Spacer(Modifier.height(YuukaSpacing.md))
-        Text(
-            text = stringResource(R.string.profile_delete_account_body, activeAccount.nickname),
-            color = colors.textSecondary,
-            style = YuukaType.body,
-        )
-        Spacer(Modifier.height(YuukaSpacing.xl))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-        ) {
-            GlassButton(
-                text = stringResource(R.string.common_cancel),
-                tone = GlassButtonTone.Tonal,
-                onClick = { showDeleteAccountDialog = false },
-                modifier = Modifier.weight(1f),
-            )
-            GlassButton(
-                text = stringResource(R.string.common_delete),
-                tone = GlassButtonTone.Danger,
-                onClick = {
-                    val targetId = activeAccount.id
-                    showDeleteAccountDialog = false
-                    scope.launch {
-                        onDeleteAccount(targetId)
-                    }
-                },
-                modifier = Modifier.weight(1f),
-            )
-        }
     }
 }
 
@@ -426,19 +343,7 @@ fun ProfileSyncContent(
 @Composable
 private fun WebDavConfigDialog(
     webDavSummary: WebDavConfigSummary?,
-    onSaveWebDavConfig: suspend (
-        presetId: String,
-        serverUrl: String,
-        remotePath: String,
-        username: String,
-        password: String?,
-        syncSettings: Boolean,
-        syncBookmarks: Boolean,
-        syncProfile: Boolean,
-        syncUserscripts: Boolean,
-        syncHome: Boolean,
-        syncHistory: Boolean,
-    ) -> Unit,
+    onSaveWebDavConfig: suspend (WebDavConfigInput) -> Unit,
     onClearWebDavConfig: suspend () -> Unit,
     onTestWebDav: suspend (ResolvedWebDavCredentials) -> SyncResult,
     onShowToast: (String) -> Unit,
@@ -548,7 +453,7 @@ private fun WebDavConfigDialog(
 
             Spacer(Modifier.height(YuukaSpacing.sm))
 
-            PasswordGlassField(
+            GlassPasswordField(
                 value = password,
                 onValueChange = { password = it },
                 placeholder = stringResource(
@@ -563,47 +468,17 @@ private fun WebDavConfigDialog(
                 stringResource(R.string.sync_content_heading),
                 Modifier.padding(start = YuukaSpacing.lg, top = YuukaSpacing.lg, bottom = YuukaSpacing.xs),
             )
-            SettingSwitchRow(
-                icon = YuukaIcons.Home,
-                title = stringResource(R.string.sync_home),
-                checked = syncHome,
-                onCheckedChange = { syncHome = it },
-            )
-            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-            SettingSwitchRow(
-                icon = YuukaIcons.Bookmark,
-                title = stringResource(R.string.common_bookmarks),
-                checked = syncBookmarks,
-                onCheckedChange = { syncBookmarks = it },
-            )
-            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-            SettingSwitchRow(
-                icon = YuukaIcons.History,
-                title = stringResource(R.string.settings_browsing_history),
-                checked = syncHistory,
-                onCheckedChange = { syncHistory = it },
-            )
-            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-            SettingSwitchRow(
-                icon = YuukaIcons.Settings,
-                title = stringResource(R.string.sync_browser_settings),
-                checked = syncSettings,
-                onCheckedChange = { syncSettings = it },
-            )
-            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-            SettingSwitchRow(
-                icon = YuukaIcons.Profile,
-                title = stringResource(R.string.sync_profile),
-                checked = syncProfile,
-                onCheckedChange = { syncProfile = it },
-            )
-            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-            SettingSwitchRow(
-                icon = YuukaIcons.Script,
-                title = stringResource(R.string.quick_dial_userscripts),
-                checked = syncUserscripts,
-                onCheckedChange = { syncUserscripts = it },
-            )
+            listOf(
+                Triple(YuukaIcons.Home, R.string.sync_home, syncHome to { v: Boolean -> syncHome = v }),
+                Triple(YuukaIcons.Bookmark, R.string.common_bookmarks, syncBookmarks to { v: Boolean -> syncBookmarks = v }),
+                Triple(YuukaIcons.History, R.string.settings_browsing_history, syncHistory to { v: Boolean -> syncHistory = v }),
+                Triple(YuukaIcons.Settings, R.string.sync_browser_settings, syncSettings to { v: Boolean -> syncSettings = v }),
+                Triple(YuukaIcons.Profile, R.string.sync_profile, syncProfile to { v: Boolean -> syncProfile = v }),
+                Triple(YuukaIcons.Script, R.string.quick_dial_userscripts, syncUserscripts to { v: Boolean -> syncUserscripts = v }),
+            ).forEachIndexed { index, (icon, labelRes, state) ->
+                if (index > 0) HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+                SettingSwitchRow(icon, stringResource(labelRes), state.first, state.second)
+            }
             if (webDavSummary != null) {
                 var confirmingClear by remember { mutableStateOf(false) }
                 GlassButton(
@@ -640,104 +515,35 @@ private fun WebDavConfigDialog(
         }
         Spacer(Modifier.height(YuukaSpacing.md))
         val ready = !isBusy && serverUrl.isNotBlank()
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-            GlassButton(
-                stringResource(R.string.sync_test_connection),
-                {
-                    isBusy = true
-                    scope.launch {
-                        testResult = onTestWebDav(
-                            ResolvedWebDavCredentials(serverUrl.trim(), normalizedRemotePath, username.trim(), password),
-                        )
-                        isBusy = false
-                    }
-                },
-                Modifier.weight(1f), tone = GlassButtonTone.Tonal, enabled = ready,
-            )
-            GlassButton(
-                stringResource(R.string.sync_save_config),
-                {
-                    isBusy = true
-                    scope.launch {
-                        onSaveWebDavConfig(
-                            presetId,
-                            serverUrl.trim(),
-                            normalizedRemotePath,
-                            username.trim(),
-                            password.ifEmpty { null },
-                            syncSettings,
-                            syncBookmarks,
-                            syncProfile,
-                            syncUserscripts,
-                            syncHome,
-                            syncHistory,
-                        )
-                        onShowToast(context.getString(R.string.sync_config_saved))
-                        onDismiss()
-                    }
-                },
-                Modifier.weight(1f), enabled = ready,
-            )
-        }
-    }
-}
-
-@Composable
-internal fun PasswordGlassField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    showPassword: Boolean,
-    onToggleVisible: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalYuukaColors.current
-    Row(
-        modifier = modifier
-            .defaultMinSize(minHeight = 46.dp)
-            .clip(YuukaShapes.control)
-            .background(colors.surfaceSunken)
-            .border(0.75.dp, colors.divider, YuukaShapes.control)
-            .padding(horizontal = YuukaSpacing.md, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = YuukaIcons.Lock,
-            contentDescription = null,
-            tint = colors.textMuted,
-            modifier = Modifier.size(18.dp),
+        GlassDialogActions(
+            cancelText = stringResource(R.string.sync_test_connection),
+            confirmText = stringResource(R.string.sync_save_config),
+            onCancel = {
+                isBusy = true
+                scope.launch {
+                    testResult = onTestWebDav(
+                        ResolvedWebDavCredentials(serverUrl.trim(), normalizedRemotePath, username.trim(), password),
+                    )
+                    isBusy = false
+                }
+            },
+            onConfirm = {
+                isBusy = true
+                scope.launch {
+                    onSaveWebDavConfig(
+                        WebDavConfigInput(
+                            presetId, serverUrl.trim(), normalizedRemotePath, username.trim(),
+                            password.ifEmpty { null }, syncSettings, syncBookmarks, syncProfile,
+                            syncUserscripts, syncHome, syncHistory,
+                        ),
+                    )
+                    onShowToast(context.getString(R.string.sync_config_saved))
+                    onDismiss()
+                }
+            },
+            cancelEnabled = ready,
+            confirmEnabled = ready,
         )
-        Spacer(Modifier.width(YuukaSpacing.sm))
-        Box(modifier = Modifier.weight(1f)) {
-            if (value.isEmpty()) {
-                Text(
-                    text = placeholder,
-                    color = colors.textSecondary,
-                    style = YuukaType.body,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = YuukaType.body.copy(color = colors.textPrimary),
-                cursorBrush = SolidColor(colors.accent),
-                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (onToggleVisible != null) {
-            Spacer(Modifier.width(YuukaSpacing.xs))
-            ValueChip(
-                text = stringResource(if (showPassword) R.string.common_hide else R.string.common_show),
-                modifier = Modifier
-                    .clip(YuukaShapes.pill)
-                    .clickable(onClick = onToggleVisible),
-            )
-        }
     }
 }
 

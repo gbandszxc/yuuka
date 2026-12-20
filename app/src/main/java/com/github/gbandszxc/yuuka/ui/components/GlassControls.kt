@@ -1,10 +1,15 @@
 package com.github.gbandszxc.yuuka.ui.components
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,6 +19,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +43,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -49,9 +57,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,14 +72,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -78,6 +95,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.github.gbandszxc.yuuka.R
+import com.github.gbandszxc.yuuka.browser.BrowserTabState
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaMotion
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
@@ -87,6 +105,29 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
 import com.github.gbandszxc.yuuka.ui.theme.yuukaTopSystemInsets
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+private fun Modifier.yuukaPressScale(
+    interactionSource: MutableInteractionSource,
+    enabled: Boolean = true,
+    pressedScale: Float = 0.96f,
+    disabledAlpha: Float? = null,
+): Modifier {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) pressedScale else 1f,
+        animationSpec = LocalYuukaMotion.current.pressSpring(),
+        label = "press-scale",
+    )
+    return graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+        if (disabledAlpha != null) alpha = if (enabled) 1f else disabledAlpha
+    }
+}
 
 @Composable
 fun GlassCapsule(
@@ -121,23 +162,11 @@ fun GlassCircleButton(
     iconTint: Color = LocalYuukaColors.current.textPrimary,
     shadowElevation: Dp = 10.dp,
 ) {
-    val motion = LocalYuukaMotion.current
     val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.91f else 1f,
-        animationSpec = motion.pressSpring(),
-        label = "circle-btn-scale",
-    )
-
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                alpha = if (enabled) 1f else 0.38f
-            }
+            .yuukaPressScale(interactionSource, enabled, pressedScale = 0.91f, disabledAlpha = 0.38f)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -389,20 +418,10 @@ fun GlassCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalYuukaColors.current
-    val motion = LocalYuukaMotion.current
     val pressMod = if (onClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
-        val pressed by interactionSource.collectIsPressedAsState()
-        val scale by animateFloatAsState(
-            targetValue = if (pressed) 0.985f else 1f,
-            animationSpec = motion.pressSpring(),
-            label = "card-press",
-        )
         Modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .yuukaPressScale(interactionSource, pressedScale = 0.985f)
             .clip(shape)
             .background(backgroundColor)
             .border(0.75.dp, colors.divider, shape)
@@ -566,14 +585,7 @@ fun GlassButton(
     compact: Boolean = false,
 ) {
     val colors = LocalYuukaColors.current
-    val motion = LocalYuukaMotion.current
     val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.96f else 1f,
-        animationSpec = motion.pressSpring(),
-        label = "btn-scale",
-    )
 
     val containerColor = when (tone) {
         GlassButtonTone.Primary -> colors.accent
@@ -598,11 +610,7 @@ fun GlassButton(
     } else modifier.defaultMinSize(minHeight = 44.dp)
     Row(
         modifier = bounds
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                alpha = if (enabled) 1f else 0.45f
-            }
+            .yuukaPressScale(interactionSource, enabled, pressedScale = 0.96f, disabledAlpha = 0.45f)
             .clip(YuukaShapes.pill)
             .background(containerColor)
             .border(
@@ -649,6 +657,7 @@ fun GlassTextField(
     textStyle: TextStyle = YuukaType.body,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
     floating: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -695,6 +704,7 @@ fun GlassTextField(
                 cursorBrush = SolidColor(colors.accent),
                 keyboardOptions = keyboardOptions,
                 keyboardActions = keyboardActions,
+                visualTransformation = visualTransformation,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -703,6 +713,35 @@ fun GlassTextField(
             trailing()
         }
     }
+}
+
+@Composable
+fun GlassPasswordField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    showPassword: Boolean,
+    onToggleVisible: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalYuukaColors.current
+    GlassTextField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = placeholder,
+        leadingIcon = YuukaIcons.Lock,
+        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        modifier = modifier,
+        trailing = onToggleVisible?.let { toggle ->
+            {
+                ValueChip(
+                    text = stringResource(if (showPassword) R.string.common_hide else R.string.common_show),
+                    modifier = Modifier.clip(YuukaShapes.pill).clickable(onClick = toggle),
+                )
+            }
+        },
+    )
 }
 
 @Composable
@@ -745,15 +784,15 @@ fun GlassTopBar(
 }
 
 @Composable
-fun SettingActionRow(
+private fun SettingRowBase(
     icon: ImageVector,
     title: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    valueBadge: String? = null,
     iconTint: Color = LocalYuukaColors.current.accent,
-    showChevron: Boolean = true,
     enabled: Boolean = true,
+    verticalPadding: Dp = YuukaSpacing.md,
+    trailing: @Composable RowScope.() -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     val tint = if (enabled) iconTint else colors.textMuted
@@ -762,7 +801,7 @@ fun SettingActionRow(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.md),
+            .padding(horizontal = YuukaSpacing.lg, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -772,12 +811,7 @@ fun SettingActionRow(
                 .background(tint.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(18.dp),
-            )
+            Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(YuukaSpacing.md))
         Text(
@@ -788,20 +822,27 @@ fun SettingActionRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (!valueBadge.isNullOrBlank()) {
-            ValueChip(text = valueBadge)
-            if (showChevron) {
-                Spacer(Modifier.width(YuukaSpacing.xs))
-            }
-        }
-        if (showChevron) {
-            Icon(
-                imageVector = YuukaIcons.ChevronRight,
-                contentDescription = null,
-                tint = colors.textMuted,
-                modifier = Modifier.size(18.dp),
-            )
-        }
+        trailing()
+    }
+}
+
+@Composable
+fun SettingActionRow(
+    icon: ImageVector,
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    valueBadge: String? = null,
+    iconTint: Color = LocalYuukaColors.current.accent,
+    showChevron: Boolean = true,
+    enabled: Boolean = true,
+) = SettingRowBase(icon, title, onClick, modifier, iconTint, enabled) {
+    if (!valueBadge.isNullOrBlank()) {
+        ValueChip(text = valueBadge)
+        if (showChevron) Spacer(Modifier.width(YuukaSpacing.xs))
+    }
+    if (showChevron) {
+        Icon(YuukaIcons.ChevronRight, null, tint = LocalYuukaColors.current.textMuted, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -814,48 +855,229 @@ fun SettingSwitchRow(
     modifier: Modifier = Modifier,
     iconTint: Color = LocalYuukaColors.current.accent,
     statusChip: String? = null,
+) = SettingRowBase(icon, title, { onCheckedChange(!checked) }, modifier, iconTint, verticalPadding = YuukaSpacing.sm) {
+    if (!statusChip.isNullOrBlank()) {
+        ValueChip(text = statusChip)
+        Spacer(Modifier.width(YuukaSpacing.sm))
+    }
+    GlassSwitch(checked = checked, onCheckedChange = onCheckedChange)
+}
+
+@Composable
+fun GlassDialogActions(
+    cancelText: String = stringResource(R.string.common_cancel),
+    confirmText: String,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+    modifier: Modifier = Modifier,
+    confirmEnabled: Boolean = true,
+    cancelEnabled: Boolean = true,
+    confirmTone: GlassButtonTone = GlassButtonTone.Primary,
+    leadingAction: (@Composable RowScope.() -> Unit)? = null,
+) {
+    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+        leadingAction?.invoke(this)
+        GlassButton(cancelText, onCancel, Modifier.weight(1f), tone = GlassButtonTone.Tonal, enabled = cancelEnabled)
+        GlassButton(confirmText, onConfirm, Modifier.weight(1f), tone = confirmTone, enabled = confirmEnabled)
+    }
+}
+
+@Composable
+fun GlassCheckboxRow(
+    checked: Boolean,
+    label: String,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val colors = LocalYuukaColors.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(YuukaShapes.control)
+            .clickable(enabled = enabled, role = Role.Checkbox) { onCheckedChange(!checked) }
+            .padding(horizontal = YuukaSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled,
+            colors = CheckboxDefaults.colors(checkedColor = colors.accent, checkmarkColor = colors.onAccent),
+        )
+        Spacer(Modifier.width(YuukaSpacing.xs))
+        Text(
+            text = label,
+            color = if (enabled) colors.textPrimary else colors.textMuted,
+            style = YuukaType.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+fun GlassIconActionButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconSize: Dp = 18.dp,
+    tint: Color = LocalYuukaColors.current.textSecondary,
+    enabled: Boolean = true,
+) {
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) tint else LocalYuukaColors.current.textMuted,
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
+
+@Composable
+fun GlassSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    floating: Boolean = false,
+) {
+    GlassTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = placeholder,
+        leadingIcon = YuukaIcons.Search,
+        floating = floating,
+        modifier = modifier.fillMaxWidth(),
+        trailing = if (query.isNotEmpty()) {
+            {
+                GlassIconActionButton(
+                    icon = YuukaIcons.Close,
+                    contentDescription = stringResource(R.string.common_clear),
+                    onClick = { onQueryChange("") },
+                    iconSize = 16.dp,
+                    modifier = Modifier.size(36.dp),
+                )
+            }
+        } else null,
+    )
+}
+
+@Composable
+fun <T> SegmentedSettingBlock(
+    icon: ImageVector,
+    title: String,
+    badgeText: String,
+    options: List<T>,
+    selected: T,
+    labelOf: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    iconGap: Dp = YuukaSpacing.sm,
+) {
+    val colors = LocalYuukaColors.current
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, null, tint = colors.accent, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(iconGap))
+            Text(title, color = colors.textPrimary, style = YuukaType.bodyMedium, modifier = Modifier.weight(1f))
+            ValueChip(text = badgeText)
+        }
+        Spacer(Modifier.height(YuukaSpacing.sm))
+        GlassSegmentedPill(options, selected, labelOf, onSelect, Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+fun ModalScrimOverlay(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalYuukaColors.current
+    val motion = LocalYuukaMotion.current
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(motion.effectsTween(180)),
+        exit = fadeOut(motion.effectsTween(140)),
+        modifier = modifier,
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
-                .clip(YuukaShapes.chip)
-                .background(iconTint.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        Spacer(Modifier.width(YuukaSpacing.md))
-        Text(
-            text = title,
-            color = colors.textPrimary,
-            style = YuukaType.bodyMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (!statusChip.isNullOrBlank()) {
-            ValueChip(text = statusChip)
-            Spacer(Modifier.width(YuukaSpacing.sm))
-        }
-        GlassSwitch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
+                .fillMaxSize()
+                .background(colors.scrim)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
         )
     }
+}
+
+@Composable
+fun TabFaviconBadge(
+    tab: BrowserTabState,
+    isActive: Boolean,
+    activeAccent: Color,
+    size: Dp = 16.dp,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalYuukaColors.current
+    val faviconBitmap = remember(tab.favicon) { tab.favicon?.asImageBitmap() }
+    if (faviconBitmap != null && !tab.isHome) {
+        Image(
+            bitmap = faviconBitmap,
+            contentDescription = null,
+            modifier = modifier.size(size).clip(RoundedCornerShape(4.dp)),
+        )
+    } else {
+        Icon(
+            imageVector = when {
+                tab.isHome -> YuukaIcons.Home
+                tab.isIncognito -> YuukaIcons.Incognito
+                else -> YuukaIcons.Globe
+            },
+            contentDescription = null,
+            tint = if (isActive) activeAccent else colors.textSecondary,
+            modifier = modifier.size(size),
+        )
+    }
+}
+
+@Composable
+fun rememberUtf8DocumentPicker(
+    onRead: (String) -> Unit,
+    onError: () -> Unit,
+): (Array<String>) -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val currentOnRead by rememberUpdatedState(onRead)
+    val currentOnError by rememberUpdatedState(onError)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: error("Unable to open document")
+                }
+            }
+            result.onSuccess(currentOnRead).onFailure { currentOnError() }
+        }
+    }
+    return { mimeTypes -> launcher.launch(mimeTypes) }
 }
 
 @Composable
@@ -888,6 +1110,8 @@ fun GlassDialog(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     secure: Boolean = false,
+    disableAutofill: Boolean = secure,
+    maxWidth: Dp = 460.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (!visible) return
@@ -900,6 +1124,12 @@ fun GlassDialog(
                 else androidx.compose.ui.window.SecureFlagPolicy.Inherit,
         ),
     ) {
+        if (disableAutofill) {
+            val dialogView = LocalView.current
+            SideEffect {
+                dialogView.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            }
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -914,7 +1144,7 @@ fun GlassDialog(
         ) {
             Column(
                 modifier = modifier
-                    .widthIn(max = 460.dp)
+                    .widthIn(max = maxWidth)
                     .fillMaxWidth()
                     .yuukaLiquidGlass(
                         shape = YuukaShapes.dialog,

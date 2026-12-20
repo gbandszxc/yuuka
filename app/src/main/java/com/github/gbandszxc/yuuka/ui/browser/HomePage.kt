@@ -25,6 +25,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -53,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -93,6 +95,7 @@ import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassDialogActions
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.components.YuukaLogo
@@ -440,7 +443,7 @@ private fun HomeSearchBar(
             }
             Icon(
                 imageVector = YuukaIcons.Scan,
-                contentDescription = stringResource(R.string.scan_qr_desc),
+                contentDescription = stringResource(R.string.scan_qr_title),
                 tint = contentColor,
                 modifier = Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
                     permission.launch(android.Manifest.permission.CAMERA)
@@ -624,113 +627,37 @@ private fun QuickDialGrid(
 }
 
 @Composable
-private fun QuickDialTile(
-    dial: QuickDialEntity,
+private fun QuickDialTileShell(
+    title: String,
     style: HomeStyle,
     contentColor: Color,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    tileModifier: Modifier,
+    columnModifier: Modifier,
+    iconContent: @Composable BoxScope.() -> Unit,
 ) {
-    val colors = LocalYuukaColors.current
-    val host = remember(dial.url) { extractDisplayHost(dial.url) }
-    val preset = remember(dial.url) { HomeQuickDialPresets.byUrl(dial.url) }
-    val favicon = androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
-        initialValue = dial.favicon?.let { BitmapCaches.cachedSmall("qd:${it.hashCode()}:${it.length}") },
-        key1 = dial.favicon,
-    ) {
-        value = dial.favicon?.let { BitmapCaches.decodeQuickDialIcon(it) }
-    }.value
-    val monogram = remember(dial.title, host) {
-        val source = dial.title.trim().ifEmpty { host }
-        source.firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
-    }
-    val badgeColor = remember(dial.url, dial.title, preset, favicon) {
-        if (favicon != null) return@remember Color.White
-        if (preset != null) {
-            Color(preset.colorArgb)
-        } else {
-            val seed = (host.ifEmpty { dial.title }).hashCode().absoluteValue
-            QuickDialPalette[seed % QuickDialPalette.size]
-        }
-    }
-    val shape = RoundedCornerShape(percent = style.iconRadius / 2)
     val baseLabelStyle = YuukaType.caption.copy(
         fontSize = style.labelSize.sp,
         lineHeight = (style.labelSize + 3).sp,
     )
     val labelStyle = if (contentColor == Color.White) {
-        baseLabelStyle.copy(
-            shadow = Shadow(
-                color = Color.Black.copy(alpha = 0.72f),
-                offset = Offset(0f, 1f),
-                blurRadius = 6f,
-            ),
-        )
-    } else {
-        baseLabelStyle
-    }
-
-    val editLabel = stringResource(R.string.common_edit)
-    val displayTitle = when {
-        preset != null && AppLocale.isDefaultQuickDialTitle(preset.id, dial.title) ->
-            stringResource(preset.titleRes)
-        dial.title.isNotBlank() -> dial.title
-        else -> host
-    }
+        baseLabelStyle.copy(shadow = Shadow(Color.Black.copy(alpha = 0.72f), Offset(0f, 1f), 6f))
+    } else baseLabelStyle
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .semantics {
-                onLongClick(editLabel) {
-                    onLongClick()
-                    true
-                }
-            }
+            .then(columnModifier)
             .padding(horizontal = 2.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            modifier = Modifier
-                .width(style.iconSize.dp).aspectRatio(1f)
-                .yuukaLiquidGlass(
-                    shape = shape,
-                    tint = if (contentColor == Color.White) badgeColor.copy(alpha = 0.90f) else badgeColor,
-                    rimWidth = 0.75.dp,
-                    shadowElevation = 4.dp,
-                    opticalSheen = false,
-                )
-                .clip(shape),
+            modifier = Modifier.width(style.iconSize.dp).aspectRatio(1f).then(tileModifier),
             contentAlignment = Alignment.Center,
-        ) {
-            if (preset != null && favicon == null) {
-                Icon(
-                    imageVector = presetIcon(preset.id),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(style.iconSize.dp * (22f / 48)),
-                )
-            } else if (favicon != null) {
-                Image(
-                    bitmap = favicon,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Text(
-                    text = monogram,
-                    color = Color.White,
-                    fontSize = (style.iconSize * 0.375f).sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
+            content = iconContent,
+        )
         Spacer(Modifier.height(5.dp))
         Text(
-            text = displayTitle,
+            text = title,
             color = contentColor,
             style = labelStyle,
             maxLines = 1,
@@ -742,6 +669,66 @@ private fun QuickDialTile(
 }
 
 @Composable
+private fun QuickDialTile(
+    dial: QuickDialEntity,
+    style: HomeStyle,
+    contentColor: Color,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val preset = remember(dial.url) { HomeQuickDialPresets.byUrl(dial.url) }
+    val favicon = produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        initialValue = dial.favicon?.let { BitmapCaches.cachedSmall("qd:${it.hashCode()}:${it.length}") },
+        key1 = dial.favicon,
+    ) {
+        value = dial.favicon?.let { BitmapCaches.decodeQuickDialIcon(it) }
+    }.value
+    val host = remember(dial.url) { extractDisplayHost(dial.url) }
+    val monogram = remember(dial.title, host) {
+        val seed = dial.title.trim().ifEmpty { host }.ifEmpty { "Y" }
+        seed.take(1).uppercase()
+    }
+    val badgeColor = remember(dial.url, dial.title, preset, favicon) {
+        if (favicon != null) Color.White
+        else if (preset != null) Color(preset.colorArgb)
+        else QuickDialPalette[(host.ifEmpty { dial.title }).hashCode().absoluteValue % QuickDialPalette.size]
+    }
+    val shape = RoundedCornerShape(percent = style.iconRadius / 2)
+    val editLabel = stringResource(R.string.common_edit)
+    val displayTitle = when {
+        preset != null && AppLocale.isDefaultQuickDialTitle(preset.id, dial.title) -> stringResource(preset.titleRes)
+        dial.title.isNotBlank() -> dial.title
+        else -> host
+    }
+    QuickDialTileShell(
+        title = displayTitle,
+        style = style,
+        contentColor = contentColor,
+        columnModifier = modifier.clickable(onClick = onClick).semantics {
+            onLongClick(editLabel) { onLongClick(); true }
+        },
+        tileModifier = Modifier
+            .yuukaLiquidGlass(
+                shape = shape,
+                tint = if (contentColor == Color.White) badgeColor.copy(alpha = 0.90f) else badgeColor,
+                rimWidth = 0.75.dp,
+                shadowElevation = 4.dp,
+                opticalSheen = false,
+            )
+            .clip(shape),
+    ) {
+        if (preset != null && favicon == null) {
+            Icon(presetIcon(preset.id), null, tint = Color.White, modifier = Modifier.size(style.iconSize.dp * (22f / 48)))
+        } else if (favicon != null) {
+            Image(favicon, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        } else {
+            Text(monogram, color = Color.White, fontSize = (style.iconSize * 0.375f).sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
 private fun AddQuickDialTile(
     style: HomeStyle,
     contentColor: Color,
@@ -749,63 +736,21 @@ private fun AddQuickDialTile(
 ) {
     val colors = LocalYuukaColors.current
     val shape = RoundedCornerShape(percent = style.iconRadius / 2)
-    val baseLabelStyle = YuukaType.caption.copy(
-        fontSize = style.labelSize.sp,
-        lineHeight = (style.labelSize + 3).sp,
-    )
-    val labelStyle = if (contentColor == Color.White) {
-        baseLabelStyle.copy(
-            shadow = Shadow(
-                color = Color.Black.copy(alpha = 0.72f),
-                offset = Offset(0f, 1f),
-                blurRadius = 6f,
-            ),
-        )
-    } else {
-        baseLabelStyle
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    QuickDialTileShell(
+        title = stringResource(R.string.common_add),
+        style = style,
+        contentColor = contentColor,
+        columnModifier = Modifier.clickable(role = Role.Button, onClick = onClick),
+        tileModifier = Modifier
+            .clip(shape)
+            .background(if (contentColor == Color.White) Color.White.copy(alpha = 0.24f) else colors.surfaceElevated.copy(alpha = 0.72f))
+            .border(0.85.dp, if (contentColor == Color.White) Color.White.copy(alpha = 0.45f) else colors.outline, shape),
     ) {
-        Box(
-            modifier = Modifier
-                .width(style.iconSize.dp).aspectRatio(1f)
-                .clip(shape)
-                .background(
-                    if (contentColor == Color.White) {
-                        Color.White.copy(alpha = 0.24f)
-                    } else {
-                        colors.surfaceElevated.copy(alpha = 0.72f)
-                    },
-                )
-                .border(
-                    width = 0.85.dp,
-                    color = if (contentColor == Color.White) Color.White.copy(alpha = 0.45f) else colors.outline,
-                    shape = shape,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = YuukaIcons.Plus,
-                contentDescription = stringResource(R.string.home_add_shortcut_desc),
-                tint = contentColor,
-                modifier = Modifier.size(style.iconSize.dp * (20f / 48)),
-            )
-        }
-        Spacer(Modifier.height(5.dp))
-        Text(
-            text = stringResource(R.string.common_add),
-            color = contentColor,
-            style = labelStyle,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
+        Icon(
+            YuukaIcons.Plus,
+            stringResource(R.string.home_add_shortcut_desc),
+            tint = contentColor,
+            modifier = Modifier.size(style.iconSize.dp * (20f / 48)),
         )
     }
 }
@@ -962,30 +907,21 @@ private fun QuickDialEditorDialog(
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(YuukaSpacing.xl))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-        ) {
-            if (onDelete != null) {
-                GlassButton(
-                    text = stringResource(R.string.common_delete),
-                    onClick = { confirmingDelete = true },
-                    tone = GlassButtonTone.Danger,
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            GlassButton(
-                text = stringResource(R.string.common_cancel),
-                onClick = onDismiss,
-                tone = GlassButtonTone.Tonal,
-            )
-            GlassButton(
-                text = confirmLabel,
-                onClick = submit,
-                enabled = url.isNotBlank(),
-                tone = GlassButtonTone.Primary,
-            )
-        }
+        GlassDialogActions(
+            confirmText = confirmLabel,
+            onCancel = onDismiss,
+            onConfirm = submit,
+            confirmEnabled = url.isNotBlank(),
+            leadingAction = onDelete?.let {
+                {
+                    GlassButton(
+                        text = stringResource(R.string.common_delete),
+                        onClick = { confirmingDelete = true },
+                        tone = GlassButtonTone.Danger,
+                    )
+                }
+            },
+        )
     }
 }
 

@@ -140,14 +140,14 @@ object HomeQuickDialPresets {
     const val URL_ACCOUNTS = "${SCHEME_PREFIX}accounts"
 
     val all: List<HomeQuickDialPreset> = listOf(
-        HomeQuickDialPreset("bookmarks", R.string.quick_dial_bookmarks, URL_BOOKMARKS, 0xFFF59E0B),
+        HomeQuickDialPreset("bookmarks", R.string.common_bookmarks, URL_BOOKMARKS, 0xFFF59E0B),
         HomeQuickDialPreset("history", R.string.quick_dial_history, URL_HISTORY, 0xFF6366F1),
-        HomeQuickDialPreset("downloads", R.string.quick_dial_downloads, URL_DOWNLOADS, 0xFF10B981),
+        HomeQuickDialPreset("downloads", R.string.common_downloads, URL_DOWNLOADS, 0xFF10B981),
         HomeQuickDialPreset("userscripts", R.string.quick_dial_userscripts, URL_USERSCRIPTS, 0xFFEC4899),
         HomeQuickDialPreset("plugins", R.string.quick_dial_plugins, URL_PLUGINS, 0xFF8B5CF6),
         HomeQuickDialPreset("incognito", R.string.quick_dial_incognito, URL_INCOGNITO, 0xFF475569),
-        HomeQuickDialPreset("settings", R.string.quick_dial_settings, URL_SETTINGS, 0xFF0EA5E9),
-        HomeQuickDialPreset("accounts", R.string.quick_dial_accounts, URL_ACCOUNTS, 0xFF3B82F6),
+        HomeQuickDialPreset("settings", R.string.common_settings, URL_SETTINGS, 0xFF0EA5E9),
+        HomeQuickDialPreset("accounts", R.string.common_account_sync, URL_ACCOUNTS, 0xFF3B82F6),
     )
 
     private val byUrlMap = all.associateBy { it.url }

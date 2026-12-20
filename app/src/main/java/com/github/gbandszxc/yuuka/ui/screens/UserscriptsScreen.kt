@@ -60,6 +60,8 @@ import com.github.gbandszxc.yuuka.i18n.currentUserscriptLocaleTag
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassDialogActions
+import com.github.gbandszxc.yuuka.ui.components.rememberUtf8DocumentPicker
 import com.github.gbandszxc.yuuka.ui.components.GroupedListRow
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
@@ -141,34 +143,22 @@ fun UserscriptsScreen(
         }
     }
 
-    val localFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val source = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    }.getOrNull()
-                }
-                if (source.isNullOrBlank()) {
-                    onShowToast(context.getString(R.string.userscript_file_unreadable))
-                    return@launch
-                }
-                val meta = UserscriptMetadataParser.parse(source)
-                if (meta == null) {
-                    onShowToast(context.getString(R.string.userscript_metadata_missing))
-                    return@launch
-                }
-                showAddDialog = false
-                localInstallPreview = UserscriptPreview(
-                    metadata = meta,
-                    sourceCode = source,
-                    resolvedDownloadUrl = meta.downloadUrl.orEmpty(),
-                )
+    val localFileLauncher = rememberUtf8DocumentPicker(
+        onRead = { source ->
+            if (source.isBlank()) {
+                onShowToast(context.getString(R.string.userscript_file_unreadable))
+                return@rememberUtf8DocumentPicker
             }
-        }
-    }
+            val meta = UserscriptMetadataParser.parse(source)
+            if (meta == null) {
+                onShowToast(context.getString(R.string.userscript_metadata_missing))
+                return@rememberUtf8DocumentPicker
+            }
+            showAddDialog = false
+            localInstallPreview = UserscriptPreview(meta, source, meta.downloadUrl.orEmpty())
+        },
+        onError = { onShowToast(context.getString(R.string.userscript_file_unreadable)) },
+    )
 
     Column(
         modifier = modifier
@@ -447,7 +437,7 @@ fun UserscriptsScreen(
                 tone = GlassButtonTone.Tonal,
                 leadingIcon = YuukaIcons.Folder,
                 onClick = {
-                    localFileLauncher.launch(
+                    localFileLauncher(
                         arrayOf("application/javascript", "text/javascript", "text/plain", "*/*"),
                     )
                 },
@@ -778,128 +768,75 @@ private fun UserscriptEditorDialog(
         }
     }
 
-    Dialog(
+    GlassDialog(
+        visible = true,
         onDismissRequest = { if (!isSaving) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        maxWidth = 700.dp,
+        modifier = Modifier.fillMaxHeight(0.86f).imePadding(),
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = script.metadata.displayName(localeTag),
+                color = colors.textPrimary,
+                style = YuukaType.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            ValueChip(text = "v${script.metadata.version}")
+        }
+
+        if (!errorMsg.isNullOrBlank()) {
+            Spacer(Modifier.height(YuukaSpacing.sm))
+            Text(text = errorMsg.orEmpty(), color = colors.danger, style = YuukaType.label)
+        }
+
+        Spacer(Modifier.height(YuukaSpacing.md))
+
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(colors.scrim)
-                .padding(YuukaSpacing.lg)
-                .imePadding(),
-            contentAlignment = Alignment.Center,
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(YuukaShapes.control)
+                .background(colors.surfaceSunken)
+                .border(0.75.dp, colors.divider, YuukaShapes.control)
+                .verticalScroll(rememberScrollState())
+                .padding(YuukaSpacing.md),
         ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 700.dp)
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.86f)
-                    .yuukaLiquidGlass(
-                        shape = YuukaShapes.dialog,
-                        tint = colors.glassStrong,
-                        shadowElevation = 24.dp,
-                        opticalSheen = true,
-                    )
-                    .clip(YuukaShapes.dialog)
-                    .padding(YuukaSpacing.lg),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = script.metadata.displayName(localeTag),
-                        color = colors.textPrimary,
-                        style = YuukaType.title,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    ValueChip(text = "v${script.metadata.version}")
-                }
-
-                if (!errorMsg.isNullOrBlank()) {
-                    Spacer(Modifier.height(YuukaSpacing.sm))
-                    Text(
-                        text = errorMsg.orEmpty(),
-                        color = colors.danger,
-                        style = YuukaType.label,
-                    )
-                }
-
-                Spacer(Modifier.height(YuukaSpacing.md))
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .clip(YuukaShapes.control)
-                        .background(colors.surfaceSunken)
-                        .border(0.75.dp, colors.divider, YuukaShapes.control)
-                        .verticalScroll(rememberScrollState())
-                        .padding(YuukaSpacing.md),
-                ) {
-                    BasicTextField(
-                        value = code,
-                        onValueChange = { code = it },
-                        textStyle = YuukaType.caption.copy(
-                            color = colors.textPrimary,
-                            fontFamily = FontFamily.Monospace,
-                        ),
-                        cursorBrush = SolidColor(colors.accent),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 320.dp),
-                    )
-                }
-
-                Spacer(Modifier.height(YuukaSpacing.md))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-                ) {
-                    GlassButton(
-                        text = stringResource(R.string.common_cancel),
-                        tone = GlassButtonTone.Tonal,
-                        enabled = !isSaving,
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
-                    )
-                    GlassButton(
-                        text = if (isSaving) {
-                            stringResource(R.string.common_saving_ellipsis)
-                        } else {
-                            stringResource(R.string.common_save)
-                        },
-                        enabled = !isSaving,
-                        onClick = {
-                            scope.launch {
-                                isSaving = true
-                                errorMsg = null
-                                val res = installer.installFromSource(
-                                    sourceCode = code,
-                                    downloadUrl = script.metadata.downloadUrl,
-                                )
-                                isSaving = false
-                                res.fold(
-                                    onSuccess = { onSaved() },
-                                    onFailure = { err ->
-                                        errorMsg = userscriptErrorText(
-                                            context,
-                                            err,
-                                            R.string.userscript_save_failed,
-                                        )
-                                    },
-                                )
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
+            BasicTextField(
+                value = code,
+                onValueChange = { code = it },
+                textStyle = YuukaType.caption.copy(color = colors.textPrimary, fontFamily = FontFamily.Monospace),
+                cursorBrush = SolidColor(colors.accent),
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 320.dp),
+            )
         }
+
+        Spacer(Modifier.height(YuukaSpacing.md))
+
+        GlassDialogActions(
+            confirmText = stringResource(if (isSaving) R.string.common_saving_ellipsis else R.string.common_save),
+            onCancel = onDismiss,
+            onConfirm = {
+                scope.launch {
+                    isSaving = true
+                    errorMsg = null
+                    val res = installer.installFromSource(sourceCode = code, downloadUrl = script.metadata.downloadUrl)
+                    isSaving = false
+                    res.fold(
+                        onSuccess = { onSaved() },
+                        onFailure = { err ->
+                            errorMsg = userscriptErrorText(context, err, R.string.userscript_save_failed)
+                        },
+                    )
+                }
+            },
+            cancelEnabled = !isSaving,
+            confirmEnabled = !isSaving,
+        )
     }
 }
 

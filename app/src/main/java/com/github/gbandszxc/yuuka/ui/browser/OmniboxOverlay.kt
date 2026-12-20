@@ -65,6 +65,8 @@ import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassCapsule
+import com.github.gbandszxc.yuuka.ui.components.GlassIconActionButton
+import com.github.gbandszxc.yuuka.ui.components.ModalScrimOverlay
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaMotion
@@ -165,22 +167,7 @@ fun OmniboxOverlay(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn(motion.effectsTween(180)),
-            exit = fadeOut(motion.effectsTween(140)),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(colors.scrim)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onDismiss,
-                    ),
-            )
-        }
+        ModalScrimOverlay(visible = visible, onDismiss = onDismiss)
 
         AnimatedVisibility(
             visible = visible,
@@ -192,82 +179,56 @@ fun OmniboxOverlay(
         ) {
             Column(
                 modifier = Modifier
-                    .then(
-                        if (state.isCompactWidth) {
-                            Modifier.fillMaxWidth()
-                        } else {
-                            Modifier
-                                .widthIn(max = 720.dp)
-                                .fillMaxWidth()
-                        },
-                    )
+                    .then(if (state.isCompactWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max = 720.dp).fillMaxWidth())
                     .yuukaSystemBarCutoutInsets()
                     .imePadding()
                     .padding(
                         horizontal = if (state.isCompactWidth) YuukaSpacing.sm else YuukaSpacing.xl,
                         vertical = if (state.isCompactWidth) YuukaSpacing.sm else YuukaSpacing.lg,
                     )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    ),
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {}),
                 verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
             ) {
+                val inputSlot: @Composable () -> Unit = {
+                    OmniboxInputBar(
+                        engine = state.settings.searchEngine,
+                        value = fieldValue,
+                        onValueChange = { fieldValue = it },
+                        focusRequester = focusRequester,
+                        isIncognito = state.activeTab?.isIncognito == true,
+                        onClear = { fieldValue = TextFieldValue("") },
+                        onSubmit = { submit(fieldValue.text) },
+                    )
+                }
+                val stripSlot: @Composable () -> Unit = {
+                    SearchEngineAndPasteStrip(
+                        currentEngine = state.settings.searchEngine,
+                        onSelectEngine = actions.onSwitchSearchEngine,
+                        onPasteAndGo = pasteAndGo,
+                    )
+                }
+                val suggestionsSlot: @Composable (Modifier) -> Unit = { mod ->
+                    if (suggestions.isNotEmpty()) {
+                        OmniboxSuggestionsCard(
+                            suggestions = suggestions,
+                            reverseOrder = state.isCompactWidth,
+                            onSelect = { submit(it.url) },
+                            onFill = { url ->
+                                fieldValue = TextFieldValue(url, TextRange(url.length))
+                                focusRequester.requestFocus()
+                            },
+                            modifier = mod,
+                        )
+                    }
+                }
                 if (state.isCompactWidth) {
-                    if (suggestions.isNotEmpty()) {
-                        OmniboxSuggestionsCard(
-                            suggestions = suggestions,
-                            reverseOrder = true,
-                            onSelect = { submit(it.url) },
-                            onFill = { url ->
-                                fieldValue = TextFieldValue(url, TextRange(url.length))
-                                focusRequester.requestFocus()
-                            },
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                    }
-                    SearchEngineAndPasteStrip(
-                        currentEngine = state.settings.searchEngine,
-                        onSelectEngine = actions.onSwitchSearchEngine,
-                        onPasteAndGo = pasteAndGo,
-                    )
-                    OmniboxInputBar(
-                        engine = state.settings.searchEngine,
-                        value = fieldValue,
-                        onValueChange = { fieldValue = it },
-                        focusRequester = focusRequester,
-                        isIncognito = state.activeTab?.isIncognito == true,
-                        onClear = { fieldValue = TextFieldValue("") },
-                        onSubmit = { submit(fieldValue.text) },
-                    )
+                    suggestionsSlot(Modifier.weight(1f, fill = false))
+                    stripSlot()
+                    inputSlot()
                 } else {
-                    OmniboxInputBar(
-                        engine = state.settings.searchEngine,
-                        value = fieldValue,
-                        onValueChange = { fieldValue = it },
-                        focusRequester = focusRequester,
-                        isIncognito = state.activeTab?.isIncognito == true,
-                        onClear = { fieldValue = TextFieldValue("") },
-                        onSubmit = { submit(fieldValue.text) },
-                    )
-                    SearchEngineAndPasteStrip(
-                        currentEngine = state.settings.searchEngine,
-                        onSelectEngine = actions.onSwitchSearchEngine,
-                        onPasteAndGo = pasteAndGo,
-                    )
-                    if (suggestions.isNotEmpty()) {
-                        OmniboxSuggestionsCard(
-                            suggestions = suggestions,
-                            reverseOrder = false,
-                            onSelect = { submit(it.url) },
-                            onFill = { url ->
-                                fieldValue = TextFieldValue(url, TextRange(url.length))
-                                focusRequester.requestFocus()
-                            },
-                            modifier = Modifier.heightIn(max = 380.dp),
-                        )
-                    }
+                    inputSlot()
+                    stripSlot()
+                    suggestionsSlot(Modifier.heightIn(max = 380.dp))
                 }
             }
         }
@@ -340,20 +301,13 @@ private fun OmniboxInputBar(
                 )
             }
             if (value.text.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(YuukaShapes.pill)
-                        .clickable(role = Role.Button, onClick = onClear),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = YuukaIcons.Close,
-                        contentDescription = stringResource(R.string.common_clear),
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
+                GlassIconActionButton(
+                    icon = YuukaIcons.Close,
+                    contentDescription = stringResource(R.string.common_clear),
+                    onClick = onClear,
+                    iconSize = 16.dp,
+                    modifier = Modifier.size(36.dp),
+                )
             }
             if (value.text.isNotBlank()) {
                 Spacer(Modifier.width(YuukaSpacing.xs))
@@ -511,20 +465,14 @@ private fun OmniboxSuggestionRow(
             )
         }
         if (suggestion.kind != OmniboxSuggestionKind.Search) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(YuukaShapes.pill)
-                    .clickable(role = Role.Button, onClick = onFill),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = YuukaIcons.Edit,
-                    contentDescription = stringResource(R.string.omnibox_fill_url),
-                    tint = colors.textMuted,
-                    modifier = Modifier.size(15.dp),
-                )
-            }
+            GlassIconActionButton(
+                icon = YuukaIcons.Edit,
+                contentDescription = stringResource(R.string.omnibox_fill_url),
+                onClick = onFill,
+                iconSize = 15.dp,
+                tint = colors.textMuted,
+                modifier = Modifier.size(36.dp),
+            )
         } else {
             Spacer(Modifier.width(YuukaSpacing.sm))
         }

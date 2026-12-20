@@ -63,6 +63,8 @@ import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
+import com.github.gbandszxc.yuuka.ui.components.ModalScrimOverlay
+import com.github.gbandszxc.yuuka.ui.components.TabFaviconBadge
 import com.github.gbandszxc.yuuka.ui.components.SettingActionRow
 import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
 import androidx.compose.ui.graphics.Brush
@@ -213,22 +215,7 @@ fun TabSwitcherOverlay(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn(motion.effectsTween(180)),
-            exit = fadeOut(motion.effectsTween(140)),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(colors.scrim)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onDismiss,
-                    ),
-            )
-        }
+        ModalScrimOverlay(visible = visible, onDismiss = onDismiss)
 
         AnimatedVisibility(
             visible = visible,
@@ -562,27 +549,7 @@ private fun TabThumbnailCard(
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val faviconBitmap = remember(tab.favicon) { tab.favicon?.asImageBitmap() }
-            if (faviconBitmap != null && !tab.isHome) {
-                Image(
-                    bitmap = faviconBitmap,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-                )
-            } else {
-                Icon(
-                    imageVector = when {
-                        tab.isHome -> YuukaIcons.Home
-                        tab.isIncognito -> YuukaIcons.Incognito
-                        else -> YuukaIcons.Globe
-                    },
-                    contentDescription = null,
-                    tint = if (isActive) activeAccent else colors.textSecondary,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
+            TabFaviconBadge(tab = tab, isActive = isActive, activeAccent = activeAccent)
             Spacer(Modifier.width(YuukaSpacing.xs))
             Text(
                 text = displayTitle,

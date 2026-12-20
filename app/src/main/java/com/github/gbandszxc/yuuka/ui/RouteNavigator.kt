@@ -147,18 +147,7 @@ class RouteNavigator(
             upper = entry,
             style = style,
         )
-        transitionJob = scope.launch {
-            try {
-                transitionProgress.snapTo(1f)
-                pendingInitialProgress = null
-                transitionProgress.animateTo(0f, motion.pageSlideSpring(visibilityThreshold = 0.002f))
-            } finally {
-                if (activeTransition?.upper?.id == entry.id) {
-                    pendingInitialProgress = null
-                    activeTransition = null
-                }
-            }
-        }
+        transitionJob = runTransition(entry.id, from = 1f, to = 0f, motion = motion)
     }
 
     fun pop(animate: Boolean = true) {
@@ -181,19 +170,7 @@ class RouteNavigator(
             upper = popped,
             style = popped.transitionStyle,
         )
-        transitionJob = scope.launch {
-            try {
-                transitionProgress.snapTo(0f)
-                pendingInitialProgress = null
-                transitionProgress.animateTo(1f, motion.pageSlideSpring(visibilityThreshold = 0.002f))
-            } finally {
-                if (activeTransition?.upper?.id == popped.id) {
-                    pendingInitialProgress = null
-                    activeTransition = null
-                }
-                saveableStateHolder.removeState(popped.id)
-            }
-        }
+        transitionJob = runTransition(popped.id, from = 0f, to = 1f, motion = motion, removeId = popped.id)
     }
 
     fun popIfTop(entryId: Long) {
@@ -226,19 +203,7 @@ class RouteNavigator(
             upper = oldTop,
             style = RouteTransitionStyle.Menu,
         )
-        transitionJob = scope.launch {
-            try {
-                transitionProgress.snapTo(0f)
-                pendingInitialProgress = null
-                transitionProgress.animateTo(1f, motion.pageSlideSpring(visibilityThreshold = 0.002f))
-            } finally {
-                if (activeTransition?.upper?.id == oldTop.id) {
-                    pendingInitialProgress = null
-                    activeTransition = null
-                }
-                saveableStateHolder.removeState(oldTop.id)
-            }
-        }
+        transitionJob = runTransition(oldTop.id, from = 0f, to = 1f, motion = motion, removeId = oldTop.id)
     }
 
     fun openSingleTopFromBrowser(route: AppRoute, style: RouteTransitionStyle = RouteTransitionStyle.Menu) {
@@ -254,18 +219,7 @@ class RouteNavigator(
         }
         pendingInitialProgress = 1f
         activeTransition = RouteTransition.Pushing(lower = null, upper = entry, style = style)
-        transitionJob = scope.launch {
-            try {
-                transitionProgress.snapTo(1f)
-                pendingInitialProgress = null
-                transitionProgress.animateTo(0f, motion.pageSlideSpring(visibilityThreshold = 0.002f))
-            } finally {
-                if (activeTransition?.upper?.id == entry.id) {
-                    pendingInitialProgress = null
-                    activeTransition = null
-                }
-            }
-        }
+        transitionJob = runTransition(entry.id, from = 1f, to = 0f, motion = motion)
     }
 
     fun collapseSettingsDetailsForTablet(): SettingsCategory? {
@@ -324,17 +278,7 @@ class RouteNavigator(
                 upper = top,
                 style = top.transitionStyle,
             )
-            transitionJob = scope.launch {
-                try {
-                    transitionProgress.animateTo(1f, motion.pageSlideSpring(visibilityThreshold = 0.002f))
-                } finally {
-                    if (activeTransition?.upper?.id == top.id) {
-                        pendingInitialProgress = null
-                        activeTransition = null
-                    }
-                    saveableStateHolder.removeState(top.id)
-                }
-            }
+            transitionJob = runTransition(top.id, from = null, to = 1f, motion = motion, removeId = top.id)
         } catch (ce: CancellationException) {
             if (gestured && activeTransition?.upper?.id == top.id) {
                 val motion = motionProvider()
@@ -342,19 +286,30 @@ class RouteNavigator(
                 if (!motion.systemAnimationsEnabled || transitionProgress.value <= 0.005f) {
                     activeTransition = null
                 } else {
-                    transitionJob = scope.launch {
-                        try {
-                            transitionProgress.animateTo(0f, motion.pageSlideSpring(visibilityThreshold = 0.002f))
-                        } finally {
-                            if (activeTransition?.upper?.id == top.id) {
-                                pendingInitialProgress = null
-                                activeTransition = null
-                            }
-                        }
-                    }
+                    transitionJob = runTransition(top.id, from = null, to = 0f, motion = motion)
                 }
             }
             throw ce
+        }
+    }
+
+    private fun runTransition(
+        entryId: Long,
+        from: Float?,
+        to: Float,
+        motion: YuukaMotionSpec,
+        removeId: Long? = null,
+    ): Job = scope.launch {
+        try {
+            if (from != null) transitionProgress.snapTo(from)
+            pendingInitialProgress = null
+            transitionProgress.animateTo(to, motion.pageSlideSpring(visibilityThreshold = 0.002f))
+        } finally {
+            if (activeTransition?.upper?.id == entryId) {
+                pendingInitialProgress = null
+                activeTransition = null
+            }
+            if (removeId != null) saveableStateHolder.removeState(removeId)
         }
     }
 

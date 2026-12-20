@@ -62,6 +62,8 @@ import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.CardHeading
 import com.github.gbandszxc.yuuka.ui.components.GlassCard
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassDialogActions
+import com.github.gbandszxc.yuuka.ui.theme.YuukaColors
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
@@ -181,33 +183,12 @@ fun WebViewManagerContent(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                val (healthText, healthTint, healthTextColor) = when (diagnostics.health) {
-                    WebViewHealth.Modern -> Triple(
-                        stringResource(R.string.webview_health_modern),
-                        colors.success.copy(alpha = 0.16f),
-                        colors.success,
-                    )
-                    WebViewHealth.Aging -> Triple(
-                        stringResource(R.string.webview_health_aging),
-                        colors.warning.copy(alpha = 0.16f),
-                        colors.warning,
-                    )
-                    WebViewHealth.Outdated -> Triple(
-                        stringResource(R.string.webview_health_outdated),
-                        colors.dangerSoft,
-                        colors.danger,
-                    )
-                    WebViewHealth.Missing -> Triple(
-                        stringResource(R.string.webview_health_missing),
-                        colors.dangerSoft,
-                        colors.danger,
-                    )
+                val (healthTint, healthTextColor) = when (diagnostics.health) {
+                    WebViewHealth.Modern -> colors.success.copy(alpha = 0.16f) to colors.success
+                    WebViewHealth.Aging -> colors.warning.copy(alpha = 0.16f) to colors.warning
+                    WebViewHealth.Outdated, WebViewHealth.Missing -> colors.dangerSoft to colors.danger
                 }
-                ValueChip(
-                    text = healthText,
-                    tint = healthTint,
-                    textColor = healthTextColor,
-                )
+                ValueChip(text = stringResource(diagnostics.health.labelRes()), tint = healthTint, textColor = healthTextColor)
             }
 
             Spacer(Modifier.height(YuukaSpacing.md))
@@ -403,15 +384,7 @@ fun WebViewManagerContent(
         if (currentInspection != null) {
             val meta = currentInspection.metadata
             val verdictInfo = currentInspection.verdictInfo
-            val verdict = verdictStyle(
-                verdict = verdictInfo.verdict,
-                accent = colors.accent,
-                accentSoft = colors.accentSoft,
-                success = colors.success,
-                warning = colors.warning,
-                danger = colors.danger,
-                dangerSoft = colors.dangerSoft,
-            )
+            val verdict = verdictStyle(verdictInfo.verdict, colors)
 
             Text(
                 text = stringResource(R.string.webview_inspection_title),
@@ -476,39 +449,21 @@ fun WebViewManagerContent(
             val canInstall = verdictInfo.verdict == WebViewCandidateVerdict.CanOverwrite ||
                 verdictInfo.verdict == WebViewCandidateVerdict.CanSwitchProvider
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-            ) {
-                GlassButton(
-                    text = stringResource(R.string.common_cancel),
-                    tone = GlassButtonTone.Tonal,
-                    enabled = !isInstalling,
-                    onClick = { inspection = null },
-                    modifier = Modifier.weight(1f),
-                )
-                GlassButton(
-                    text = if (isInstalling) {
-                        stringResource(R.string.common_installing_ellipsis)
+            GlassDialogActions(
+                confirmText = stringResource(if (isInstalling) R.string.common_installing_ellipsis else R.string.common_install),
+                onCancel = { inspection = null },
+                onConfirm = {
+                    val uri = selectedUri ?: return@GlassDialogActions
+                    if (!WebViewInspector.canRequestPackageInstalls(context)) {
+                        pendingInstallUri = uri
+                        unknownSourcesLauncher.launch(WebViewInspector.createUnknownSourcesSettingsIntent(context))
                     } else {
-                        stringResource(R.string.common_install)
-                    },
-                    tone = GlassButtonTone.Primary,
-                    enabled = canInstall && !isInstalling,
-                    onClick = {
-                        val uri = selectedUri ?: return@GlassButton
-                        if (!WebViewInspector.canRequestPackageInstalls(context)) {
-                            pendingInstallUri = uri
-                            unknownSourcesLauncher.launch(
-                                WebViewInspector.createUnknownSourcesSettingsIntent(context),
-                            )
-                        } else {
-                            startInstall(uri)
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
+                        startInstall(uri)
+                    }
+                },
+                cancelEnabled = !isInstalling,
+                confirmEnabled = canInstall && !isInstalling,
+            )
         }
     }
 }
@@ -519,45 +474,13 @@ private data class WebViewVerdictStyle(
     val textColor: Color,
 )
 
-private fun verdictStyle(
-    verdict: WebViewCandidateVerdict,
-    accent: Color,
-    accentSoft: Color,
-    success: Color,
-    warning: Color,
-    danger: Color,
-    dangerSoft: Color,
-): WebViewVerdictStyle = when (verdict) {
-    WebViewCandidateVerdict.CanOverwrite -> WebViewVerdictStyle(
-        R.string.webview_verdict_overwrite,
-        success.copy(alpha = 0.16f),
-        success,
-    )
-    WebViewCandidateVerdict.CanSwitchProvider -> WebViewVerdictStyle(
-        R.string.webview_verdict_switch,
-        accentSoft,
-        accent,
-    )
-    WebViewCandidateVerdict.SignatureMismatch -> WebViewVerdictStyle(
-        R.string.webview_verdict_signature_mismatch,
-        dangerSoft,
-        danger,
-    )
-    WebViewCandidateVerdict.DowngradeOrSame -> WebViewVerdictStyle(
-        R.string.webview_verdict_not_newer,
-        warning.copy(alpha = 0.16f),
-        warning,
-    )
-    WebViewCandidateVerdict.AbiIncompatible -> WebViewVerdictStyle(
-        R.string.webview_verdict_abi_incompatible,
-        dangerSoft,
-        danger,
-    )
-    WebViewCandidateVerdict.InvalidArchive -> WebViewVerdictStyle(
-        R.string.webview_verdict_invalid_archive,
-        dangerSoft,
-        danger,
-    )
+private fun verdictStyle(verdict: WebViewCandidateVerdict, colors: YuukaColors): WebViewVerdictStyle = when (verdict) {
+    WebViewCandidateVerdict.CanOverwrite -> WebViewVerdictStyle(R.string.webview_verdict_overwrite, colors.success.copy(alpha = 0.16f), colors.success)
+    WebViewCandidateVerdict.CanSwitchProvider -> WebViewVerdictStyle(R.string.webview_verdict_switch, colors.accentSoft, colors.accent)
+    WebViewCandidateVerdict.SignatureMismatch -> WebViewVerdictStyle(R.string.webview_verdict_signature_mismatch, colors.dangerSoft, colors.danger)
+    WebViewCandidateVerdict.DowngradeOrSame -> WebViewVerdictStyle(R.string.webview_verdict_not_newer, colors.warning.copy(alpha = 0.16f), colors.warning)
+    WebViewCandidateVerdict.AbiIncompatible -> WebViewVerdictStyle(R.string.webview_verdict_abi_incompatible, colors.dangerSoft, colors.danger)
+    WebViewCandidateVerdict.InvalidArchive -> WebViewVerdictStyle(R.string.webview_verdict_invalid_archive, colors.dangerSoft, colors.danger)
 }
 
 @Composable

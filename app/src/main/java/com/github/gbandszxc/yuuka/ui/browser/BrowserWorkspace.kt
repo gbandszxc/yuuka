@@ -27,6 +27,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -93,6 +94,7 @@ import com.github.gbandszxc.yuuka.ui.components.ClearBrowsingDataDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCapsule
+import com.github.gbandszxc.yuuka.ui.components.TabFaviconBadge
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
@@ -473,6 +475,28 @@ private val AddressBarHeight = 40.dp
 private val AddressBarShadow = 4.dp
 
 @Composable
+private fun BoxScope.AddressLoadingBar(progress: Int, isIncognito: Boolean) {
+    val colors = LocalYuukaColors.current
+    val motion = LocalYuukaMotion.current
+    val progressFraction by animateFloatAsState(
+        targetValue = (progress / 100f).coerceIn(0.05f, 1f),
+        animationSpec = motion.effectsTween(180),
+        label = "address-progress",
+    )
+    Box(
+        modifier = Modifier
+            .align(Alignment.BottomStart)
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = progressFraction.coerceIn(0f, 1f)
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+            }
+            .height(2.dp)
+            .background(if (isIncognito) Color(0xFF9D7BFF) else colors.accent),
+    )
+}
+
+@Composable
 private fun AddressRefresh(loading: Boolean, actions: BrowserWorkspaceActions) {
     DockIconButton(
         icon = if (loading) YuukaIcons.Close else YuukaIcons.Refresh,
@@ -558,24 +582,7 @@ private fun PhoneTopAddressBar(
                     AddressRefresh(isLoading, actions)
                 }
 
-                if (isLoading) {
-                    val progressFraction by animateFloatAsState(
-                        targetValue = (tab.progress / 100f).coerceIn(0.05f, 1f),
-                        animationSpec = motion.effectsTween(180),
-                        label = "phone-progress",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .graphicsLayer {
-                                scaleX = progressFraction.coerceIn(0f, 1f)
-                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-                            }
-                            .height(2.dp)
-                            .background(if (isIncognito) Color(0xFF9D7BFF) else colors.accent),
-                    )
-                }
+                if (isLoading) AddressLoadingBar(tab.progress, isIncognito)
             }
         }
         GlassCircleButton(
@@ -802,20 +809,7 @@ private fun TabletTopChrome(
                         }
                         if (!isHome) AddressRefresh(isLoading, actions)
                     }
-                    if (isLoading) {
-                        val progressFraction by animateFloatAsState(
-                            targetValue = (activeTab.progress / 100f).coerceIn(0.05f, 1f),
-                            animationSpec = motion.effectsTween(180),
-                            label = "tablet-progress",
-                        )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .fillMaxWidth(progressFraction.coerceIn(0f, 1f))
-                                .height(2.dp)
-                                .background(if (isIncognito) Color(0xFF9D7BFF) else colors.accent),
-                        )
-                    }
+                    if (isLoading) AddressLoadingBar(activeTab.progress, isIncognito)
                 }
             }
             GlassCapsule(tint = barTint, shadowElevation = 4.dp) {
@@ -888,27 +882,7 @@ private fun TabletTabPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            val faviconBitmap = remember(tab.favicon) { tab.favicon?.asImageBitmap() }
-            if (faviconBitmap != null && !tab.isHome) {
-                Image(
-                    bitmap = faviconBitmap,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(14.dp)
-                        .clip(RoundedCornerShape(3.dp)),
-                )
-            } else {
-                Icon(
-                    imageVector = when {
-                        tab.isHome -> YuukaIcons.Home
-                        tab.isIncognito -> YuukaIcons.Incognito
-                        else -> YuukaIcons.Globe
-                    },
-                    contentDescription = null,
-                    tint = if (selected) colors.accent else colors.textSecondary,
-                    modifier = Modifier.size(14.dp),
-                )
-            }
+            TabFaviconBadge(tab = tab, isActive = selected, activeAccent = colors.accent, size = 14.dp)
             Spacer(Modifier.width(6.dp))
             Text(
                 text = title,

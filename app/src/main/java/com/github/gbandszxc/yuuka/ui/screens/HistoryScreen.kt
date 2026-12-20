@@ -37,13 +37,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.db.HistoryEntity
-import com.github.gbandszxc.yuuka.ui.components.GlassButton
-import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.GroupedListRow
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
-import com.github.gbandszxc.yuuka.ui.components.GlassDialog
-import com.github.gbandszxc.yuuka.ui.components.GlassTextField
+import com.github.gbandszxc.yuuka.ui.components.GlassSearchField
 import com.github.gbandszxc.yuuka.ui.components.CardHeading
 import com.github.gbandszxc.yuuka.ui.components.EmptyListCard
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
@@ -154,29 +151,11 @@ fun HistoryScreen(
             },
         )
 
-        GlassTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
+        GlassSearchField(
+            query = searchQuery,
+            onQueryChange = { searchQuery = it },
             placeholder = stringResource(R.string.history_search_placeholder),
-            leadingIcon = YuukaIcons.Search,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = YuukaSpacing.lg),
-            trailing = if (searchQuery.isNotEmpty()) {
-                {
-                    Icon(
-                        imageVector = YuukaIcons.Close,
-                        contentDescription = stringResource(R.string.common_clear),
-                        tint = colors.textMuted,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(YuukaShapes.pill)
-                            .clickable { searchQuery = "" },
-                    )
-                }
-            } else {
-                null
-            },
+            modifier = Modifier.padding(horizontal = YuukaSpacing.lg),
         )
 
         Spacer(Modifier.height(YuukaSpacing.md))
@@ -293,36 +272,19 @@ fun HistoryScreen(
         )
     }
 
-    GlassDialog(
-        visible = showClearConfirm,
-        onDismissRequest = { showClearConfirm = false },
-    ) {
-        Text(stringResource(R.string.history_clear_title), color = colors.textPrimary, style = YuukaType.headline)
-        Spacer(Modifier.height(YuukaSpacing.md))
-        Text(stringResource(R.string.history_clear_confirm), color = colors.textSecondary, style = YuukaType.body)
-        Spacer(Modifier.height(YuukaSpacing.xl))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-        ) {
-            GlassButton(
-                text = stringResource(R.string.common_cancel),
-                tone = GlassButtonTone.Tonal,
-                onClick = { showClearConfirm = false },
-                modifier = Modifier.weight(1f),
-            )
-            GlassButton(
-                text = stringResource(R.string.common_clear),
-                tone = GlassButtonTone.Danger,
-                onClick = {
-                    showClearConfirm = false
-                    scope.launch {
-                        onClearAll()
-                        onShowToast(historyClearedMessage)
-                    }
-                },
-                modifier = Modifier.weight(1f),
-            )
-        }
+    if (showClearConfirm) {
+        DeleteConfirmDialog(
+            title = stringResource(R.string.history_clear_title),
+            name = stringResource(R.string.history_clear_confirm),
+            confirmLabel = stringResource(R.string.common_clear),
+            onDismiss = { showClearConfirm = false },
+            onConfirm = {
+                showClearConfirm = false
+                scope.launch {
+                    onClearAll()
+                    onShowToast(historyClearedMessage)
+                }
+            },
+        )
     }
 }

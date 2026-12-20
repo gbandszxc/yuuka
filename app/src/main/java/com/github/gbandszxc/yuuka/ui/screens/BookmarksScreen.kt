@@ -69,6 +69,8 @@ import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
 import com.github.gbandszxc.yuuka.ui.components.SettingActionRow
+import com.github.gbandszxc.yuuka.ui.components.GlassSearchField
+import com.github.gbandszxc.yuuka.ui.components.rememberUtf8DocumentPicker
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.EmptyListCard
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
@@ -141,31 +143,22 @@ fun BookmarksScreen(
 
     BackHandler(enabled = backEnabled && (selecting || searchQuery.isNotEmpty() || currentFolderId != null)) { back() }
 
-    val importLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
+    val importLauncher = rememberUtf8DocumentPicker(
+        onRead = { html ->
             scope.launch {
-                val html = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    }.getOrNull()
-                }
-                if (html.isNullOrBlank()) {
+                if (html.isBlank()) {
                     onShowToast(context.getString(R.string.toast_bookmarks_unreadable))
                 } else {
                     val count = onImportHtml(html, currentFolderId)
                     onShowToast(
-                        if (count > 0) {
-                            context.resources.getQuantityString(R.plurals.toast_bookmarks_imported, count, count)
-                        } else {
-                            context.getString(R.string.toast_bookmarks_no_valid)
-                        },
+                        if (count > 0) context.resources.getQuantityString(R.plurals.toast_bookmarks_imported, count, count)
+                        else context.getString(R.string.toast_bookmarks_no_valid),
                     )
                 }
             }
-        }
-    }
+        },
+        onError = { onShowToast(context.getString(R.string.toast_bookmarks_unreadable)) },
+    )
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/html"),
@@ -259,7 +252,7 @@ fun BookmarksScreen(
                                 },
                                 onClick = {
                                     showOverflowMenu = false
-                                    importLauncher.launch(arrayOf("text/html", "application/xhtml+xml", "*/*"))
+                                    importLauncher(arrayOf("text/html", "application/xhtml+xml", "*/*"))
                                 },
                             )
                             DropdownMenuItem(
@@ -279,24 +272,11 @@ fun BookmarksScreen(
 
         if (!selecting) {
             Column(Modifier.fillMaxWidth().padding(horizontal = YuukaSpacing.lg)) {
-                GlassTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
+                GlassSearchField(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
                     placeholder = stringResource(R.string.bookmark_search_placeholder),
-                    leadingIcon = YuukaIcons.Search,
-                    modifier = Modifier.fillMaxWidth(),
                     floating = true,
-                    trailing = if (searchQuery.isNotEmpty()) {
-                        {
-                            Icon(
-                                imageVector = YuukaIcons.Close,
-                                contentDescription = stringResource(R.string.common_clear),
-                                tint = colors.textMuted,
-                                modifier = Modifier.size(32.dp).clip(YuukaShapes.pill)
-                                    .clickable { searchQuery = "" }.padding(6.dp),
-                            )
-                        }
-                    } else null,
                 )
                 if (showPath) {
                     FolderPath(currentFolderId, byId, Modifier.padding(top = YuukaSpacing.xs)) {
@@ -363,7 +343,7 @@ fun BookmarksScreen(
                             text = stringResource(R.string.bookmark_import_html_button),
                             tone = GlassButtonTone.Tonal,
                             onClick = {
-                                importLauncher.launch(arrayOf("text/html", "application/xhtml+xml", "*/*"))
+                                importLauncher(arrayOf("text/html", "application/xhtml+xml", "*/*"))
                             },
                         )
                     }

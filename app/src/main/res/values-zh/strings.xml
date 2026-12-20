@@ -6,7 +6,6 @@
     <string name="language_auto_badge">跟随系统</string>
     <string name="plugin_adblock">广告拦截</string>
     <string name="plugin_reader">阅读模式</string>
-    <string name="plugin_devtools">网页调试</string>
     <string name="plugin_media_sniffer">媒体嗅探</string>
     <string name="plugin_web_dark">强制深色增强</string>
     <string name="plugin_unlock_copy_zoom">解除复制与缩放限制</string>
@@ -15,17 +14,10 @@
     <string name="webdav_preset_koofr">Koofr</string>
     <string name="webdav_preset_infinicloud">InfiniCLOUD</string>
     <string name="webdav_preset_custom">自定义 WebDAV</string>
-    <string name="quick_dial_bookmarks">书签</string>
     <string name="quick_dial_history">历史记录</string>
-    <string name="quick_dial_downloads">下载</string>
     <string name="quick_dial_userscripts">油猴脚本</string>
     <string name="quick_dial_plugins">扩展插件</string>
     <string name="quick_dial_incognito">无痕标签</string>
-    <string name="quick_dial_settings">设置</string>
-    <string name="quick_dial_accounts">账号与同步</string>
-    <string name="home_text_color_auto">自动</string>
-    <string name="home_text_color_light">浅色</string>
-    <string name="home_text_color_dark">深色</string>
     <string name="script_interval_manual">手动</string>
     <string name="script_interval_6h">6 小时</string>
     <string name="script_interval_daily">每天</string>
@@ -98,11 +90,9 @@
     <string name="pw_error_different_cloud_vault">云端是另一个密码库，已停止覆盖</string>
     <string name="pw_error_unlock_before_sync">请先解锁本机密码库再同步</string>
 
-    <string name="repo_account_not_found">账号不存在</string>
     <string name="repo_default_account_name">账号 %1$d</string>
     <string name="repo_new_folder">新建文件夹</string>
     <string name="webdav_error_not_configured">请先配置 WebDAV 服务器</string>
-    <string name="webdav_error_empty_url">WebDAV 服务器地址为空</string>
     <string name="webdav_error_connection_failed">WebDAV 连接失败</string>
 
     <string name="webdav_conn_success_http">连接成功 (HTTP %1$d)</string>
@@ -160,7 +150,6 @@
     <string name="common_scripts">脚本</string>
     <string name="common_extensions">插件</string>
     <string name="common_new_tab">新标签页</string>
-    <string name="common_desktop_site">桌面版</string>
     <string name="common_find_in_page">页内查找</string>
     <string name="common_copy_link">复制链接</string>
     <string name="common_link_copied">已复制链接</string>
@@ -207,13 +196,11 @@
     <string name="toast_browsing_data_cleared">已清除所选浏览数据</string>
 
     <string name="account_switch_title">切换账号</string>
-    <string name="account_switch_short">切换账号</string>
     <string name="account_current">当前账号</string>
     <string name="account_new">新建账号</string>
     <string name="account_pick_avatar">选择头像</string>
     <string name="account_name_placeholder">账号名称</string>
 
-    <string name="menu_new_tab">新标签页</string>
     <string name="menu_incognito">无痕模式</string>
     <string name="menu_bookmark_page">收藏网页</string>
     <string name="menu_bookmarked">取消收藏</string>
@@ -229,16 +216,8 @@
     <string name="menu_blocked">已拦截</string>
     <string name="menu_customize_toolbar">自定义工具菜单</string>
     <string name="menu_exit_app">退出应用</string>
-    <string name="menu_collapse">收起</string>
     <string name="menu_remove_action">移除%1$s</string>
-    <string name="menu_label_full_new_tab">新标签页</string>
-    <string name="menu_label_full_incognito">无痕模式</string>
-    <string name="menu_label_full_bookmark">收藏网页</string>
     <string name="menu_label_full_desktop">桌面版</string>
-    <string name="menu_label_full_find">页内查找</string>
-    <string name="menu_label_full_share">分享</string>
-    <string name="menu_label_full_copy_url">复制链接</string>
-    <string name="menu_label_full_clear_data">清理数据</string>
 
     <string name="browser_loading">正在加载</string>
     <string name="browser_site_info_desc">网站信息与设置</string>
@@ -274,7 +253,6 @@
 
     <string name="scan_qr_prompt">将二维码放入框内</string>
     <string name="scan_camera_permission_required">扫码需要相机权限</string>
-    <string name="scan_qr_desc">扫码</string>
     <string name="scan_qr_title">扫码</string>
     <string name="scan_gallery">从相册选择</string>
     <string name="scan_flash_on">打开闪光灯</string>
@@ -342,8 +320,6 @@
     <string name="site_cert_unavailable">无法获取此页证书</string>
     <string name="site_load_images">加载网络图片</string>
     <string name="site_reload_to_apply">刷新页面后生效</string>
-    <string name="site_block_3p_cookies">拦截第三方 Cookie</string>
-    <string name="site_text_zoom">文字缩放</string>
     <string name="site_text_zoom_desc">本站文字缩放</string>
     <string name="site_unblock_images">取消图片屏蔽</string>
     <string name="site_images_unblocked">已取消屏蔽，刷新网页即可恢复</string>
@@ -391,8 +367,6 @@
 
     <string name="crop_avatar_title">裁切头像</string>
     <string name="crop_save_failed">保存失败，请重试</string>
-    <string name="crop_opacity">不透明度</string>
-    <string name="crop_zoom">缩放</string>
     <string name="home_editor_title">主页编辑</string>
     <string name="home_editor_updated">主页已更新</string>
     <string name="home_editor_fullscreen_preview">全屏预览</string>
@@ -430,9 +404,6 @@
     <string name="home_item_search_font">搜索字号</string>
     <string name="home_item_label_font">图标字号</string>
     <string name="home_item_show_logo">显示</string>
-    <string name="home_item_logo_size">大小</string>
-    <string name="home_item_logo_opacity">不透明度</string>
-    <string name="settings_title">设置</string>
     <string name="settings_category_appearance">外观与主页</string>
     <string name="settings_appearance_motion">外观与动效</string>
     <string name="settings_category_browsing">浏览与分组</string>
@@ -684,7 +655,6 @@
     <string name="profile_delete_account_title">删除当前账号</string>
     <string name="profile_delete_account_body">将清除账号「%1$s」的本地书签、历史、脚本与登录状态</string>
     <string name="password_action_fill">填充</string>
-    <string name="password_action_update">更新</string>
     <string name="password_prompt_title">Yuuka · %1$s网站密码？</string>
     <string name="password_prompt_http_warning">HTTP 未加密，请确认当前网络和设备可信。</string>
     <string name="password_fill_password">填充密码</string>
@@ -729,9 +699,6 @@
     <string name="password_show_password">显示密码</string>
     <string name="password_confirm_delete_and_sync">确认删除并同步</string>
     <string name="password_processing">处理中…</string>
-    <string name="help_category_all">全部</string>
-    <string name="help_category_webview">WebView 内核</string>
-    <string name="help_category_userscripts">油猴脚本</string>
     <string name="help_category_webdav">WebDAV 同步</string>
     <string name="help_category_bookmarks_privacy">书签与隐私</string>
     <string name="help_category_extensions_motion">插件与动效</string>

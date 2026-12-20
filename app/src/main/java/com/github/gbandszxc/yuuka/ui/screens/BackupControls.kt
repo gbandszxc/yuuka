@@ -24,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +53,7 @@ import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCard
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
+import com.github.gbandszxc.yuuka.ui.components.GlassPasswordField
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
 import com.github.gbandszxc.yuuka.ui.components.SettingActionRow
@@ -234,11 +233,7 @@ internal fun BackupControls(
         }
     }
     val privateInput = challenge != null || current == BackupPanel.Export || current == BackupPanel.Create || current == BackupPanel.Overwrite
-    GlassDialog(true, ::back, secure = privateInput) {
-        val dialog = LocalView.current
-        SideEffect {
-            dialog.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-        }
+    GlassDialog(true, ::back, secure = privateInput, disableAutofill = true) {
         val title = when {
             working -> R.string.common_loading_ellipsis
             challenge != null -> R.string.backup_unlock
@@ -266,7 +261,7 @@ internal fun BackupControls(
                     }
                     challenge != null -> {
                         var password by remember { mutableStateOf("") }
-                        PasswordGlassField(password, { password = it }, stringResource(R.string.backup_password), false, null)
+                        GlassPasswordField(password, { password = it }, stringResource(R.string.backup_password), false, null)
                         error?.let { Text(it, color = colors.danger, style = YuukaType.body) }
                         GlassButton(stringResource(R.string.common_ok), { perform(password, challenge) },
                             Modifier.fillMaxWidth(), enabled = password.isNotEmpty())
@@ -415,8 +410,8 @@ private fun ExportForm(panel: BackupPanel, encryptedCloud: Boolean, submit: (Exp
         } else ValueChip(stringResource(R.string.backup_encrypted), Modifier.padding(YuukaSpacing.md))
     }
     if (needsPassword) {
-        PasswordGlassField(password, { password = it }, stringResource(R.string.backup_new_password), false, null)
-        PasswordGlassField(confirm, { confirm = it }, stringResource(R.string.backup_repeat_password), false, null)
+        GlassPasswordField(password, { password = it }, stringResource(R.string.backup_new_password), false, null)
+        GlassPasswordField(confirm, { confirm = it }, stringResource(R.string.backup_repeat_password), false, null)
         if (confirm.isNotEmpty() && password != confirm) {
             Text(stringResource(R.string.backup_mismatch), style = YuukaType.body, color = colors.danger)
         }
