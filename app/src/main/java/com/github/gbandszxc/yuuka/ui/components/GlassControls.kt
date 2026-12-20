@@ -49,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -389,16 +390,15 @@ fun GlassCard(
 ) {
     val colors = LocalYuukaColors.current
     val motion = LocalYuukaMotion.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (onClick != null && pressed) 0.985f else 1f,
-        animationSpec = motion.pressSpring(),
-        label = "card-press",
-    )
-
-    Column(
-        modifier = modifier
+    val pressMod = if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        val pressed by interactionSource.collectIsPressedAsState()
+        val scale by animateFloatAsState(
+            targetValue = if (pressed) 0.985f else 1f,
+            animationSpec = motion.pressSpring(),
+            label = "card-press",
+        )
+        Modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -406,17 +406,21 @@ fun GlassCard(
             .clip(shape)
             .background(backgroundColor)
             .border(0.75.dp, colors.divider, shape)
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        onClick = onClick,
-                    )
-                } else {
-                    Modifier
-                },
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
             )
+    } else {
+        Modifier
+            .clip(shape)
+            .background(backgroundColor)
+            .border(0.75.dp, colors.divider, shape)
+    }
+
+    Column(
+        modifier = modifier
+            .then(pressMod)
             .padding(contentPadding),
         content = content,
     )
@@ -469,13 +473,21 @@ fun GlassSlider(
                 thumb = {
                     Box(Modifier.size(diameter), contentAlignment = Alignment.Center) {
                         Box(
-                            Modifier.size(12.dp + 6.dp * pressure).yuukaLiquidGlass(
-                                shape = CircleShape,
-                                tint = Color.White.copy(alpha = 1f - 0.22f * pressure),
-                                rimWidth = 0.95.dp,
-                                shadowElevation = 1.dp + 4.dp * pressure,
-                                opticalSheen = true,
-                            ),
+                            Modifier
+                                .size(18.dp)
+                                .graphicsLayer {
+                                    val s = (12f + 6f * pressure) / 18f
+                                    scaleX = s
+                                    scaleY = s
+                                    alpha = 1f - 0.18f * pressure
+                                }
+                                .yuukaLiquidGlass(
+                                    shape = CircleShape,
+                                    tint = Color.White,
+                                    rimWidth = 0.95.dp,
+                                    shadowElevation = 3.dp,
+                                    opticalSheen = true,
+                                ),
                         )
                     }
                 },
@@ -524,7 +536,7 @@ fun GlassSwitch(
         ) {
             Box(
                 modifier = Modifier
-                    .offset(x = thumbOffset)
+                    .offset { IntOffset(thumbOffset.roundToPx(), 0) }
                     .size(22.dp)
                     .yuukaLiquidGlass(
                         shape = CircleShape,
@@ -980,10 +992,17 @@ fun GlassAnchoredSheet(
         }
     }
 
-    val p = progress.value
-    if (!visible && p <= 0.001f) return
-
-    val transform = computeAnchoredSheetTransform(p, collapsedScale)
+    val isMounted by remember(progress, visible) {
+        derivedStateOf { visible || progress.value > 0.001f }
+    }
+    LaunchedEffect(isMounted) {
+        if (!isMounted) {
+            snapshot.hasSnapshot = false
+            snapshot.size = IntSize.Zero
+            sheetLayer.record(density, androidx.compose.ui.unit.LayoutDirection.Ltr, IntSize(1, 1)) {}
+        }
+    }
+    if (!isMounted) return
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Compose clickable(enabled = false) still installs a PointerInputModifierNode that intercepts taps underneath.
@@ -999,7 +1018,10 @@ fun GlassAnchoredSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(colors.scrim.copy(alpha = colors.scrim.alpha * transform.scrimAlphaFactor))
+                .drawBehind {
+                    val t = computeAnchoredSheetTransform(progress.value, collapsedScale)
+                    drawRect(colors.scrim.copy(alpha = colors.scrim.alpha * t.scrimAlphaFactor))
+                }
                 .then(scrimClickModifier),
         )
 
@@ -1007,6 +1029,7 @@ fun GlassAnchoredSheet(
             modifier = Modifier
                 .align(alignment)
                 .graphicsLayer {
+                    val transform = computeAnchoredSheetTransform(progress.value, collapsedScale)
                     scaleX = transform.scale
                     scaleY = transform.scale
                     translationX = size.width * slideOffsetRatioX * transform.offsetFactor

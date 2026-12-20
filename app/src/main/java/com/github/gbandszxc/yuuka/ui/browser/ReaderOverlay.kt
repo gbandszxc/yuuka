@@ -159,48 +159,50 @@ fun ReaderOverlay(
                             .map { it.trim() }
                             .filter { it.isNotEmpty() }
                     }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
-                        contentAlignment = Alignment.TopCenter,
-                    ) {
-                        SelectionContainer {
-                            Column(
-                                modifier = Modifier
-                                    .widthIn(max = 720.dp)
-                                    .fillMaxWidth()
-                                    .yuukaSystemBarCutoutInsets()
-                                    .padding(
-                                        start = YuukaSpacing.xl,
-                                        end = YuukaSpacing.xl,
-                                        top = 78.dp,
-                                        bottom = YuukaSpacing.xxxl,
-                                    ),
-                            ) {
-                                if (article.title.isNotBlank()) {
-                                    Text(
-                                        text = article.title,
-                                        color = paperTheme.textPrimary,
-                                        fontSize = (fontSizeSp + 7).sp,
-                                        lineHeight = (fontSizeSp + 14).sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Spacer(Modifier.height(YuukaSpacing.md))
+                    SelectionContainer {
+                        androidx.compose.foundation.lazy.LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                start = YuukaSpacing.xl,
+                                end = YuukaSpacing.xl,
+                                top = 78.dp,
+                                bottom = YuukaSpacing.xxxl,
+                            ),
+                        ) {
+                            item {
+                                Column(
+                                    modifier = Modifier
+                                        .widthIn(max = 720.dp)
+                                        .fillMaxWidth()
+                                        .yuukaTopSystemInsets(),
+                                ) {
+                                    if (article.title.isNotBlank()) {
+                                        Text(
+                                            text = article.title,
+                                            color = paperTheme.textPrimary,
+                                            fontSize = (fontSizeSp + 7).sp,
+                                            lineHeight = (fontSizeSp + 14).sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Spacer(Modifier.height(YuukaSpacing.md))
+                                    }
+                                    if (article.byline.isNotBlank()) {
+                                        ValueChip(
+                                            text = article.byline,
+                                            tint = paperTheme.divider,
+                                            textColor = paperTheme.textSecondary,
+                                        )
+                                        Spacer(Modifier.height(YuukaSpacing.md))
+                                    }
+                                    HorizontalDivider(color = paperTheme.divider, thickness = 0.75.dp)
+                                    Spacer(Modifier.height(YuukaSpacing.xl))
                                 }
-                                if (article.byline.isNotBlank()) {
-                                    ValueChip(
-                                        text = article.byline,
-                                        tint = paperTheme.divider,
-                                        textColor = paperTheme.textSecondary,
-                                    )
-                                    Spacer(Modifier.height(YuukaSpacing.md))
-                                }
-                                HorizontalDivider(color = paperTheme.divider, thickness = 0.75.dp)
-                                Spacer(Modifier.height(YuukaSpacing.xl))
-                                paragraphs.forEach { paragraph ->
+                            }
+                            items(paragraphs.size) { index ->
+                                Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
                                     Text(
-                                        text = paragraph,
+                                        text = paragraphs[index],
                                         color = paperTheme.textPrimary,
                                         fontSize = fontSizeSp.sp,
                                         lineHeight = (fontSizeSp * 1.65f).sp,

@@ -120,7 +120,8 @@ fun BrowserMenuSheet(
     val blockedCount = tab?.blockedAdsCount ?: 0
     var showCustomizeDialog by remember { mutableStateOf(false) }
 
-    val groups = state.menuCommands.groupBy { it.scriptId }
+    val isMounted = visible || progress.value > 0.001f
+    val groups = if (isMounted) state.menuCommands.groupBy { it.scriptId } else emptyMap()
     var selectedScript by remember(visible, tab?.id) { mutableStateOf<String?>(null) }
     var showScripts by remember(visible, tab?.id) { mutableStateOf(false) }
     var levelBackProgress by remember(visible, tab?.id) { mutableFloatStateOf(0f) }
@@ -169,142 +170,10 @@ fun BrowserMenuSheet(
             .heightIn(max = 680.dp)
     }
 
-    val specById = mapOf(
-        MenuActionCatalog.NEW_TAB to MenuActionSpec(
-            label = stringResource(R.string.menu_new_tab),
-            icon = YuukaIcons.Plus,
-            onClick = {
-                actions.onCreateTab(null, isIncognito)
-                onDismiss()
-            },
-        ),
-        MenuActionCatalog.INCOGNITO to MenuActionSpec(
-            label = stringResource(R.string.menu_incognito),
-            icon = YuukaIcons.Incognito,
-            active = isIncognito,
-            onClick = {
-                actions.onToggleIncognito()
-                onDismiss()
-            },
-        ),
-        MenuActionCatalog.BOOKMARK_PAGE to MenuActionSpec(
-            label = stringResource(if (state.isCurrentPageBookmarked) R.string.menu_bookmarked else R.string.menu_bookmark_page),
-            icon = if (state.isCurrentPageBookmarked) YuukaIcons.BookmarkFilled else YuukaIcons.Bookmark,
-            active = state.isCurrentPageBookmarked,
-            enabled = !isHome,
-            onClick = {
-                actions.onToggleBookmark()
-                onDismiss()
-            },
-        ),
-        MenuActionCatalog.DESKTOP_UA to MenuActionSpec(
-            label = stringResource(R.string.menu_desktop),
-            icon = YuukaIcons.Desktop,
-            active = isDesktopUa,
-            onClick = {
-                actions.onToggleDesktopUa()
-                onDismiss()
-            },
-        ),
-        MenuActionCatalog.FIND_IN_PAGE to MenuActionSpec(
-            label = stringResource(R.string.menu_find),
-            icon = YuukaIcons.Search,
-            enabled = !isHome,
-            onClick = {
-                onDismiss()
-                onOpenFindInPage()
-            },
-        ),
-        MenuActionCatalog.RELOAD to MenuActionSpec(
-            label = stringResource(if (isLoading) R.string.common_stop else R.string.common_reload),
-            icon = if (isLoading) YuukaIcons.Close else YuukaIcons.Refresh,
-            enabled = !isHome,
-            onClick = {
-                if (isLoading) actions.onStopLoading() else actions.onReload()
-                onDismiss()
-            },
-        ),
-        MenuActionCatalog.SHARE to MenuActionSpec(
-            label = stringResource(R.string.common_share),
-            icon = YuukaIcons.Share,
-            enabled = !isHome && tab.url.isNotBlank(),
-            onClick = {
-                if (tab != null) {
-                    actions.onShareUrl(tab.title, tab.url)
-                }
-                onDismiss()
-            },
-        ),
-        MenuActionCatalog.COPY_URL to MenuActionSpec(
-            label = stringResource(R.string.common_copy_link),
-            icon = YuukaIcons.Copy,
-            enabled = !isHome && tab.url.isNotBlank(),
-            onClick = {
-                if (tab != null && tab.url.isNotBlank()) {
-                    copyToClipboard(context, tab.url)
-                    actions.onShowToast(context.getString(R.string.common_link_copied))
-                }
-                onDismiss()
-            },
-        ),
-        MenuActionCatalog.HOME_CUSTOMIZE to MenuActionSpec(
-            label = stringResource(R.string.menu_home_customize),
-            icon = YuukaIcons.Image,
-            onClick = {
-                onDismiss()
-                onOpenHomeCustomize()
-            },
-        ),
-        MenuActionCatalog.CLEAR_DATA to MenuActionSpec(
-            label = stringResource(R.string.common_clear_data),
-            icon = YuukaIcons.Trash,
-            onClick = {
-                onDismiss()
-                onOpenClearData()
-            },
-        ),
-    )
-
     fun open(route: AppRoute) {
         onDismiss()
         actions.onOpenRoute(route)
     }
-
-    val bookmarksLabel = stringResource(R.string.common_bookmarks)
-    val historyLabel = stringResource(R.string.common_history)
-    val downloadsLabel = stringResource(R.string.common_downloads)
-    val scriptsLabel = stringResource(R.string.common_scripts)
-    val extensionsLabel = stringResource(R.string.common_extensions)
-    val readerLabel = stringResource(R.string.menu_reader)
-    val devToolsLabel = stringResource(R.string.menu_devtools)
-    val mediaSnifferLabel = stringResource(R.string.menu_media_sniffer)
-    val menu = buildList {
-        add(MenuActionSpec(bookmarksLabel, YuukaIcons.Bookmark) { open(AppRoute.Bookmarks()) })
-        add(MenuActionSpec(historyLabel, YuukaIcons.History) { open(AppRoute.History) })
-        add(MenuActionSpec(downloadsLabel, YuukaIcons.Download) { open(AppRoute.Downloads) })
-        add(MenuActionSpec(scriptsLabel, YuukaIcons.Script, badgeCount = state.scriptUpdates) { open(AppRoute.Userscripts) })
-        add(MenuActionSpec(extensionsLabel, YuukaIcons.Plugin) { open(AppRoute.Plugins) })
-        state.settings.menuActionIds.mapNotNullTo(this) { specById[it] }
-        if (state.pluginStates[PluginIds.READER]?.enabled == true) {
-            add(MenuActionSpec(readerLabel, YuukaIcons.Reader, enabled = !isHome) {
-                onDismiss()
-                onOpenReader()
-            })
-        }
-        if (state.pluginStates[PluginIds.DEVTOOLS]?.enabled == true) {
-            add(MenuActionSpec(devToolsLabel, YuukaIcons.WebViewChip) {
-                onDismiss()
-                onOpenDevTools(0)
-            })
-        }
-        if (state.pluginStates[PluginIds.MEDIA_SNIFFER]?.enabled == true) {
-            add(MenuActionSpec(mediaSnifferLabel, YuukaIcons.MediaPlay) {
-                onDismiss()
-                onOpenDevTools(2)
-            })
-        }
-    }
-    val showBlocking = !isHome && (blockedCount > 0 || state.pluginStates[PluginIds.ADBLOCK]?.enabled == true)
 
     GlassAnchoredSheet(
         visible = visible,
@@ -372,6 +241,98 @@ fun BrowserMenuSheet(
                 }
             }
         } else {
+        val specById = mapOf(
+            MenuActionCatalog.NEW_TAB to MenuActionSpec(
+                label = stringResource(R.string.menu_new_tab),
+                icon = YuukaIcons.Plus,
+                onClick = { actions.onCreateTab(null, isIncognito); onDismiss() },
+            ),
+            MenuActionCatalog.INCOGNITO to MenuActionSpec(
+                label = stringResource(R.string.menu_incognito),
+                icon = YuukaIcons.Incognito,
+                active = isIncognito,
+                onClick = { actions.onToggleIncognito(); onDismiss() },
+            ),
+            MenuActionCatalog.BOOKMARK_PAGE to MenuActionSpec(
+                label = stringResource(if (state.isCurrentPageBookmarked) R.string.menu_bookmarked else R.string.menu_bookmark_page),
+                icon = if (state.isCurrentPageBookmarked) YuukaIcons.BookmarkFilled else YuukaIcons.Bookmark,
+                active = state.isCurrentPageBookmarked,
+                enabled = !isHome,
+                onClick = { actions.onToggleBookmark(); onDismiss() },
+            ),
+            MenuActionCatalog.DESKTOP_UA to MenuActionSpec(
+                label = stringResource(R.string.menu_desktop),
+                icon = YuukaIcons.Desktop,
+                active = isDesktopUa,
+                onClick = { actions.onToggleDesktopUa(); onDismiss() },
+            ),
+            MenuActionCatalog.FIND_IN_PAGE to MenuActionSpec(
+                label = stringResource(R.string.menu_find),
+                icon = YuukaIcons.Search,
+                enabled = !isHome,
+                onClick = { onDismiss(); onOpenFindInPage() },
+            ),
+            MenuActionCatalog.RELOAD to MenuActionSpec(
+                label = stringResource(if (isLoading) R.string.common_stop else R.string.common_reload),
+                icon = if (isLoading) YuukaIcons.Close else YuukaIcons.Refresh,
+                enabled = !isHome,
+                onClick = { if (isLoading) actions.onStopLoading() else actions.onReload(); onDismiss() },
+            ),
+            MenuActionCatalog.SHARE to MenuActionSpec(
+                label = stringResource(R.string.common_share),
+                icon = YuukaIcons.Share,
+                enabled = !isHome && tab.url.isNotBlank(),
+                onClick = { if (tab != null) actions.onShareUrl(tab.title, tab.url); onDismiss() },
+            ),
+            MenuActionCatalog.COPY_URL to MenuActionSpec(
+                label = stringResource(R.string.common_copy_link),
+                icon = YuukaIcons.Copy,
+                enabled = !isHome && tab.url.isNotBlank(),
+                onClick = {
+                    if (tab != null && tab.url.isNotBlank()) {
+                        copyToClipboard(context, tab.url)
+                        actions.onShowToast(context.getString(R.string.common_link_copied))
+                    }
+                    onDismiss()
+                },
+            ),
+            MenuActionCatalog.HOME_CUSTOMIZE to MenuActionSpec(
+                label = stringResource(R.string.menu_home_customize),
+                icon = YuukaIcons.Image,
+                onClick = { onDismiss(); onOpenHomeCustomize() },
+            ),
+            MenuActionCatalog.CLEAR_DATA to MenuActionSpec(
+                label = stringResource(R.string.common_clear_data),
+                icon = YuukaIcons.Trash,
+                onClick = { onDismiss(); onOpenClearData() },
+            ),
+        )
+        val bookmarksLabel = stringResource(R.string.common_bookmarks)
+        val historyLabel = stringResource(R.string.common_history)
+        val downloadsLabel = stringResource(R.string.common_downloads)
+        val scriptsLabel = stringResource(R.string.common_scripts)
+        val extensionsLabel = stringResource(R.string.common_extensions)
+        val readerLabel = stringResource(R.string.menu_reader)
+        val devToolsLabel = stringResource(R.string.menu_devtools)
+        val mediaSnifferLabel = stringResource(R.string.menu_media_sniffer)
+        val menu = buildList {
+            add(MenuActionSpec(bookmarksLabel, YuukaIcons.Bookmark) { open(AppRoute.Bookmarks()) })
+            add(MenuActionSpec(historyLabel, YuukaIcons.History) { open(AppRoute.History) })
+            add(MenuActionSpec(downloadsLabel, YuukaIcons.Download) { open(AppRoute.Downloads) })
+            add(MenuActionSpec(scriptsLabel, YuukaIcons.Script, badgeCount = state.scriptUpdates) { open(AppRoute.Userscripts) })
+            add(MenuActionSpec(extensionsLabel, YuukaIcons.Plugin) { open(AppRoute.Plugins) })
+            state.settings.menuActionIds.mapNotNullTo(this) { specById[it] }
+            if (state.pluginStates[PluginIds.READER]?.enabled == true) {
+                add(MenuActionSpec(readerLabel, YuukaIcons.Reader, enabled = !isHome) { onDismiss(); onOpenReader() })
+            }
+            if (state.pluginStates[PluginIds.DEVTOOLS]?.enabled == true) {
+                add(MenuActionSpec(devToolsLabel, YuukaIcons.WebViewChip) { onDismiss(); onOpenDevTools(0) })
+            }
+            if (state.pluginStates[PluginIds.MEDIA_SNIFFER]?.enabled == true) {
+                add(MenuActionSpec(mediaSnifferLabel, YuukaIcons.MediaPlay) { onDismiss(); onOpenDevTools(2) })
+            }
+        }
+        val showBlocking = !isHome && (blockedCount > 0 || state.pluginStates[PluginIds.ADBLOCK]?.enabled == true)
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = YuukaSpacing.sm)) {
             val columns = if (maxWidth >= 280.dp * LocalDensity.current.fontScale) 5 else 4
             val pageColumns = if (maxWidth >= 300.dp * LocalDensity.current.fontScale) 2 else 1

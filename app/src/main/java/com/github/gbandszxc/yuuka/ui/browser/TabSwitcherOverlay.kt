@@ -114,7 +114,9 @@ fun TabSwitcherOverlay(
     val incognitoTabs = remember(state.tabs) { state.tabs.filter { it.isIncognito } }
     val incognito = filterMode == TabFilterMode.Incognito
     val modeTabs = if (incognito) incognitoTabs else normalTabs
-    val groups = remember(modeTabs) { modeTabs.groupBy { it.group } }
+    val groups = remember(visible, modeTabs) {
+        if (!visible) emptyMap() else modeTabs.groupBy { it.group }
+    }
     val ungrouped = TabGroup(incognito)
     var selected by remember(visible, state.activeAccount.id, filterMode) {
         mutableStateOf(state.activeTab?.group)
@@ -481,7 +483,7 @@ private fun TabThumbnailCard(
                 shape = cardShape,
                 tint = if (tab.isIncognito) colors.incognitoTint else colors.glassStrong,
                 shadowElevation = 3.dp,
-                opticalSheen = true,
+                opticalSheen = false,
             )
             .clip(cardShape)
             .border(
@@ -542,17 +544,18 @@ private fun TabThumbnailCard(
                 }
             }
         }
+        val cardOverlayBrush = remember(colors.surface) {
+            Brush.verticalGradient(
+                0f to colors.surface,
+                0.48f to colors.surface.copy(alpha = 0.96f),
+                0.7f to colors.surface.copy(alpha = 0.87f),
+                1f to colors.surface.copy(alpha = 0f),
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (listMode) Modifier else Modifier.background(
-                    Brush.verticalGradient(
-                        0f to colors.surface,
-                        0.48f to colors.surface.copy(alpha = 0.96f),
-                        0.7f to colors.surface.copy(alpha = 0.87f),
-                        1f to colors.surface.copy(alpha = 0f),
-                    ),
-                ))
+                .then(if (listMode) Modifier else Modifier.background(cardOverlayBrush))
                 .padding(
                     start = YuukaSpacing.md, end = YuukaSpacing.xs,
                     top = if (listMode) 6.dp else 0.dp, bottom = if (listMode) 6.dp else 12.dp,

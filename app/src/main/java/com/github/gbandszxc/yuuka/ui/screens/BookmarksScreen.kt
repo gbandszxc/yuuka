@@ -193,10 +193,10 @@ fun BookmarksScreen(
     }
 
     val visibleItems = remember(bookmarks, currentFolderId, searchQuery) {
-        val q = searchQuery.trim().lowercase()
+        val q = searchQuery.trim()
         val list = if (q.isNotEmpty()) {
             bookmarks.filter {
-                it.title.lowercase().contains(q) || (it.url?.lowercase()?.contains(q) == true)
+                it.title.contains(q, ignoreCase = true) || (it.url?.contains(q, ignoreCase = true) == true)
             }
         } else {
             bookmarks.filter { it.parentId == currentFolderId }
@@ -322,8 +322,24 @@ fun BookmarksScreen(
             },
             modifier = Modifier.weight(1f).fillMaxWidth(),
             label = "bookmark-folder",
-        ) {
-        if (visibleItems.isEmpty()) {
+        ) { targetFolderId ->
+        val paneItems = remember(bookmarks, targetFolderId, searchQuery) {
+            val q = searchQuery.trim()
+            val list = if (q.isNotEmpty()) {
+                bookmarks.filter {
+                    it.title.contains(q, ignoreCase = true) || (it.url?.contains(q, ignoreCase = true) == true)
+                }
+            } else {
+                bookmarks.filter { it.parentId == targetFolderId }
+            }
+            list.sortedWith(
+                compareByDescending<BookmarkEntity> { it.isFolder }
+                    .thenBy { it.position }
+                    .thenBy { it.createdAt },
+            )
+        }
+        Column(modifier = Modifier.fillMaxSize()) {
+        if (paneItems.isEmpty()) {
             EmptyListCard(
                 YuukaIcons.Bookmark,
                 if (searchQuery.isNotBlank()) {
@@ -362,10 +378,10 @@ fun BookmarksScreen(
                     bottom = YuukaSpacing.xxl,
                 ),
             ) {
-                itemsIndexed(visibleItems, key = { _, item -> item.id }) { index, item ->
+                itemsIndexed(paneItems, key = { _, item -> item.id }) { index, item ->
                     val checked = item.id in selectedIds
                     var menuOpen by remember { mutableStateOf(false) }
-                    GroupedListRow(index, visibleItems.size, contentPadding = PaddingValues(0.dp)) {
+                    GroupedListRow(index, paneItems.size, contentPadding = PaddingValues(0.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth()
                                 .semantics { if (selecting) selected = checked }
@@ -484,6 +500,7 @@ fun BookmarksScreen(
                         .clip(YuukaShapes.pill).clickable { selectedIds = emptySet() }.padding(13.dp))
                 }
             }
+        }
         }
         }
     }

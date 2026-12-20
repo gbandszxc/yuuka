@@ -480,11 +480,15 @@ private fun RestoreForm(panel: BackupPanel.Restore, submit: (Set<String>, Set<Ba
     var replace by remember { mutableStateOf(panel.conflict) }
     var publish by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
-    val selected = accounts.filter { it.id in ids }
-    val remote = BackupPart.entries.filter { part -> selected.any { part in it.counts } }
-        .associateWith { part -> selected.sumOf { it.counts[part] ?: 0 } }
-    val local = remote.keys.associateWith { part -> selected.sumOf { if (part in it.counts) it.localCounts[part] ?: 0 else 0 } }
-    val active = parts.intersect(remote.keys)
+    val selected = remember(accounts, ids) { accounts.filter { it.id in ids } }
+    val remote = remember(selected) {
+        BackupPart.entries.filter { part -> selected.any { part in it.counts } }
+            .associateWith { part -> selected.sumOf { it.counts[part] ?: 0 } }
+    }
+    val local = remember(selected, remote) {
+        remote.keys.associateWith { part -> selected.sumOf { if (part in it.counts) it.localCounts[part] ?: 0 else 0 } }
+    }
+    val active = remember(parts, remote) { parts.intersect(remote.keys) }
     if (confirming) {
         Text(stringResource(if (replace) R.string.backup_replace_warning else R.string.backup_merge_warning),
             style = YuukaType.bodyMedium, color = if (replace) colors.danger else colors.textPrimary)

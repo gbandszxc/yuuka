@@ -36,32 +36,34 @@ fun YuukaTheme(
         YuukaMotionSpec(motionPreset, systemAnim)
     }
 
-    val materialScheme = if (useDark) {
-        darkColorScheme(
-            primary = colors.accent,
-            onPrimary = colors.onAccent,
-            background = colors.canvas,
-            onBackground = colors.textPrimary,
-            surface = colors.surface,
-            onSurface = colors.textPrimary,
-            surfaceVariant = colors.surfaceElevated,
-            onSurfaceVariant = colors.textSecondary,
-            outline = colors.outline,
-            error = colors.danger,
-        )
-    } else {
-        lightColorScheme(
-            primary = colors.accent,
-            onPrimary = colors.onAccent,
-            background = colors.canvas,
-            onBackground = colors.textPrimary,
-            surface = colors.surface,
-            onSurface = colors.textPrimary,
-            surfaceVariant = colors.surfaceElevated,
-            onSurfaceVariant = colors.textSecondary,
-            outline = colors.outline,
-            error = colors.danger,
-        )
+    val materialScheme = remember(useDark, colors) {
+        if (useDark) {
+            darkColorScheme(
+                primary = colors.accent,
+                onPrimary = colors.onAccent,
+                background = colors.canvas,
+                onBackground = colors.textPrimary,
+                surface = colors.surface,
+                onSurface = colors.textPrimary,
+                surfaceVariant = colors.surfaceElevated,
+                onSurfaceVariant = colors.textSecondary,
+                outline = colors.outline,
+                error = colors.danger,
+            )
+        } else {
+            lightColorScheme(
+                primary = colors.accent,
+                onPrimary = colors.onAccent,
+                background = colors.canvas,
+                onBackground = colors.textPrimary,
+                surface = colors.surface,
+                onSurface = colors.textPrimary,
+                surfaceVariant = colors.surfaceElevated,
+                onSurfaceVariant = colors.textSecondary,
+                outline = colors.outline,
+                error = colors.danger,
+            )
+        }
     }
 
     CompositionLocalProvider(

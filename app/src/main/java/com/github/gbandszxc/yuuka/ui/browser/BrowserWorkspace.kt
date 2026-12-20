@@ -207,7 +207,7 @@ fun BrowserWorkspace(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .yuukaModalBackdropBlur(if (otherModalOpen) 1f else menuSheetProgress.value.coerceIn(0f, 1f)),
+                .yuukaModalBackdropBlur { if (otherModalOpen) 1f else menuSheetProgress.value.coerceIn(0f, 1f) },
         ) {
             var pullProgress by remember { mutableStateOf(0f) }
             AndroidView(
@@ -567,7 +567,11 @@ private fun PhoneTopAddressBar(
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .fillMaxWidth(progressFraction.coerceIn(0f, 1f))
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                scaleX = progressFraction.coerceIn(0f, 1f)
+                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                            }
                             .height(2.dp)
                             .background(if (isIncognito) Color(0xFF9D7BFF) else colors.accent),
                     )

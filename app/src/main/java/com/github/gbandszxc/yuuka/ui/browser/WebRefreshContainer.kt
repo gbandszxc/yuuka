@@ -92,6 +92,7 @@ internal class WebRefreshContainer(context: Context, private val onPull: (Float)
 
 @Composable
 internal fun BoxScope.WebRefreshIndicator(top: Dp, progress: () -> Float) {
+    if (progress() <= 0f) return
     val colors = LocalYuukaColors.current
     Box(
         modifier = Modifier.align(Alignment.TopCenter).yuukaBrowserInsets()

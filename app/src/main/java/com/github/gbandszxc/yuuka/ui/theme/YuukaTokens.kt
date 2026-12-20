@@ -128,7 +128,6 @@ object YuukaShapes {
     val dialog = RoundedCornerShape(24.dp)
     val control = RoundedCornerShape(14.dp)
     val chip = RoundedCornerShape(10.dp)
-    val thumb = RoundedCornerShape(16.dp)
 }
 
 object YuukaType {

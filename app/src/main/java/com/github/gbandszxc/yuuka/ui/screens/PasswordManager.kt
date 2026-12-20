@@ -1,6 +1,8 @@
 package com.github.gbandszxc.yuuka.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -238,14 +240,22 @@ internal fun PasswordManagerSetting(account: String, configured: Boolean, onShow
                 }
                 Panel.Saved -> {
                     GlassButton(stringResource(R.string.password_add), { open(Panel.Add) }, Modifier.fillMaxWidth(), leadingIcon = YuukaIcons.Plus)
-                    if (items.isEmpty()) Text(stringResource(R.string.password_no_saved), color = colors.textSecondary)
-                    for (item in items) {
-                        Column(Modifier.fillMaxWidth().clickable {
-                            selected = item
-                            open(Panel.Details)
-                        }.padding(vertical = 8.dp)) {
-                            Text(displayLoginOrigin(item.origin), color = colors.textPrimary, style = YuukaType.bodyMedium)
-                            Text(item.username.ifBlank { noUsernameLabel }, color = colors.textSecondary)
+                    if (items.isEmpty()) {
+                        Text(stringResource(R.string.password_no_saved), color = colors.textSecondary)
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                        ) {
+                            items(items.size) { idx ->
+                                val item = items[idx]
+                                Column(Modifier.fillMaxWidth().clickable {
+                                    selected = item
+                                    open(Panel.Details)
+                                }.padding(vertical = 8.dp)) {
+                                    Text(displayLoginOrigin(item.origin), color = colors.textPrimary, style = YuukaType.bodyMedium)
+                                    Text(item.username.ifBlank { noUsernameLabel }, color = colors.textSecondary)
+                                }
+                            }
                         }
                     }
                 }

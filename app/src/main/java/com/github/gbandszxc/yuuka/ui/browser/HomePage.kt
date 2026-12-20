@@ -699,8 +699,8 @@ private fun QuickDialTile(
                     shape = shape,
                     tint = if (contentColor == Color.White) badgeColor.copy(alpha = 0.90f) else badgeColor,
                     rimWidth = 0.75.dp,
-                    shadowElevation = 6.dp,
-                    opticalSheen = true,
+                    shadowElevation = 4.dp,
+                    opticalSheen = false,
                 )
                 .clip(shape),
             contentAlignment = Alignment.Center,

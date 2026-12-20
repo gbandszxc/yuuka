@@ -131,8 +131,8 @@ fun OmniboxOverlay(
     val preview = if (state.activeTab?.isIncognito == true) SearchPreview.None else state.settings.searchPreview
     val suggestionQuery = if (query == initialText && scannedText.isEmpty()) "" else query
     val customEngineLabel = stringResource(R.string.common_custom)
-    val suggestions = remember(suggestionQuery, state.bookmarks, state.history, preview, customEngineLabel) {
-        buildOmniboxSuggestions(suggestionQuery, state, preview, customEngineLabel)
+    val suggestions = remember(visible, suggestionQuery, state.bookmarks, state.history, preview, customEngineLabel) {
+        if (!visible) emptyList() else buildOmniboxSuggestions(suggestionQuery, state, preview, customEngineLabel)
     }
 
     val submit: (String) -> Unit = { raw ->
@@ -578,16 +578,14 @@ private fun buildOmniboxSuggestions(
             }
         }
 
-    if (query.isNotEmpty() || preview.history) state.history
-        .asSequence()
-        .filter { it.url.isNotBlank() }
-        .filter {
-            lowerQuery.isEmpty() ||
-                it.title.lowercase().contains(lowerQuery) ||
-                it.url.lowercase().contains(lowerQuery)
-        }
-        .forEach { entry ->
-            if (result.size >= 16) return@forEach
+    if (query.isNotEmpty() || preview.history) {
+        for (entry in state.history) {
+            if (result.size >= 16) break
+            if (entry.url.isBlank()) continue
+            if (lowerQuery.isNotEmpty() &&
+                !entry.title.contains(lowerQuery, ignoreCase = true) &&
+                !entry.url.contains(lowerQuery, ignoreCase = true)
+            ) continue
             if (seenUrls.add(entry.url)) {
                 result += OmniboxSuggestion(
                     id = "hist_${entry.id}",
@@ -598,6 +596,7 @@ private fun buildOmniboxSuggestions(
                 )
             }
         }
+    }
 
     return result
 }

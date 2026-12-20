@@ -86,9 +86,13 @@ internal fun SiteDialog(state: BrowserWorkspaceState, actions: BrowserWorkspaceA
         ) {
             Text(host, style = YuukaType.title, color = colors.textPrimary)
             if (details && certificate != null) {
-                val format = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
-                val fingerprint = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
-                    .joinToString(":") { "%02X".format(it) }
+                val format = remember(locale) {
+                    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
+                }
+                val fingerprint = remember(certificate) {
+                    MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
+                        .joinToString(":") { "%02X".format(it) }
+                }
                 SelectionContainer {
                     Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
                         listOf(

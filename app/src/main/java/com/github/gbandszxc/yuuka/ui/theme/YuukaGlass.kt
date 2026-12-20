@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
@@ -25,15 +26,18 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 private const val OPTICAL_SHEEN_AGSL = """
 uniform float2 uSize;
@@ -138,11 +142,17 @@ fun Modifier.yuukaCanvasBackdrop(): Modifier {
     }
 }
 
-fun Modifier.yuukaModalBackdropBlur(blurred: Boolean): Modifier =
-    if (blurred) this.blur(18.dp) else this
-
-fun Modifier.yuukaModalBackdropBlur(progress: Float): Modifier =
-    if (progress > 0f) this.blur(18.dp * progress.coerceIn(0f, 1f)) else this
+fun Modifier.yuukaModalBackdropBlur(progress: () -> Float): Modifier =
+    this.graphicsLayer {
+        val p = progress().coerceIn(0f, 1f)
+        val quantized = (p * 12f).roundToInt() / 12f
+        val radiusPx = 18.dp.toPx() * quantized
+        renderEffect = if (radiusPx > 0.5f) {
+            BlurEffect(radiusPx, radiusPx, TileMode.Clamp)
+        } else {
+            null
+        }
+    }
 
 @Composable
 fun Modifier.yuukaTopSystemInsets(): Modifier =

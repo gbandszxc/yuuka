@@ -236,14 +236,16 @@ fun HelpFaqContent(
     var selectedCategory by rememberSaveable { mutableStateOf(FaqCategory.All.name) }
     var expandedIds by remember { mutableStateOf(setOf(FAQ_ENTRIES.first().id)) }
 
-    val q = query.trim().lowercase()
-    val filtered = FAQ_ENTRIES.filter { entry ->
-        val matchCategory = selectedCategory == FaqCategory.All.name || entry.category.name == selectedCategory
-        val matchQuery = q.isEmpty() ||
-            context.getString(entry.questionRes).lowercase().contains(q) ||
-            context.getString(entry.answerRes).lowercase().contains(q) ||
-            context.getString(entry.category.titleRes).lowercase().contains(q)
-        matchCategory && matchQuery
+    val filtered = remember(query, selectedCategory) {
+        val q = query.trim()
+        FAQ_ENTRIES.filter { entry ->
+            val matchCategory = selectedCategory == FaqCategory.All.name || entry.category.name == selectedCategory
+            val matchQuery = q.isEmpty() ||
+                context.getString(entry.questionRes).contains(q, ignoreCase = true) ||
+                context.getString(entry.answerRes).contains(q, ignoreCase = true) ||
+                context.getString(entry.category.titleRes).contains(q, ignoreCase = true)
+            matchCategory && matchQuery
+        }
     }
 
     Column(

@@ -354,10 +354,12 @@ internal fun HomeEditor(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         val view = LocalView.current
-        val darkIcons = if (expanded && crop != null) {
+    val darkIcons = remember(expanded, crop?.bitmap, crop?.left, crop?.top, crop?.width, crop?.height, colors.canvas, colors.isDark, draft.wallpaper.opacity) {
+        if (expanded && crop != null) {
             crop.bitmap.homeTextColor(HomeTextColor.Auto, colors.canvas, draft.wallpaper.opacity,
                 crop.left, crop.top, crop.width, crop.height) == Color.Black
         } else !colors.isDark
+    }
         LaunchedEffect(view, darkIcons) {
             val dialog = (view.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
             WindowCompat.getInsetsController(dialog, view).isAppearanceLightStatusBars = darkIcons
@@ -702,9 +704,11 @@ private fun HomePreview(
 ) {
     val colors = LocalYuukaColors.current
     val opacity = draft.wallpaper.opacity
-    val tint = crop?.run {
-        bitmap.homeTextColor(draft.homeTextColor, colors.canvas, opacity, left, top, width, height)
-    } ?: draft.homeTextColor.onCanvas(colors.textPrimary)
+    val tint = remember(crop?.bitmap, draft.homeTextColor, colors.canvas, colors.textPrimary, opacity) {
+        crop?.run {
+            bitmap.homeTextColor(draft.homeTextColor, colors.canvas, opacity, left, top, width, height)
+        } ?: draft.homeTextColor.onCanvas(colors.textPrimary)
+    }
     val preview = state.copy(settings = draft, activeTab = state.activeTab?.copy(isHome = true),
         homeWallpaperPath = state.homeWallpaperPath.takeIf { crop != null })
     val previewDesc = stringResource(R.string.home_editor_preview_desc)

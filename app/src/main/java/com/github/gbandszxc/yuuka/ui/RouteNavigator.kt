@@ -16,6 +16,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -424,14 +425,13 @@ fun RouteLayerHost(
     Box(modifier = modifier.fillMaxSize()) {
         layers.forEach { layer ->
             key(layer.entry.id) {
-                val p = if (layer.role == RouteLayerRole.Settled) 0f else navigator.currentProgress
-                val transform = computeRouteLayerTransform(layer.role, layer.style, p)
                 val layerModifier = if (layer.role == RouteLayerRole.Settled) {
                     Modifier.fillMaxSize()
                 } else {
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer {
+                            val transform = computeRouteLayerTransform(layer.role, layer.style, navigator.currentProgress)
                             translationX = size.width * transform.translationXFraction
                             scaleX = transform.scale
                             scaleY = transform.scale
@@ -439,17 +439,19 @@ fun RouteLayerHost(
                             shadowElevation = if (transform.elevateUpper) 18.dp.toPx() else 0f
                             transformOrigin = TransformOrigin(0.5f, 0.5f)
                         }
+                        .drawWithContent {
+                            drawContent()
+                            val scrimAlpha = computeRouteLayerTransform(
+                                layer.role, layer.style, navigator.currentProgress,
+                            ).lowerScrimAlpha
+                            if (scrimAlpha > 0f) {
+                                drawRect(Color.Black.copy(alpha = scrimAlpha))
+                            }
+                        }
                 }
                 Box(modifier = layerModifier) {
                     saveableStateHolder.SaveableStateProvider(layer.entry.id) {
                         content(layer.entry, layer.isInteractiveTop)
-                    }
-                    if (transform.lowerScrimAlpha > 0f) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = transform.lowerScrimAlpha)),
-                        )
                     }
                 }
             }

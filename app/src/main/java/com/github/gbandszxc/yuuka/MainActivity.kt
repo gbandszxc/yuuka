@@ -753,7 +753,9 @@ private fun YuukaRootHost(
                     )
 
                     AppRoute.Downloads -> DownloadsScreen(
-                        downloads = downloads.filter { it.accountId == activeAccount.id && (!it.incognito || activeTab?.isIncognito == true) },
+                        downloads = remember(downloads, activeAccount.id, activeTab?.isIncognito) {
+                            downloads.filter { it.accountId == activeAccount.id && (!it.incognito || activeTab?.isIncognito == true) }
+                        },
                         removedDownloadIds = app.downloadCoordinator::removedDownloadIds,
                         onOpenFile = { record ->
                             app.downloadCoordinator.openDownloadedFile(context, record)
@@ -815,9 +817,12 @@ private fun YuukaRootHost(
                         notificationSettings = {
                             val access by app.repository.notificationAccess.collectAsStateWithLifecycle()
                             val locale = currentUserscriptLocaleTag()
+                            val scriptNames = remember(allUserscripts, locale) {
+                                allUserscripts.associate { it.id to it.metadata.displayName(locale) }
+                            }
                             if (access.account == activeAccount.id) NotificationSettings(
                                 access = access,
-                                scripts = allUserscripts.associate { it.id to it.metadata.displayName(locale) },
+                                scripts = scriptNames,
                                 currentOrigin = activeTab?.takeUnless { it.isIncognito || it.isHome }?.let { loginOrigin(it.url) },
                             ) { key, enabled ->
                                 if (enabled) app.notifications.requestPermission?.invoke()
@@ -901,9 +906,12 @@ private fun YuukaRootHost(
                         notificationSettings = {
                             val access by app.repository.notificationAccess.collectAsStateWithLifecycle()
                             val locale = currentUserscriptLocaleTag()
+                            val scriptNames = remember(allUserscripts, locale) {
+                                allUserscripts.associate { it.id to it.metadata.displayName(locale) }
+                            }
                             if (access.account == activeAccount.id) NotificationSettings(
                                 access = access,
-                                scripts = allUserscripts.associate { it.id to it.metadata.displayName(locale) },
+                                scripts = scriptNames,
                                 currentOrigin = activeTab?.takeUnless { it.isIncognito || it.isHome }?.let { loginOrigin(it.url) },
                             ) { key, enabled ->
                                 if (enabled) app.notifications.requestPermission?.invoke()

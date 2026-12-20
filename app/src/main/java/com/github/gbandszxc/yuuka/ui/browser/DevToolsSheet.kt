@@ -82,6 +82,9 @@ private enum class ConsoleLevelFilter(@StringRes val labelRes: Int) {
     Warn(R.string.devtools_filter_warnings),
 }
 
+private val ConsoleLogTimeFormatter: java.time.format.DateTimeFormatter =
+    java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss").withZone(java.time.ZoneId.systemDefault())
+
 @Composable
 fun DevToolsSheet(
     visible: Boolean,
@@ -91,12 +94,6 @@ fun DevToolsSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
-    val tabLabels = DevToolsTab.entries.associateWith { tab ->
-        when (tab) {
-            DevToolsTab.Media -> stringResource(R.string.devtools_tab_media_count, state.sniffedMedia.size)
-            else -> stringResource(tab.labelRes)
-        }
-    }
     var selectedTab by remember(visible, initialTab) {
         mutableStateOf(
             DevToolsTab.entries.getOrElse(initialTab) { DevToolsTab.Console },
@@ -131,6 +128,12 @@ fun DevToolsSheet(
         alignment = Alignment.BottomCenter,
         modifier = sheetModifier,
     ) {
+        val tabLabels = DevToolsTab.entries.associateWith { tab ->
+            when (tab) {
+                DevToolsTab.Media -> stringResource(R.string.devtools_tab_media_count, state.sniffedMedia.size)
+                else -> stringResource(tab.labelRes)
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -316,7 +319,7 @@ private fun ConsoleLogRow(
         else -> colors.accent
     }
     val timeText = remember(entry.timestampMs) {
-        SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(entry.timestampMs))
+        ConsoleLogTimeFormatter.format(java.time.Instant.ofEpochMilli(entry.timestampMs))
     }
 
     GroupedListRow(

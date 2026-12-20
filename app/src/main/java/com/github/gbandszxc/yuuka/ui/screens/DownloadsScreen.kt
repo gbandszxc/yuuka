@@ -86,13 +86,16 @@ fun DownloadsScreen(
         downloads.filter { it.status != DownloadStatus.Running && it.status != DownloadStatus.Pending }
     }
 
-    val sections = remember(activeDownloads, finishedDownloads) {
+    val finishedSections = remember(finishedDownloads) {
         val zone = ZoneId.systemDefault()
+        finishedDownloads.sortedByDescending { it.createdAtMs }.groupBy {
+            Instant.ofEpochMilli(it.createdAtMs).atZone(zone).toLocalDate()
+        }
+    }
+    val sections = remember(activeDownloads, finishedSections) {
         buildMap<LocalDate?, List<DownloadRecord>> {
             if (activeDownloads.isNotEmpty()) put(null, activeDownloads)
-            putAll(finishedDownloads.sortedByDescending { it.createdAtMs }.groupBy {
-                Instant.ofEpochMilli(it.createdAtMs).atZone(zone).toLocalDate()
-            })
+            putAll(finishedSections)
         }
     }
     val retryUnsupportedMessage = stringResource(R.string.toast_download_retry_unsupported)
@@ -103,9 +106,13 @@ fun DownloadsScreen(
     }
     fun open(record: DownloadRecord) {
         scope.launch {
-            removed = removedDownloadIds(finishedDownloads)
-            if (record.id in removed) pendingDeleteTarget = record
-            else if (!onOpenFile(record)) onShowToast(noAppMessage)
+            val missing = removedDownloadIds(listOf(record))
+            if (record.id in missing) {
+                removed = removed + record.id
+                pendingDeleteTarget = record
+            } else if (!onOpenFile(record)) {
+                onShowToast(noAppMessage)
+            }
         }
     }
 
