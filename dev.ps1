@@ -1,7 +1,7 @@
 ﻿[CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('help', '--help', 'devices', 'start', 'logs', 'build', 'test')]
+    [ValidateSet('help', '--help', 'devices', 'start', 'logs', 'build', 'lint', 'test')]
     [string]$Command = 'help',
 
     [Parameter(Position = 1)]
@@ -51,7 +51,8 @@ Yuuka 开发脚本
   start          构建 Debug APK，按设备 ABI 覆盖安装并启动应用
   logs           查看当前 Debug 应用进程的最近 100 条日志
   build <子命令> 构建 Debug 或 Release APK，运行 build -h 查看帮助
-  test           运行 Debug JVM 单元测试
+  lint           运行动效与导航规范静态检查
+  test           运行动效规范静态检查与 Debug JVM 单元测试
 
   -Serial <序列号>   指定目标 ADB 设备序列号
   -MuMu              自动连接并使用 MuMu 模拟器（127.0.0.1:16448）
@@ -170,6 +171,9 @@ switch ($Command) {
                 throw "未知打包子命令 '$Subcommand'。"
             }
         }
+    }
+    'lint' {
+        Invoke-Gradle ':app:lintMotionDesign'
     }
     'test' {
         Invoke-Gradle ':app:testDebugUnitTest'

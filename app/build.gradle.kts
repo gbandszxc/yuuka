@@ -137,3 +137,13 @@ dependencies {
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
+
+apply(from = rootProject.file("gradle/motion-design-lint.gradle.kts"))
+
+tasks.named("check") {
+    dependsOn("lintMotionDesign")
+}
+
+tasks.matching { it.name == "testDebugUnitTest" }.configureEach {
+    dependsOn("lintMotionDesign")
+}
