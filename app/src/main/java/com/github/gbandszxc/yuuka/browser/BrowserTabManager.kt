@@ -99,8 +99,6 @@ class BrowserTabManager(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val desktopUaFallbackUrls = mutableSetOf<Pair<String, String>>()
-    private val pendingFreshNavigations = mutableMapOf<String, String>()
 
     private val _tabs = MutableStateFlow<List<BrowserTabState>>(emptyList())
     val tabs: StateFlow<List<BrowserTabState>> = _tabs.asStateFlow()
@@ -206,7 +204,8 @@ class BrowserTabManager(
             cm.setAcceptCookie(acceptCookies)
         }
         liveWebViews.forEach { (tabId, pooled) ->
-            val isDesktop = _tabs.value.firstOrNull { it.id == tabId }?.isDesktopUa ?: defaultDesktopUa
+            val tab = _tabs.value.firstOrNull { it.id == tabId }
+            val isDesktop = tab?.isDesktopUa == true || defaultDesktopUa
             pooled.webView.settings.apply {
                 this.javaScriptEnabled = javaScriptEnabled
                 applyUserAgent(this, isDesktop)
@@ -376,7 +375,6 @@ class BrowserTabManager(
             callbacks.onUserscriptInstallUrlDetected(targetUrl)
             return
         }
-        desktopUaFallbackUrls.remove(tabId to targetUrl)
         updateTab(tabId) {
             it.copy(
                 url = targetUrl,
@@ -389,21 +387,10 @@ class BrowserTabManager(
         }
         clearTabSniffedMedia(tabId)
         val view = getOrCreateWebView(tabId, tab.isIncognito)
-        val resetStalePage = tab.isHome && !view.url.isNullOrBlank() && view.url != "about:blank"
-        if (tab.isHome) {
-            val previousUrl = view.url
-            // Fragment-only navigation does not trigger onPageCommitVisible.
-            val fragmentOnly = '#' in targetUrl && previousUrl?.substringBefore('#') == targetUrl.substringBefore('#')
-            view.visibility = if (previousUrl.isNullOrBlank() || fragmentOnly) View.VISIBLE else View.INVISIBLE
-        }
+        view.visibility = View.VISIBLE
         applySite(tabId, view, targetUrl)
         applyUserAgent(view.settings, tab.isDesktopUa)
-        if (resetStalePage) {
-            pendingFreshNavigations[tabId] = targetUrl
-            view.loadUrl("about:blank")
-        } else {
-            view.loadUrl(targetUrl)
-        }
+        view.loadUrl(targetUrl)
     }
 
     fun openUrlInActiveOrNewTab(url: String, isIncognito: Boolean? = null): String {
@@ -495,7 +482,6 @@ class BrowserTabManager(
     fun toggleDesktopUa(tabId: String) {
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
         val nextDesktop = !tab.isDesktopUa
-        desktopUaFallbackUrls.remove(tabId to tab.url)
         updateTab(tabId) { it.copy(isDesktopUa = nextDesktop) }
         liveWebViews[tabId]?.webView?.let { wv ->
             applyUserAgent(wv.settings, nextDesktop)
@@ -526,8 +512,6 @@ class BrowserTabManager(
         currentList.forEachIndexed { index, tab ->
             if (tab.id in ids) releaseTab(tab, index)
         }
-        desktopUaFallbackUrls.removeAll { it.first in ids }
-        pendingFreshNavigations.keys.removeAll(ids)
         _sniffedMediaByTab.update { it - ids }
         _tabs.value = remaining
         if (currentList.any { it.isIncognito } && remaining.none { it.isIncognito }) {
@@ -849,7 +833,8 @@ class BrowserTabManager(
             settings.saveFormData = false
         }
 
-        val isDesktop = _tabs.value.firstOrNull { it.id == tabId }?.isDesktopUa == true
+        val tab = _tabs.value.firstOrNull { it.id == tabId }
+        val isDesktop = tab?.isDesktopUa == true
         applyUserAgent(settings, isDesktop)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, darkModeEnabled)
@@ -956,24 +941,6 @@ class BrowserTabManager(
         }
     }
 
-    private fun retryWithDesktopUaIfBlank(tabId: String, view: WebView, url: String) {
-        if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return
-        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
-        if (tab.isDesktopUa || (tabId to url) in desktopUaFallbackUrls) return
-        mainHandler.postDelayed({
-            val current = _tabs.value.firstOrNull { it.id == tabId }
-            if (current == null || current.isDesktopUa || current.url != url || current.isLoading ||
-                liveWebViews[tabId]?.webView !== view || view.url != url
-            ) return@postDelayed
-            view.evaluateJavascript(BLANK_PAGE_CHECK) { result ->
-                if (result != "true") return@evaluateJavascript
-                desktopUaFallbackUrls += (tabId to url)
-                applyUserAgent(view.settings, isDesktop = true)
-                view.reload()
-            }
-        }, BLANK_PAGE_CHECK_DELAY_MS)
-    }
-
     private fun createWebViewClient(tabId: String): WebViewClient = object : WebViewClient() {
         override fun shouldInterceptRequest(
             view: WebView,
@@ -1035,7 +1002,6 @@ class BrowserTabManager(
                 if (it.tab == tabId && it.proposed == null) passwords.dismiss()
             }
             val currentUrl = url.orEmpty()
-            if (currentUrl == "about:blank" && pendingFreshNavigations.containsKey(tabId)) return
             applySite(tabId, view, currentUrl)
             updateTab(tabId) {
                 it.copy(
@@ -1062,25 +1028,13 @@ class BrowserTabManager(
         }
 
         override fun onPageCommitVisible(view: WebView, url: String?) {
-            if (view.visibility == View.INVISIBLE && _tabs.value.firstOrNull { it.id == tabId }?.url == url) {
+            if (view.visibility == View.INVISIBLE) {
                 view.visibility = View.VISIBLE
             }
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
             val finishedUrl = url ?: view.url.orEmpty()
-            if (finishedUrl == "about:blank") {
-                val pendingUrl = pendingFreshNavigations.remove(tabId)
-                val current = _tabs.value.firstOrNull { it.id == tabId }
-                if (pendingUrl != null && current?.url == pendingUrl && !current.isHome &&
-                    liveWebViews[tabId]?.webView === view
-                ) {
-                    applySite(tabId, view, pendingUrl)
-                    applyUserAgent(view.settings, current.isDesktopUa)
-                    view.loadUrl(pendingUrl)
-                }
-                return
-            }
             if (_tabs.value.firstOrNull { it.id == tabId }?.isHome == true) return
             val finishedTitle = view.title.orEmpty()
             val isRealPage = finishedUrl.isNotBlank() && finishedUrl != "about:blank"
@@ -1104,7 +1058,6 @@ class BrowserTabManager(
                 view.evaluateJavascript(js, null)
             }
             userscriptBridge?.onDocumentEnd(tabId, view, finishedUrl)
-            if (isRealPage) retryWithDesktopUaIfBlank(tabId, view, finishedUrl)
         }
     }
 
@@ -1514,24 +1467,7 @@ class BrowserTabManager(
         private const val MAX_CLOSED_STACK = 20
         private const val MAX_DEVTOOLS_LOGS = 200
         private const val MAX_SNIFFED_MEDIA_PER_TAB = 100
-        private const val BLANK_PAGE_CHECK_DELAY_MS = 1200L
         private val CHROME_MAJOR = Regex("Chrome/[0-9]+")
-
-        private val BLANK_PAGE_CHECK = """
-            (() => {
-                const body = document.body;
-                if (!body) return true;
-                if (body.innerText.trim()) return false;
-                const visibleControl = [...body.querySelectorAll(
-                    'img,svg,canvas,video,iframe,object,embed,input,button,[role="button"]'
-                )].some(element => {
-                    const rect = element.getBoundingClientRect();
-                    const style = getComputedStyle(element);
-                    return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
-                });
-                return !visibleControl;
-            })()
-        """.trimIndent()
 
         private val LINK_HIT_TYPES = setOf(
             WebView.HitTestResult.SRC_ANCHOR_TYPE, WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
