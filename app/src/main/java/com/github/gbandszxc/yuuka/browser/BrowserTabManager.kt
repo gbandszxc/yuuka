@@ -408,6 +408,7 @@ class BrowserTabManager(
     fun goHome(tabId: String) {
         val view = liveWebViews[tabId]?.webView
         view?.stopLoading()
+        view?.visibility = View.INVISIBLE
         updateTab(tabId) {
             it.copy(
                 canGoBack = !view?.url.isNullOrBlank(),
