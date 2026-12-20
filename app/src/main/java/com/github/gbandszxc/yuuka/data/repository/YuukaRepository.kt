@@ -1204,8 +1204,10 @@ class YuukaRepository(context: Context) {
     }
 
     private fun settingsToValueMap(settings: BrowserSettings): Map<String, String> =
-        buildMap(SETTING_SPECS.size + settings.wallpapers.size * 4) {
+        buildMap(SETTING_SPECS.size + 2 + settings.wallpapers.size * 4) {
             for (spec in SETTING_SPECS) put(spec.key, spec.write(settings))
+            put(KEY_STARTUP_MODE, settings.startupMode.name)
+            put(KEY_HOME_URL, settings.homeUrl)
             for ((slot, wall) in settings.wallpapers) {
                 put(KEY_HOME_WALLPAPER_FILE + slot.suffix, wall.fileName.orEmpty())
                 put(KEY_HOME_WALLPAPER_UPDATED_AT + slot.suffix, wall.updatedAt.toString())
