@@ -25,6 +25,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -404,11 +405,12 @@ private fun YuukaRootHost(
     var routeStack by remember { mutableStateOf<List<AppRoute>>(listOf(AppRoute.Browser)) }
     var routeTransitionDirection by remember { mutableIntStateOf(1) }
     val saveableStateHolder = rememberSaveableStateHolder()
+    fun routeStateKey(route: AppRoute) = route.toString()
 
     LaunchedEffect(navigateToBrowserTrigger) {
         if (navigateToBrowserTrigger > 0) {
             routeStack.drop(1).forEach {
-                saveableStateHolder.removeState(it::class.qualifiedName ?: it.toString())
+                saveableStateHolder.removeState(routeStateKey(it))
             }
             routeTransitionDirection = -1
             routeStack = listOf(AppRoute.Browser)
@@ -450,7 +452,7 @@ private fun YuukaRootHost(
         routeStack = when {
             route == AppRoute.Browser -> {
                 routeStack.drop(1).forEach {
-                    saveableStateHolder.removeState(it::class.qualifiedName ?: it.toString())
+                    saveableStateHolder.removeState(routeStateKey(it))
                 }
                 listOf(AppRoute.Browser)
             }
@@ -459,11 +461,11 @@ private fun YuukaRootHost(
         }
     }
 
-    fun popRoute() {
+    fun popRoute(animate: Boolean = true) {
         if (routeStack.size > 1) {
-            routeTransitionDirection = -1
+            routeTransitionDirection = if (animate) -1 else 0
             val popped = routeStack.last()
-            saveableStateHolder.removeState(popped::class.qualifiedName ?: popped.toString())
+            saveableStateHolder.removeState(routeStateKey(popped))
             routeStack = routeStack.dropLast(1)
         }
     }
@@ -514,8 +516,8 @@ private fun YuukaRootHost(
                 }
                 predictiveBackProgress = event.progress
             }
+            popRoute(animate = false)
             predictiveBackProgress = 0f
-            popRoute()
             predictiveBackPreview = null
         } catch (ce: CancellationException) {
             predictiveBackProgress = 0f
@@ -725,21 +727,7 @@ private fun YuukaRootHost(
                 )
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val progress = predictiveBackProgress
-                        val scale = if (routeStack.size > 1) 0.96f + progress * 0.04f else 1f
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = if (routeStack.size > 1) {
-                            -size.width * 0.04f * (1f - progress)
-                        } else {
-                            0f
-                        }
-                    },
-            ) {
+            Box(Modifier.fillMaxSize()) {
                 BrowserWorkspace(
                     state = workspaceState,
                     actions = workspaceActions,
@@ -747,56 +735,23 @@ private fun YuukaRootHost(
                 )
             }
 
-            AnimatedContent(
-                targetState = predictiveBackPreview ?: currentRoute,
-                transitionSpec = {
-                    val enterFrom = if (routeTransitionDirection > 0) 1 else -1
-                    val exitTo = -enterFrom
-                    if (targetState == AppRoute.Browser && routeTransitionDirection < 0) {
-                        EnterTransition.None togetherWith (fadeOut(motion.effectsTween(150)) + slideOutHorizontally(
-                            animationSpec = motion.spatialSpring<IntOffset>(),
-                            targetOffsetX = { exitTo * it / 2 },
-                        ) + scaleOut(
-                            animationSpec = motion.spatialSpring(),
-                            targetScale = 0.95f,
-                            transformOrigin = TransformOrigin.Center,
-                        ))
-                    } else {
-                        (fadeIn(motion.effectsTween(180)) + slideInHorizontally(
-                            animationSpec = motion.spatialSpring<IntOffset>(),
-                            initialOffsetX = { enterFrom * it / 2 },
-                        ) + scaleIn(
-                            animationSpec = motion.spatialSpring(),
-                            initialScale = 0.95f,
-                            transformOrigin = TransformOrigin.Center,
-                        )) togetherWith (fadeOut(motion.effectsTween(150)) + slideOutHorizontally(
-                            animationSpec = motion.spatialSpring<IntOffset>(),
-                            targetOffsetX = { exitTo * it / 2 },
-                        ) + scaleOut(
-                            animationSpec = motion.spatialSpring(),
-                            targetScale = 0.95f,
-                            transformOrigin = TransformOrigin.Center,
-                        ))
-                    }
-                },
-                label = "route-overlay",
-                modifier = Modifier.fillMaxSize(),
-            ) { route ->
-                if (route != AppRoute.Browser) {
-                    saveableStateHolder.SaveableStateProvider(route::class.qualifiedName ?: route.toString()) {
-                        val outgoing = predictiveBackPreview != null && route == currentRoute
-                        val backScale = if (outgoing) 1f - predictiveBackProgress * 0.06f else 1f
-                        val backAlpha = if (outgoing) 1f - predictiveBackProgress * 0.14f else 1f
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    scaleX = backScale
-                                    scaleY = backScale
-                                    alpha = backAlpha
-                                    translationX = if (outgoing) size.width * predictiveBackProgress else 0f
-                                },
-                        ) {
+            @Composable
+            fun RouteSurface(route: AppRoute, outgoing: Boolean) {
+                if (route == AppRoute.Browser) return
+                saveableStateHolder.SaveableStateProvider(routeStateKey(route)) {
+                    val backScale = if (outgoing) 1f - predictiveBackProgress * 0.04f else 1f
+                    val backAlpha = if (outgoing) 1f - predictiveBackProgress * 0.04f else 1f
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = backScale
+                                scaleY = backScale
+                                alpha = backAlpha
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                                translationX = if (outgoing) size.width * predictiveBackProgress else 0f
+                            },
+                    ) {
                         when (route) {
                             AppRoute.Browser -> Unit
 
@@ -1003,10 +958,55 @@ private fun YuukaRootHost(
                             )
                         }
                     }
-                    }
                 }
             }
 
+            if (predictiveBackPreview != null && predictiveBackPreview != currentRoute) {
+                Box(Modifier.fillMaxSize()) {
+                    RouteSurface(predictiveBackPreview!!, outgoing = false)
+                    RouteSurface(currentRoute, outgoing = true)
+                }
+            } else {
+                AnimatedContent(
+                    targetState = currentRoute,
+                    transitionSpec = {
+                        if (routeTransitionDirection == 0) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            val enterFrom = if (routeTransitionDirection > 0) 1 else -1
+                            val exitTo = -enterFrom
+                            if (targetState == AppRoute.Browser && routeTransitionDirection < 0) {
+                                EnterTransition.None togetherWith (fadeOut(motion.effectsTween(150)) + slideOutHorizontally(
+                                    animationSpec = motion.spatialSpring<IntOffset>(),
+                                    targetOffsetX = { exitTo * it / 2 },
+                                ) + scaleOut(
+                                    animationSpec = motion.spatialSpring(),
+                                    targetScale = 0.95f,
+                                    transformOrigin = TransformOrigin.Center,
+                                ))
+                            } else {
+                                (fadeIn(motion.effectsTween(180)) + slideInHorizontally(
+                                    animationSpec = motion.spatialSpring<IntOffset>(),
+                                    initialOffsetX = { enterFrom * it / 2 },
+                                ) + scaleIn(
+                                    animationSpec = motion.spatialSpring(),
+                                    initialScale = 0.95f,
+                                    transformOrigin = TransformOrigin.Center,
+                                )) togetherWith (fadeOut(motion.effectsTween(150)) + slideOutHorizontally(
+                                    animationSpec = motion.spatialSpring<IntOffset>(),
+                                    targetOffsetX = { exitTo * it / 2 },
+                                ) + scaleOut(
+                                    animationSpec = motion.spatialSpring(),
+                                    targetScale = 0.95f,
+                                    transformOrigin = TransformOrigin.Center,
+                                ))
+                            }
+                        }
+                    },
+                    label = "route-overlay",
+                    modifier = Modifier.fillMaxSize(),
+                ) { route -> RouteSurface(route, outgoing = false) }
+            }
             if (editingHome) androidx.compose.runtime.key(activeAccount.id, slot) {
                 HomeEditor(
                     state = workspaceState,

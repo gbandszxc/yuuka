@@ -120,8 +120,8 @@ fun BrowserMenuSheet(
     val blockedCount = tab?.blockedAdsCount ?: 0
     var showCustomizeDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    var sheetVisible by remember(visible, tab?.id) { mutableStateOf(visible) }
-    var closing by remember(visible, tab?.id) { mutableStateOf(false) }
+    var sheetVisible by remember(tab?.id) { mutableStateOf(visible) }
+    var closing by remember(tab?.id) { mutableStateOf(false) }
     LaunchedEffect(visible) {
         if (visible) {
             sheetVisible = true

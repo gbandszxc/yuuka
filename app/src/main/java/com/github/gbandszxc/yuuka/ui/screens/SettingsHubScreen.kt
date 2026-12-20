@@ -3,6 +3,7 @@ package com.github.gbandszxc.yuuka.ui.screens
 import androidx.annotation.StringRes
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -43,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -178,17 +180,26 @@ fun SettingsHubScreen(
     val showDetailOnly = isCompactWidth && category != null
     var showCredits by rememberSaveable { mutableStateOf(false) }
     var backProgress by remember { mutableFloatStateOf(0f) }
+    var suppressDetailTransition by remember { mutableStateOf(false) }
     PredictiveBackHandler(enabled = showCredits || showDetailOnly) { progress ->
         try {
             progress.collect { backProgress = it.progress }
             backProgress = 1f
-            if (showCredits) showCredits = false else selected = null
+            if (showCredits) {
+                showCredits = false
+            } else {
+                suppressDetailTransition = true
+                selected = null
+            }
         } catch (ce: CancellationException) {
             backProgress = 0f
             throw ce
         } finally {
             backProgress = 0f
         }
+    }
+    LaunchedEffect(category) {
+        if (suppressDetailTransition) suppressDetailTransition = false
     }
     if (showCredits) {
         Box(
@@ -244,6 +255,7 @@ fun SettingsHubScreen(
             isCompactWidth = isCompactWidth,
             category = category,
             backProgress = backProgress,
+            suppressDetailTransition = suppressDetailTransition,
             onSelect = { selected = it },
             modifier = Modifier.weight(1f),
             shortcuts = {
@@ -1208,6 +1220,7 @@ private fun SettingsPanes(
     isCompactWidth: Boolean,
     category: SettingsCategory?,
     backProgress: Float,
+    suppressDetailTransition: Boolean,
     onSelect: (SettingsCategory) -> Unit,
     modifier: Modifier,
     shortcuts: @Composable () -> Unit,
@@ -1222,15 +1235,19 @@ private fun SettingsPanes(
             AnimatedContent(
                 targetState = category,
                 transitionSpec = {
-                    val forward = initialState == null && targetState != null
-                    val enterFrom = if (forward) 1 else -1
-                    (fadeIn(motion.effectsTween(160)) + slideInHorizontally(
-                        animationSpec = motion.spatialSpring<IntOffset>(),
-                        initialOffsetX = { enterFrom * it / 2 },
-                    )) togetherWith (fadeOut(motion.effectsTween(140)) + slideOutHorizontally(
-                        animationSpec = motion.spatialSpring<IntOffset>(),
-                        targetOffsetX = { -enterFrom * it / 2 },
-                    ))
+                    if (suppressDetailTransition) {
+                        EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                    } else {
+                        val forward = initialState == null && targetState != null
+                        val enterFrom = if (forward) 1 else -1
+                        (fadeIn(motion.effectsTween(160)) + slideInHorizontally(
+                            animationSpec = motion.spatialSpring<IntOffset>(),
+                            initialOffsetX = { enterFrom * it / 2 },
+                        )) togetherWith (fadeOut(motion.effectsTween(140)) + slideOutHorizontally(
+                            animationSpec = motion.spatialSpring<IntOffset>(),
+                            targetOffsetX = { -enterFrom * it / 2 },
+                        ))
+                    }
                 },
                 modifier = Modifier.fillMaxSize(),
                 label = "settings-phone-pane",
