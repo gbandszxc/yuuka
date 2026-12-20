@@ -532,6 +532,12 @@ class YuukaRepository(context: Context) {
         }
     }
 
+    fun observeUserscriptSummaries(): Flow<List<com.github.gbandszxc.yuuka.data.db.UserscriptSummaryRow>> {
+        return activeAccountId.flatMapLatest { accountId ->
+            dbFor(accountId).userscriptDao().observeSummaries()
+        }
+    }
+
     fun observeUserscripts(): Flow<List<UserscriptEntity>> {
         return activeAccountId.flatMapLatest { accountId ->
             dbFor(accountId).userscriptDao().observeAll()
@@ -587,6 +593,13 @@ class YuukaRepository(context: Context) {
             .associate { it.key to it.valueJson }
     }
 
+    suspend fun getUserscriptValuesBatch(scriptIds: List<String>): Map<String, Map<String, String>> {
+        if (scriptIds.isEmpty()) return emptyMap()
+        return dbFor().userscriptValueDao().getByScripts(scriptIds)
+            .groupBy { it.scriptId }
+            .mapValues { (_, list) -> list.associate { it.key to it.valueJson } }
+    }
+
     suspend fun getUserscriptValue(scriptId: String, key: String): String? {
         return dbFor().userscriptValueDao().getValue(scriptId, key)?.valueJson
     }
@@ -617,6 +630,11 @@ class YuukaRepository(context: Context) {
 
     suspend fun getUserscriptResources(scriptId: String): List<UserscriptResourceEntity> {
         return dbFor().userscriptResourceDao().getByScript(scriptId)
+    }
+
+    suspend fun getUserscriptResourcesBatch(scriptIds: List<String>): Map<String, List<UserscriptResourceEntity>> {
+        if (scriptIds.isEmpty()) return emptyMap()
+        return dbFor().userscriptResourceDao().getByScripts(scriptIds).groupBy { it.scriptId }
     }
 
     suspend fun saveUserscriptResources(resources: List<UserscriptResourceEntity>) {

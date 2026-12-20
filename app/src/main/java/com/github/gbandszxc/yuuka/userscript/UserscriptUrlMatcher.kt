@@ -40,6 +40,54 @@ object UserscriptUrlMatcher {
             metadata.includes.any { matchIncludePattern(it, parsed) }
     }
 
+    fun originRulesFor(metadata: UserscriptMetadata): Set<String> {
+        if (metadata.matches.isEmpty() && metadata.includes.isEmpty()) return ALL_ORIGINS
+        val rules = LinkedHashSet<String>()
+        for (raw in metadata.matches) {
+            val pattern = raw.trim()
+            if (pattern.isEmpty()) continue
+            val derived = deriveOriginRulesFromMatch(pattern) ?: return ALL_ORIGINS
+            rules.addAll(derived)
+        }
+        for (raw in metadata.includes) {
+            val pattern = raw.trim()
+            if (pattern.isEmpty()) continue
+            val derived = deriveOriginRulesFromInclude(pattern) ?: return ALL_ORIGINS
+            rules.addAll(derived)
+        }
+        return rules.ifEmpty { ALL_ORIGINS }
+    }
+
+    private fun deriveOriginRulesFromMatch(pattern: String): List<String>? {
+        if (pattern == "<all_urls>") return null
+        val sep = pattern.indexOf("://")
+        if (sep <= 0) return null
+        val scheme = pattern.substring(0, sep).lowercase()
+        val rest = pattern.substring(sep + 3)
+        val slash = rest.indexOf('/')
+        if (slash < 0) return null
+        val authority = rest.substring(0, slash)
+        if (scheme == "file" || authority.isEmpty()) return null
+        val (rawHost, rawPort) = splitHostAndPort(authority) ?: return null
+        val host = rawHost.lowercase().trimEnd('.')
+        if (host.isEmpty() || host == "*" || (host.removePrefix("*.").contains('*'))) return null
+        if (rawPort == "*") return null
+        val portSuffix = rawPort?.let { if (it.toIntOrNull() != null) ":$it" else return null }.orEmpty()
+        val schemes = when (scheme) {
+            "*" -> listOf("http", "https")
+            "http", "https" -> listOf(scheme)
+            else -> return null
+        }
+        return schemes.map { "$it://$host$portSuffix" }
+    }
+
+    private fun deriveOriginRulesFromInclude(pattern: String): List<String>? {
+        if (pattern.startsWith('/') || ".tld" in pattern.lowercase()) return null
+        return deriveOriginRulesFromMatch(pattern)
+    }
+
+    private val ALL_ORIGINS = setOf("*")
+
     fun matchesMatchPattern(pattern: String, url: String): Boolean {
         val parsed = parseUrl(url) ?: return false
         return matchPattern(pattern, parsed)

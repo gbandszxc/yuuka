@@ -53,6 +53,21 @@ class UserscriptRuntimeBridge(
         AppLocale.userscriptLocaleTag(java.util.Locale.getDefault())
     },
 ) {
+    private class PreparedScript(
+        val id: String,
+        val origins: Set<String>,
+        val runnerJs: String,
+    )
+
+    private class SharedInjectionBundle(
+        val enabledScripts: List<InstalledUserscript>,
+        val scriptsJsonArray: JSONArray,
+        val bootstrapOrigins: Set<String>,
+        val runners: List<PreparedScript>,
+        val storage: JSONObject,
+        val bootstrapAsset: String,
+    )
+
     private class TabRuntime(
         val tabId: String,
         val accountId: String,
@@ -61,6 +76,7 @@ class UserscriptRuntimeBridge(
         val scriptHandlers: MutableList<ScriptHandler> = mutableListOf(),
         var storage: JSONObject = JSONObject(),
         var storageHandler: ScriptHandler? = null,
+        var bootstrapOrigins: Set<String> = emptySet(),
         val notificationKeys: ConcurrentHashMap<String, String> = ConcurrentHashMap(),
         val activeRequests: ConcurrentHashMap<String, Call> = ConcurrentHashMap(),
         val activeDownloads: ConcurrentHashMap<String, Job> = ConcurrentHashMap(),
@@ -114,91 +130,281 @@ class UserscriptRuntimeBridge(
         refreshScriptsForWebView(tabId, webView)
     }
 
+    fun refreshAllWebViews(targets: List<Pair<String, WebView>>) {
+        if (targets.isEmpty()) return
+        scope.launch {
+            val context = targets.first().second.context.applicationContext
+            val bundle = loadSharedBundle(context)
+            for ((tabId, webView) in targets) {
+                if (detachedWebViews.contains(webView)) continue
+                val runtime = runtimeFor(tabId, webView)
+                runtime.refreshJob?.cancel()
+                if (bundle.enabledScripts.isEmpty()) {
+                    clearMenuCommands(tabId)
+                }
+                installFromBundle(runtime, webView, bundle, applyNow = false)
+            }
+        }
+    }
+
     fun refreshScriptsForWebView(tabId: String, webView: WebView): Job {
         if (detachedWebViews.contains(webView)) return Job().apply { complete() }
         val runtime = runtimeFor(tabId, webView)
         runtime.refreshJob?.cancel()
 
         val job = scope.launch {
-            val bootstrapAsset = getBootstrapJs(webView.context.applicationContext)
-            val enabledScripts = store.getEnabledScripts()
-            if (enabledScripts.isEmpty()) {
+            val bundle = loadSharedBundle(webView.context.applicationContext)
+            if (bundle.enabledScripts.isEmpty()) {
                 clearMenuCommands(tabId)
             }
-            val notificationKeys = enabledScripts.associate { script ->
-                script.id to runtime.notificationKeys.getOrPut(script.id) { UUID.randomUUID().toString() }
-            }
-            val prepared = buildInjectionScripts(
-                notificationKeys = notificationKeys,
-                runtimeToken = runtime.runtimeToken,
-                bootstrapAsset = bootstrapAsset,
-                scripts = enabledScripts,
-            )
-
-            storageLock.withLock {
-                val storage = JSONObject()
-                for (script in enabledScripts) {
-                    val values = JSONObject()
-                    for ((key, raw) in store.getValues(script.id)) {
-                        values.put(key, runCatching { JSONTokener(raw).nextValue() }.getOrDefault(raw))
-                    }
-                    storage.put(script.id, values)
-                }
-                installScripts(runtime, webView, prepared, storage)
-            }
+            installFromBundle(runtime, webView, bundle, applyNow = true)
         }
         runtime.refreshJob = job
         return job
     }
 
-    private suspend fun installScripts(
+    private suspend fun loadSharedBundle(context: Context): SharedInjectionBundle {
+        val enabledScripts = store.getEnabledScripts()
+        if (enabledScripts.isEmpty()) {
+            return SharedInjectionBundle(
+                enabledScripts = emptyList(),
+                scriptsJsonArray = JSONArray(),
+                bootstrapOrigins = emptySet(),
+                runners = emptyList(),
+                storage = JSONObject(),
+                bootstrapAsset = "",
+            )
+        }
+        val bootstrapAsset = getBootstrapJs(context)
+        val ids = enabledScripts.map { it.id }
+        val resourcesByScript = store.getCachedResourcesBatch(ids)
+        val valuesByScript = store.getValuesBatch(ids)
+        val localeTag = localeTagProvider()
+
+        val scriptsJsonArray = JSONArray()
+        val runners = ArrayList<PreparedScript>(enabledScripts.size)
+        val bootstrapOrigins = LinkedHashSet<String>()
+        var bootstrapAll = false
+        val storage = JSONObject()
+
+        for (script in enabledScripts) {
+            val cached = resourcesByScript[script.id].orEmpty()
+            val requiresText = cached
+                .filter { it.kind == CachedUserscriptResource.KIND_REQUIRE }
+                .mapNotNull { it.contentText }
+
+            val resourceTexts = JSONObject()
+            val resourceDataUris = JSONObject()
+            val resourceMetaList = JSONArray()
+            for (item in cached) {
+                if (item.kind == CachedUserscriptResource.KIND_RESOURCE) {
+                    if (item.contentText != null) resourceTexts.put(item.name, item.contentText)
+                    if (item.dataUri != null) resourceDataUris.put(item.name, item.dataUri)
+                    resourceMetaList.put(
+                        JSONObject().apply {
+                            put("name", item.name)
+                            put("url", item.url)
+                            put("meta", item.url)
+                        },
+                    )
+                }
+            }
+
+            val meta = script.metadata
+            val origins = UserscriptUrlMatcher.originRulesFor(meta)
+            if ("*" in origins) bootstrapAll = true else bootstrapOrigins.addAll(origins)
+            scriptsJsonArray.put(
+                JSONObject().apply {
+                    put("id", script.id)
+                    put("name", meta.name)
+                    put("displayName", meta.displayName(localeTag))
+                    put("namespace", meta.namespace)
+                    put("version", meta.version)
+                    put("description", meta.description)
+                    put("author", meta.author)
+                    put("iconUrl", meta.iconUrl ?: JSONObject.NULL)
+                    put("homepageUrl", meta.homepageUrl ?: JSONObject.NULL)
+                    put("supportUrl", meta.supportUrl ?: JSONObject.NULL)
+                    put("updateUrl", meta.updateUrl ?: JSONObject.NULL)
+                    put("downloadUrl", meta.downloadUrl ?: JSONObject.NULL)
+                    put("matches", JSONArray(meta.matches))
+                    put("includes", JSONArray(meta.includes))
+                    put("excludes", JSONArray(meta.excludes))
+                    put("excludeMatches", JSONArray(meta.excludeMatches))
+                    put("grants", JSONArray(meta.grants))
+                    put("connects", JSONArray(meta.connects))
+                    put("resources", resourceMetaList)
+                    put("runAt", meta.runAt.wire)
+                    put("noFrames", meta.noFrames)
+                    put("metaHeaderText", meta.metaHeaderText)
+                    put("resourceTexts", resourceTexts)
+                    put("resourceDataUris", resourceDataUris)
+                },
+            )
+            val values = JSONObject()
+            for ((key, raw) in valuesByScript[script.id].orEmpty()) {
+                values.put(key, runCatching { JSONTokener(raw).nextValue() }.getOrDefault(raw))
+            }
+            storage.put(script.id, values)
+            runners.add(PreparedScript(script.id, origins, buildRunnerBody(script.id, requiresText, script.sourceCode)))
+        }
+
+        return SharedInjectionBundle(
+            enabledScripts = enabledScripts,
+            scriptsJsonArray = scriptsJsonArray,
+            bootstrapOrigins = if (bootstrapAll) ALL_ORIGINS else bootstrapOrigins,
+            runners = runners,
+            storage = storage,
+            bootstrapAsset = bootstrapAsset,
+        )
+    }
+
+    private suspend fun installFromBundle(
         runtime: TabRuntime,
         webView: WebView,
-        prepared: List<String>,
-        storage: JSONObject,
-    ) = withContext(Dispatchers.Main) {
-        if (
-            runtime.detached ||
-            runtime.accountId != activeAccountId.value ||
-            tabs[runtime.tabId] !== runtime ||
-            runtime.webViewRef.get() !== webView ||
-            detachedWebViews.contains(webView)
-        ) {
-            return@withContext
+        bundle: SharedInjectionBundle,
+        applyNow: Boolean,
+    ) = storageLock.withLock {
+        val clonedStorage = JSONObject(bundle.storage.toString())
+        val notificationKeys = bundle.enabledScripts.associate { script ->
+            script.id to runtime.notificationKeys.getOrPut(script.id) { UUID.randomUUID().toString() }
         }
-        runtime.scriptHandlers.forEach { runCatching { it.remove() } }
-        runtime.scriptHandlers.clear()
-
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            prepared.forEach { jsCode ->
-                val handler = WebViewCompat.addDocumentStartJavaScript(
-                    webView,
-                    jsCode,
-                    setOf("*"),
-                )
-                runtime.scriptHandlers.add(handler)
+        val supportsDocStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        val scriptsToInstall = ArrayList<Pair<String, Set<String>>>()
+        if (bundle.enabledScripts.isEmpty()) {
+            scriptsToInstall.add(buildBlobHookScript(runtime.runtimeToken) to ALL_ORIGINS)
+        } else {
+            val configJson = JSONObject().apply {
+                put("token", runtime.runtimeToken)
+                put("scripts", bundle.scriptsJsonArray)
+                put("notificationKeys", JSONObject(notificationKeys))
+            }.toString()
+            val bootstrapScript = buildString(configJson.length + bundle.bootstrapAsset.length + 96) {
+                append(";(function(){\nconst __YUUKA_RUNTIME_BOOTSTRAP__ = ")
+                append(configJson)
+                append(";\n")
+                append(bundle.bootstrapAsset)
+                append("\n})();")
+            }
+            if ("*" !in bundle.bootstrapOrigins) {
+                scriptsToInstall.add(buildBlobHookScript(runtime.runtimeToken) to ALL_ORIGINS)
+            }
+            scriptsToInstall.add(bootstrapScript to bundle.bootstrapOrigins)
+            for (runner in bundle.runners) {
+                scriptsToInstall.add(wrapRunnerScript(runtime.runtimeToken, runner.id, runner.runnerJs) to runner.origins)
             }
         }
 
-        runtime.storage = storage
-        val currentUrl = webView.url
-        if (!currentUrl.isNullOrBlank() && currentUrl != "about:blank") {
-            prepared.forEach { jsCode ->
-                webView.evaluateJavascript(jsCode, null)
+        withContext(Dispatchers.Main) {
+            if (
+                runtime.detached ||
+                runtime.accountId != activeAccountId.value ||
+                tabs[runtime.tabId] !== runtime ||
+                runtime.webViewRef.get() !== webView ||
+                detachedWebViews.contains(webView)
+            ) {
+                return@withContext
+            }
+            runtime.scriptHandlers.forEach { runCatching { it.remove() } }
+            runtime.scriptHandlers.clear()
+            runtime.bootstrapOrigins = bundle.bootstrapOrigins
+
+            if (supportsDocStart) {
+                for ((jsCode, origins) in scriptsToInstall) {
+                    val handler = WebViewCompat.addDocumentStartJavaScript(webView, jsCode, origins)
+                    runtime.scriptHandlers.add(handler)
+                }
+            }
+
+            runtime.storage = clonedStorage
+            val currentUrl = webView.url
+            if (applyNow && !currentUrl.isNullOrBlank() && currentUrl != "about:blank" && bundle.enabledScripts.isNotEmpty()) {
+                for ((jsCode, _) in scriptsToInstall) {
+                    webView.evaluateJavascript(jsCode, null)
+                }
+            }
+            if (bundle.enabledScripts.isNotEmpty()) {
+                updateStorageScript(runtime, webView, applyNow = applyNow)
+            } else {
+                runtime.storageHandler?.remove()
+                runtime.storageHandler = null
             }
         }
-        updateStorageScript(runtime, webView)
+    }
+
+    private fun buildBlobHookScript(runtimeToken: String): String {
+        val quotedToken = JSONObject.quote(runtimeToken)
+        return """
+            ;(function(){
+              if (window.__yuukaBlobHooked) return;
+              window.__yuukaBlobHooked = true;
+              const token = $quotedToken;
+              let c = 0;
+              function send(anchor) {
+                const href = anchor.getAttribute("href") || "";
+                if (!anchor.hasAttribute("download") || (!href.startsWith("blob:") && !href.startsWith("data:"))) return false;
+                const name = anchor.getAttribute("download") || "download";
+                const bridge = window.__yuukaGmBridge;
+                if (!bridge || typeof bridge.postMessage !== "function") return false;
+                const reqId = "blob_" + (++c);
+                if (href.startsWith("data:")) {
+                  bridge.postMessage(JSON.stringify({ token, type: "gm_download_blob", reqId, name, dataUrl: href }));
+                  return true;
+                }
+                fetch(href).then(r => r.blob()).then(b => new Promise((res, rej) => {
+                  const fr = new FileReader();
+                  fr.onload = () => res(String(fr.result || ""));
+                  fr.onerror = rej;
+                  fr.readAsDataURL(b);
+                })).then(dataUrl => {
+                  bridge.postMessage(JSON.stringify({ token, type: "gm_download_blob", reqId, name, dataUrl }));
+                }).catch(() => {});
+                return true;
+              }
+              const origClick = HTMLAnchorElement.prototype.click;
+              HTMLAnchorElement.prototype.click = function() {
+                if (send(this)) return;
+                return origClick.apply(this, arguments);
+              };
+              document.addEventListener("click", function(ev) {
+                if (ev.defaultPrevented) return;
+                const a = ev.target && ev.target.closest ? ev.target.closest("a[download]") : null;
+                if (a && send(a)) ev.preventDefault();
+              }, false);
+            })();
+        """.trimIndent()
     }
 
     private fun updateStorageScript(runtime: TabRuntime, webView: WebView, applyNow: Boolean = true) {
+        if (runtime.bootstrapOrigins.isEmpty()) return
         val stateKey = JSONObject.quote("__yuuka_state_" + runtime.runtimeToken)
         val storage = JSONObject.quote(runtime.storage.toString())
         val code = "window[Symbol.for($stateKey)]?.applyStorage(JSON.parse($storage));"
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             runtime.storageHandler?.remove()
-            runtime.storageHandler = WebViewCompat.addDocumentStartJavaScript(webView, code, setOf("*"))
+            runtime.storageHandler = WebViewCompat.addDocumentStartJavaScript(webView, code, runtime.bootstrapOrigins)
         }
         if (applyNow && !webView.url.isNullOrBlank() && webView.url != "about:blank") {
+            webView.evaluateJavascript(code, null)
+        }
+    }
+
+    private fun applyDeltaValue(runtime: TabRuntime, webView: WebView, scriptId: String, key: String, value: Any?) {
+        if (runtime.bootstrapOrigins.isEmpty()) return
+        val stateKey = JSONObject.quote("__yuuka_state_" + runtime.runtimeToken)
+        val qId = JSONObject.quote(scriptId)
+        val qKey = JSONObject.quote(key)
+        val hasVal = value != null
+        val qVal = if (hasVal) JSONObject.quote(value.toString()) else "null"
+        val isJsonStr = value is JSONObject || value is JSONArray
+        val valExpr = when {
+            !hasVal -> "undefined"
+            isJsonStr -> "JSON.parse($qVal)"
+            value is String -> JSONObject.quote(value)
+            else -> value.toString()
+        }
+        val code = "window[Symbol.for($stateKey)]?.applyValue?.($qId, $qKey, $hasVal, $valExpr);"
+        if (!webView.url.isNullOrBlank() && webView.url != "about:blank") {
             webView.evaluateJavascript(code, null)
         }
     }
@@ -259,110 +465,13 @@ class UserscriptRuntimeBridge(
         }
     }
 
-    private suspend fun buildInjectionScripts(
-        notificationKeys: Map<String, String>,
-        runtimeToken: String,
-        bootstrapAsset: String,
-        scripts: List<InstalledUserscript>,
-    ): List<String> {
-        val scriptsJsonArray = JSONArray()
-        val runnerWrappers = ArrayList<String>(scripts.size)
-
-        for (script in scripts) {
-            val cached = store.getCachedResources(script.id)
-
-            val requiresText = cached
-                .filter { it.kind == CachedUserscriptResource.KIND_REQUIRE }
-                .mapNotNull { it.contentText }
-
-            val resourceTexts = JSONObject()
-            val resourceDataUris = JSONObject()
-            val resourceMetaList = JSONArray()
-
-            for (item in cached) {
-                if (item.kind == CachedUserscriptResource.KIND_RESOURCE) {
-                    if (item.contentText != null) {
-                        resourceTexts.put(item.name, item.contentText)
-                    }
-                    if (item.dataUri != null) {
-                        resourceDataUris.put(item.name, item.dataUri)
-                    }
-                    resourceMetaList.put(
-                        JSONObject().apply {
-                            put("name", item.name)
-                            put("url", item.url)
-                            put("meta", item.url)
-                            put("content", item.contentText ?: "")
-                        },
-                    )
-                }
-            }
-
-            val meta = script.metadata
-            scriptsJsonArray.put(
-                JSONObject().apply {
-                    put("id", script.id)
-                    put("name", meta.name)
-                    put("displayName", meta.displayName(localeTagProvider()))
-                    put("namespace", meta.namespace)
-                    put("version", meta.version)
-                    put("description", meta.description)
-                    put("author", meta.author)
-                    put("iconUrl", meta.iconUrl ?: JSONObject.NULL)
-                    put("homepageUrl", meta.homepageUrl ?: JSONObject.NULL)
-                    put("supportUrl", meta.supportUrl ?: JSONObject.NULL)
-                    put("updateUrl", meta.updateUrl ?: JSONObject.NULL)
-                    put("downloadUrl", meta.downloadUrl ?: JSONObject.NULL)
-                    put("matches", JSONArray(meta.matches))
-                    put("includes", JSONArray(meta.includes))
-                    put("excludes", JSONArray(meta.excludes))
-                    put("excludeMatches", JSONArray(meta.excludeMatches))
-                    put("grants", JSONArray(meta.grants))
-                    put("connects", JSONArray(meta.connects))
-                    put("resources", resourceMetaList)
-                    put("runAt", meta.runAt.wire)
-                    put("noFrames", meta.noFrames)
-                    put("metaHeaderText", meta.metaHeaderText)
-                    put("resourceTexts", resourceTexts)
-                    put("resourceDataUris", resourceDataUris)
-                },
-            )
-
-            runnerWrappers.add(buildRunnerScript(runtimeToken, script.id, requiresText, script.sourceCode))
-        }
-
-        val configJson = JSONObject().apply {
-            put("token", runtimeToken)
-            put("scripts", scriptsJsonArray)
-            put("notificationKeys", JSONObject(notificationKeys))
-        }.toString()
-
-        val bootstrapScript = buildString(configJson.length + bootstrapAsset.length + 96) {
-            append(";(function(){\nconst __YUUKA_RUNTIME_BOOTSTRAP__ = ")
-            append(configJson)
-            append(";\n")
-            append(bootstrapAsset)
-            append("\n})();")
-        }
-
-        return buildList(1 + runnerWrappers.size) {
-            add(bootstrapScript)
-            addAll(runnerWrappers)
-        }
-    }
-
-    // Compiling each script as a native ScriptHandler function avoids eval/new Function CSP rejections.
-    private fun buildRunnerScript(
-        runtimeToken: String,
+    private fun buildRunnerBody(
         scriptId: String,
         requiresText: List<String>,
         sourceCode: String,
     ): String {
-        val safeSourceName = scriptId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        val quotedToken = JSONObject.quote(runtimeToken)
-        val quotedId = JSONObject.quote(scriptId)
+        val safeSourceName = scriptId.replace(SAFE_SOURCE_NAME_REGEX, "_")
         return buildString {
-            append(";(function(){\n")
             append("const fn = function(GM_info, GM_getValue, GM_setValue, GM_deleteValue, GM_listValues, ")
             append("GM_addValueChangeListener, GM_removeValueChangeListener, GM_xmlhttpRequest, GM_download, ")
             append("GM_addStyle, GM_addElement, GM_getResourceText, GM_getResourceURL, GM_registerMenuCommand, ")
@@ -377,6 +486,16 @@ class UserscriptRuntimeBridge(
             append(safeSourceName)
             append(".user.js\n")
             append("};\n")
+        }
+    }
+
+    // Compiling each script as a native ScriptHandler function avoids eval/new Function CSP rejections.
+    private fun wrapRunnerScript(runtimeToken: String, scriptId: String, body: String): String {
+        val quotedToken = JSONObject.quote(runtimeToken)
+        val quotedId = JSONObject.quote(scriptId)
+        return buildString(body.length + 180) {
+            append(";(function(){\n")
+            append(body)
             append("const reg = window[Symbol.for(\"__yuuka_reg_\" + ")
             append(quotedToken)
             append(")];\n")
@@ -416,8 +535,9 @@ class UserscriptRuntimeBridge(
                             if (tab.detached || tab.accountId != runtime.accountId) continue
                             val webView = tab.webViewRef.get() ?: continue
                             val values = tab.storage.optJSONObject(scriptId) ?: continue
-                            values.put(key, value)
-                            updateStorageScript(tab, webView, applyNow = tab !== runtime)
+                            if (raw == null) values.remove(key) else values.put(key, value)
+                            updateStorageScript(tab, webView, applyNow = false)
+                            if (tab !== runtime) applyDeltaValue(tab, webView, scriptId, key, value)
                         }
                         if (raw == null) store.deleteValue(scriptId, key) else store.setValue(scriptId, key, raw)
                     }
@@ -873,6 +993,8 @@ class UserscriptRuntimeBridge(
 
     companion object {
         const val BRIDGE_NAME = "__yuukaGmBridge"
+        private val ALL_ORIGINS = setOf("*")
+        private val SAFE_SOURCE_NAME_REGEX = Regex("[^a-zA-Z0-9._-]")
         private const val MAX_GM_XHR_BYTES = 24L * 1024L * 1024L
         private const val BOOTSTRAP_ASSET_NAME = "userscript_bootstrap.js"
         private const val DEFAULT_USER_AGENT =

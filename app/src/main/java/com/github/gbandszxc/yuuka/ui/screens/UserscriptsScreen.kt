@@ -98,6 +98,7 @@ fun UserscriptsScreen(
     onInterval: (ScriptCheckInterval) -> Unit,
     onCheck: suspend (String?) -> Int,
     installer: UserscriptInstaller,
+    onLoadSource: suspend (scriptId: String) -> String? = { null },
     onToggleEnabled: suspend (scriptId: String, enabled: Boolean) -> Unit,
     onOpenSource: (String) -> Unit,
     onDeleteScript: suspend (scriptId: String) -> Unit,
@@ -503,6 +504,7 @@ fun UserscriptsScreen(
         UserscriptEditorDialog(
             script = scriptToEdit,
             installer = installer,
+            onLoadSource = onLoadSource,
             onDismiss = { editingScript = null },
             onSaved = {
                 editingScript = null
@@ -756,6 +758,7 @@ fun UserscriptInstallDialog(
 private fun UserscriptEditorDialog(
     script: InstalledUserscript,
     installer: UserscriptInstaller,
+    onLoadSource: suspend (scriptId: String) -> String?,
     onDismiss: () -> Unit,
     onSaved: () -> Unit,
 ) {
@@ -764,8 +767,16 @@ private fun UserscriptEditorDialog(
     val localeTag = currentUserscriptLocaleTag()
     val scope = rememberCoroutineScope()
     var code by remember(script.id) { mutableStateOf(script.sourceCode) }
+    var isLoadingCode by remember(script.id) { mutableStateOf(script.sourceCode.isEmpty()) }
     var isSaving by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(script.id) {
+        if (code.isEmpty()) {
+            code = onLoadSource(script.id).orEmpty()
+            isLoadingCode = false
+        }
+    }
 
     Dialog(
         onDismissRequest = { if (!isSaving) onDismiss() },

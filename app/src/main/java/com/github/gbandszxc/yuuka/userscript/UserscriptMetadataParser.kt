@@ -10,20 +10,34 @@ object UserscriptMetadataParser {
     private val tokenSplitRegex = Regex("(?<=\\d)(?=\\D)|(?<=\\D)(?=\\d)")
 
     fun parse(sourceCode: String): UserscriptMetadata? {
-        val normalized = sourceCode
-            .removePrefix("\uFEFF")
-            .replace("\r\n", "\n")
-            .replace('\r', '\n')
-        val lines = normalized.split('\n')
+        val len = sourceCode.length
+        var pos = if (len > 0 && sourceCode[0] == '\uFEFF') 1 else 0
+        var headerStart = -1
+        var headerEnd = -1
+        val headerLines = mutableListOf<String>()
 
-        val startIndex = lines.indexOfFirst { headerStartRegex.matches(it) }
-        if (startIndex < 0) return null
+        while (pos < len) {
+            val nl = sourceCode.indexOf('\n', pos)
+            val lineEnd = if (nl < 0) len else nl
+            val trimmedEnd = if (lineEnd > pos && sourceCode[lineEnd - 1] == '\r') lineEnd - 1 else lineEnd
+            val line = sourceCode.substring(pos, trimmedEnd)
+            pos = if (nl < 0) len else nl + 1
 
-        val endRelativeIndex = lines.drop(startIndex + 1).indexOfFirst { headerEndRegex.matches(it) }
-        if (endRelativeIndex < 0) return null
-        val endIndex = startIndex + 1 + endRelativeIndex
+            if (headerStart < 0) {
+                if (headerStartRegex.matches(line)) {
+                    headerStart = headerLines.size
+                    headerLines.add(line)
+                }
+            } else {
+                headerLines.add(line)
+                if (headerEndRegex.matches(line)) {
+                    headerEnd = headerLines.lastIndex
+                    break
+                }
+            }
+        }
+        if (headerStart < 0 || headerEnd < 0) return null
 
-        val headerLines = lines.subList(startIndex, endIndex + 1)
         val metaHeaderText = headerLines.joinToString("\n")
 
         var name = ""
@@ -50,8 +64,8 @@ object UserscriptMetadataParser {
         var runAt = UserscriptRunAt.DocumentIdle
         var noFrames = false
 
-        for (i in (startIndex + 1) until endIndex) {
-            val match = tagLineRegex.matchEntire(lines[i]) ?: continue
+        for (i in 1 until headerEnd) {
+            val match = tagLineRegex.matchEntire(headerLines[i]) ?: continue
             val rawKey = match.groupValues[1].trim()
             val value = match.groupValues[2].trim()
             val keyLower = rawKey.lowercase()

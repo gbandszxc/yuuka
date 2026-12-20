@@ -59,12 +59,16 @@ class DownloadCoordinator(
         val loaded = persistenceSink?.loadDownloads(owner).orEmpty()
         val live = _downloads.value.filter { it.isActive || it.accountId == owner }
         val ids = live.mapTo(hashSetOf()) { it.id }
+        val interrupted = mutableListOf<DownloadRecord>()
         val persisted = loaded.filterNot { it.id in ids }.map { record ->
             if (!record.isActive) record else record.copy(
                 status = DownloadStatus.Failed,
                 errorMessage = context.getString(R.string.download_error_interrupted),
                 updatedAtMs = System.currentTimeMillis(),
-            ).also { persistenceSink?.upsertDownload(it) }
+            ).also { interrupted.add(it) }
+        }
+        if (interrupted.isNotEmpty()) {
+            interrupted.forEach { persistenceSink?.upsertDownload(it) }
         }
         if (owner == account()) _downloads.update { current ->
             val retained = current.filter { it.isActive || it.accountId == owner }
@@ -178,17 +182,29 @@ class DownloadCoordinator(
     }
 
     fun cancelDownload(id: String): Job? {
-        cancelledIds += id
-        activeCalls.remove(id)?.cancel()
-        activeJobs.remove(id)?.cancel()
-        val existing = _downloads.value.firstOrNull { it.id == id && it.isActive } ?: return null
+        val existing = _downloads.value.firstOrNull { it.id == id && it.isActive }
+        val activeCall = activeCalls.remove(id)
+        val activeJob = activeJobs.remove(id)
+        if (activeCall != null || activeJob != null || existing != null) {
+            cancelledIds += id
+        }
+        activeCall?.cancel()
+        activeJob?.cancel()
+        if (existing == null) {
+            cancelledIds.remove(id)
+            return null
+        }
         val updated = existing.copy(status = DownloadStatus.Cancelled, updatedAtMs = System.currentTimeMillis())
         if (updated.incognito) {
             _downloads.update { records -> records.filterNot { it.id == id } }
+            cancelledIds.remove(id)
             return null
         }
         upsertRecordInMemory(updated)
-        return scope.launch { persistenceSink?.upsertDownload(updated) }
+        return scope.launch {
+            persistenceSink?.upsertDownload(updated)
+            cancelledIds.remove(id)
+        }
     }
 
     internal fun forgetFinishedRecords(ids: Set<String>) {

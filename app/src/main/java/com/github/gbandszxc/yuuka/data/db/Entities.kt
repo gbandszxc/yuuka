@@ -73,6 +73,34 @@ data class QuickDialEntity(
     val favicon: String? = null,
 )
 
+data class UserscriptSummaryRow(
+    val id: String,
+    val name: String,
+    val namespace: String,
+    val version: String,
+    val description: String,
+    val author: String,
+    val iconUrl: String?,
+    val homepageUrl: String?,
+    val supportUrl: String?,
+    val updateUrl: String?,
+    val downloadUrl: String?,
+    val matchesJson: String,
+    val includesJson: String,
+    val excludesJson: String,
+    val excludeMatchesJson: String,
+    val grantsJson: String,
+    val connectsJson: String,
+    val requiresJson: String,
+    val resourcesJson: String,
+    val runAt: String,
+    val noFrames: Boolean,
+    val enabled: Boolean,
+    val installedAt: Long,
+    val updatedAt: Long,
+    val headerSnippet: String,
+)
+
 @Entity(tableName = "userscripts")
 data class UserscriptEntity(
     @PrimaryKey val id: String,

@@ -126,7 +126,13 @@
     };
   }
 
+  const globRegexCache = new Map();
+  const literalRegexCache = new Map();
+
   function globToRegex(glob, expandTld) {
+    const cacheKey = (expandTld ? "1:" : "0:") + glob;
+    const cached = globRegexCache.get(cacheKey);
+    if (cached) return cached;
     let out = "^";
     let i = 0;
     while (i < glob.length) {
@@ -149,7 +155,9 @@
       i++;
     }
     out += "$";
-    return new RegExp(out);
+    const re = new RegExp(out);
+    if (globRegexCache.size < 512) globRegexCache.set(cacheKey, re);
+    return re;
   }
 
   function matchPattern(rawPattern, parsedUrl) {
@@ -198,6 +206,7 @@
   }
 
   function parseRegexLiteral(literal) {
+    if (literalRegexCache.has(literal)) return literalRegexCache.get(literal);
     let closingSlash = -1;
     for (let i = literal.length - 1; i >= 1; i--) {
       if (literal[i] === "/") {
@@ -217,7 +226,9 @@
     const body = literal.slice(1, closingSlash);
     const flags = literal.slice(closingSlash + 1).replace(/[gy]/g, "");
     try {
-      return new RegExp(body, flags);
+      const re = new RegExp(body, flags);
+      if (literalRegexCache.size < 256) literalRegexCache.set(literal, re);
+      return re;
     } catch (_) {
       return null;
     }
@@ -906,7 +917,7 @@
           readyTarget.appendChild(style);
         }
       });
-      obs.observe(document, { childList: true, subtree: true });
+      obs.observe(document, { childList: true });
     }
     return style;
   }
@@ -945,7 +956,7 @@
           readyTarget.appendChild(el);
         }
       });
-      obs.observe(document, { childList: true, subtree: true });
+      obs.observe(document, { childList: true });
     }
     return el;
   }
@@ -1139,7 +1150,9 @@
         includes: Array.isArray(script.includes) ? script.includes.slice() : [],
         excludes: Array.isArray(script.excludes) ? script.excludes.slice() : [],
         grants: Array.isArray(script.grants) ? script.grants.slice() : [],
-        resources: Array.isArray(script.resources) ? script.resources.slice() : [],
+        resources: Array.isArray(script.resources)
+          ? script.resources.map((r) => ({ name: r.name, url: r.url, meta: r.meta, content: resTexts[r.name] || "" }))
+          : [],
         "run-at": script.runAt || "document-idle",
         noframes: Boolean(script.noFrames),
       },
@@ -1282,7 +1295,9 @@
         }
       }
     });
-    obs.observe(document.documentElement || document, { childList: true, subtree: true });
+    const root = document.documentElement || document;
+    obs.observe(root, { childList: true });
+    document.addEventListener("DOMContentLoaded", function () { obs.disconnect(); }, { once: true });
   }
 
   function hookDomLifecycle(runtime) {
@@ -1340,6 +1355,18 @@
       runtime.scriptsById.delete(existingId);
     }
   }
+
+  runtime.applyValue = function (id, key, hasValue, value) {
+    let kv = runtime.kvByScript.get(id);
+    if (!kv) {
+      kv = Object.create(null);
+      runtime.kvByScript.set(id, kv);
+    }
+    const old = kv[key];
+    if (hasValue) kv[key] = value;
+    else delete kv[key];
+    notifyListeners(runtime.listenersByScript.get(id), key, old, hasValue ? value : undefined, true);
+  };
 
   runtime.applyStorage = function (storage) {
     for (const [id, values] of Object.entries(storage)) {

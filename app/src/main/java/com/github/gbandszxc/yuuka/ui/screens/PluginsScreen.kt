@@ -214,18 +214,23 @@ private fun AdBlockSettings(
     val colors = LocalYuukaColors.current
     val context = LocalContext.current
     val tooManyRulesMessage = stringResource(R.string.adblock_error_too_many_rules)
-    val initialBlocked = remember(plugin.configJson) {
-        extractJsonStringList(plugin.configJson, "customDomains", "blockedDomains").joinToString("\n")
+    val parsedConfig by androidx.compose.runtime.produceState(
+        initialValue = Triple("", "", emptySet<String>()),
+        key1 = plugin.configJson,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val obj = runCatching { JSONObject(plugin.configJson.ifBlank { "{}" }) }.getOrNull()
+            val blocked = obj?.let { extractJsonStringList(it, "customDomains", "blockedDomains").joinToString("\n") }.orEmpty()
+            val allowed = obj?.let { extractJsonStringList(it, "allowDomains", "whitelist").joinToString("\n") }.orEmpty()
+            val subs = obj?.let { extractJsonStringList(it, "subscriptions").toSet() }.orEmpty()
+            Triple(blocked, allowed, subs)
+        }
     }
-    val initialAllowed = remember(plugin.configJson) {
-        extractJsonStringList(plugin.configJson, "allowDomains", "whitelist").joinToString("\n")
-    }
-    var customDomainsText by remember(plugin.configJson) { mutableStateOf(initialBlocked) }
-    var allowDomainsText by remember(plugin.configJson) { mutableStateOf(initialAllowed) }
+    var customDomainsText by remember(plugin.configJson, parsedConfig.first) { mutableStateOf(parsedConfig.first) }
+    var allowDomainsText by remember(plugin.configJson, parsedConfig.second) { mutableStateOf(parsedConfig.second) }
 
     val scope = rememberCoroutineScope()
-    val saved = remember(plugin.configJson) { extractJsonStringList(plugin.configJson, "subscriptions").toSet() }
-    var selected by remember { mutableStateOf(saved) }
+    var selected by remember(plugin.configJson, parsedConfig.third) { mutableStateOf(parsedConfig.third) }
     var saving by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().yuukaCanvasBackdrop()) {
         GlassTopBar(stringResource(R.string.plugin_adblock), onBack = onDismiss)
@@ -405,13 +410,16 @@ private fun pluginIcon(iconKey: String): ImageVector = when (iconKey) {
     else -> YuukaIcons.Plugin
 }
 
-private fun extractJsonStringList(configJson: String, vararg keys: String): List<String> = runCatching {
-    val obj = JSONObject(configJson.ifBlank { "{}" })
+private fun extractJsonStringList(obj: JSONObject, vararg keys: String): List<String> {
     for (key in keys) {
         val arr = obj.optJSONArray(key) ?: continue
-        return@runCatching List(arr.length()) { idx -> arr.optString(idx) }.filter { it.isNotBlank() }
+        return List(arr.length()) { idx -> arr.optString(idx) }.filter { it.isNotBlank() }
     }
-    emptyList()
+    return emptyList()
+}
+
+private fun extractJsonStringList(configJson: String, vararg keys: String): List<String> = runCatching {
+    extractJsonStringList(JSONObject(configJson.ifBlank { "{}" }), *keys)
 }.getOrDefault(emptyList())
 
 private fun splitDomainLines(raw: String): List<String> = raw

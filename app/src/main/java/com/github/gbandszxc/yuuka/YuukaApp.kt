@@ -63,7 +63,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import com.github.gbandszxc.yuuka.userscript.ScriptUpdateWorker
 import android.content.ComponentCallbacks2
@@ -180,6 +182,9 @@ class YuukaApp : Application() {
             override suspend fun getValues(scriptId: String): Map<String, String> =
                 repository.getUserscriptValues(scriptId)
 
+            override suspend fun getValuesBatch(scriptIds: List<String>): Map<String, Map<String, String>> =
+                repository.getUserscriptValuesBatch(scriptIds)
+
             override suspend fun setValue(scriptId: String, key: String, valueJson: String) {
                 repository.setUserscriptValue(scriptId, key, valueJson)
             }
@@ -198,6 +203,23 @@ class YuukaApp : Application() {
                         contentText = it.contentText,
                         dataUri = it.dataUri,
                     )
+                }
+            }
+
+            override suspend fun getCachedResourcesBatch(
+                scriptIds: List<String>,
+            ): Map<String, List<CachedUserscriptResource>> {
+                return repository.getUserscriptResourcesBatch(scriptIds).mapValues { (_, list) ->
+                    list.map {
+                        CachedUserscriptResource(
+                            scriptId = it.scriptId,
+                            name = it.name,
+                            url = it.url,
+                            kind = it.kind,
+                            contentText = it.contentText,
+                            dataUri = it.dataUri,
+                        )
+                    }
                 }
             }
 
@@ -428,7 +450,6 @@ class YuukaApp : Application() {
             }
 
             override fun onDocumentStart(tabId: String, webView: WebView, url: String) {
-                userscriptRuntimeBridge.onPageStarted(tabId)
             }
 
             override fun onDocumentEnd(tabId: String, webView: WebView, url: String) {
@@ -524,17 +545,18 @@ class YuukaApp : Application() {
         }
 
         appScope.launch {
-            repository.observeUserscripts()
+            repository.observeUserscriptSummaries()
                 .distinctUntilChanged()
+                .flowOn(Dispatchers.Default)
                 .collect { scripts ->
                     val locale = AppLocale.userscriptLocaleTag(AppLocale.activeLocale(this@YuukaApp))
                     val names = scripts.filter { it.enabled }.associate { it.id to it.toInstalledUserscript().metadata.displayName(locale) }
-                    mainHandler.post {
+                    val targets = mutableListOf<Pair<String, WebView>>()
+                    withContext(Dispatchers.Main.immediate) {
                         notifications.scriptNames = names
-                        tabManager.forEachLiveWebView { tabId, webView ->
-                            userscriptRuntimeBridge.refreshScriptsForWebView(tabId, webView)
-                        }
+                        tabManager.forEachLiveWebView { tabId, webView -> targets.add(tabId to webView) }
                     }
+                    userscriptRuntimeBridge.refreshAllWebViews(targets)
                 }
         }
 
@@ -561,11 +583,20 @@ class YuukaApp : Application() {
 
         appScope.launch(Dispatchers.Main) {
             val startupMode = repository.settings.map { it.startupMode }.distinctUntilChanged()
-            combine(tabManager.tabs, tabManager.activeTabId, startupMode) { _, _, mode ->
+            @OptIn(kotlinx.coroutines.FlowPreview::class)
+            combine(
+                tabManager.tabs.map { list ->
+                    list.filterNot { it.isIncognito }.map { tab ->
+                        listOf(tab.id, tab.url, tab.title, tab.isHome, tab.group.name, tab.isDesktopUa, tab.openerTabId)
+                    }
+                }.distinctUntilChanged(),
+                tabManager.activeTabId,
+                startupMode,
+            ) { _, _, mode ->
                 if (tabManager.tabs.value.isEmpty() || mode != StartupMode.Restore) null
-                else tabManager.activeAccountId to tabManager.regularSession()
-            }.distinctUntilChanged().collect { session ->
-                if (session != null) saveSession(session.first, session.second)
+                else tabManager.activeAccountId
+            }.debounce(500L).collect { account ->
+                if (account != null) saveSession(account, tabManager.regularSession())
             }
         }
         appScope.launch {
@@ -772,6 +803,42 @@ class YuukaApp : Application() {
         }
         return deleted
     }
+}
+
+internal fun com.github.gbandszxc.yuuka.data.db.UserscriptSummaryRow.toInstalledUserscript(): InstalledUserscript {
+    val reparsed = UserscriptMetadataParser.parse(headerSnippet)
+    return InstalledUserscript(
+        id = id,
+        metadata = UserscriptMetadata(
+            id = id,
+            name = name,
+            localizedNames = reparsed?.localizedNames.orEmpty(),
+            namespace = namespace,
+            version = version,
+            description = description,
+            author = author,
+            iconUrl = iconUrl,
+            homepageUrl = homepageUrl,
+            supportUrl = supportUrl,
+            updateUrl = updateUrl,
+            downloadUrl = downloadUrl,
+            matches = parseJsonArrayStrings(matchesJson),
+            includes = parseJsonArrayStrings(includesJson),
+            excludes = parseJsonArrayStrings(excludesJson),
+            excludeMatches = parseJsonArrayStrings(excludeMatchesJson),
+            grants = parseJsonArrayStrings(grantsJson),
+            connects = parseJsonArrayStrings(connectsJson),
+            requires = parseJsonArrayStrings(requiresJson),
+            resources = parseUserscriptResources(resourcesJson),
+            runAt = UserscriptRunAt.fromWire(runAt),
+            noFrames = noFrames,
+            metaHeaderText = reparsed?.metaHeaderText.orEmpty(),
+        ),
+        sourceCode = "",
+        enabled = enabled,
+        installedAt = installedAt,
+        updatedAt = updatedAt,
+    )
 }
 
 internal fun UserscriptEntity.toInstalledUserscript(): InstalledUserscript {

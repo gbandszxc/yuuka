@@ -247,6 +247,20 @@ interface QuickDialDao {
 
 @Dao
 interface UserscriptDao {
+    @Query(
+        """
+        SELECT id, name, namespace, version, description, author, iconUrl, homepageUrl, supportUrl,
+               updateUrl, downloadUrl, matchesJson, includesJson, excludesJson, excludeMatchesJson,
+               grantsJson, connectsJson, requiresJson, resourcesJson, runAt, noFrames, enabled,
+               installedAt, updatedAt,
+               CASE WHEN instr(sourceCode, '==/UserScript==') > 0
+                    THEN substr(sourceCode, 1, instr(sourceCode, '==/UserScript==') + 20)
+                    ELSE substr(sourceCode, 1, 4096) END AS headerSnippet
+        FROM userscripts ORDER BY installedAt DESC
+        """,
+    )
+    fun observeSummaries(): Flow<List<UserscriptSummaryRow>>
+
     @Query("SELECT * FROM userscripts ORDER BY installedAt DESC")
     fun observeAll(): Flow<List<UserscriptEntity>>
 
@@ -295,6 +309,9 @@ interface UserscriptValueDao {
     @Query("SELECT * FROM userscript_values WHERE scriptId = :scriptId")
     suspend fun getByScript(scriptId: String): List<UserscriptValueEntity>
 
+    @Query("SELECT * FROM userscript_values WHERE scriptId IN (:scriptIds)")
+    suspend fun getByScripts(scriptIds: List<String>): List<UserscriptValueEntity>
+
     @Query("SELECT * FROM userscript_values WHERE scriptId = :scriptId AND `key` = :key LIMIT 1")
     suspend fun getValue(scriptId: String, key: String): UserscriptValueEntity?
 
@@ -318,6 +335,9 @@ interface UserscriptResourceDao {
 
     @Query("SELECT * FROM userscript_resources WHERE scriptId = :scriptId")
     suspend fun getByScript(scriptId: String): List<UserscriptResourceEntity>
+
+    @Query("SELECT * FROM userscript_resources WHERE scriptId IN (:scriptIds)")
+    suspend fun getByScripts(scriptIds: List<String>): List<UserscriptResourceEntity>
 
     @Query("SELECT * FROM userscript_resources WHERE scriptId = :scriptId AND kind = :kind AND name = :name LIMIT 1")
     suspend fun getResource(scriptId: String, kind: String, name: String): UserscriptResourceEntity?

@@ -41,8 +41,14 @@ class AdBlockPlugin(
     private var cachedConfig = ParsedConfig("{}", emptySet(), emptySet())
 
     fun trimMemory() {
-        loadedBaseHosts = null
-        cachedConfig = ParsedConfig("{}", emptySet(), emptySet())
+        synchronized(this) {
+            loadedBaseHosts = null
+            cachedConfig = ParsedConfig("{}", emptySet(), emptySet())
+        }
+    }
+
+    fun updateConfig(configJson: String) {
+        parseConfig(configJson)
     }
 
     private fun baseHosts(): Set<String> {
@@ -77,19 +83,21 @@ class AdBlockPlugin(
 
     private fun parseConfig(configJson: String): ParsedConfig {
         val current = cachedConfig
-        if (current.rawJson == configJson) return current
-        val parsed = runCatching {
-            val obj = JSONObject(configJson.ifBlank { "{}" })
-            ParsedConfig(
-                rawJson = configJson,
-                customBlockHosts = extractDomainSet(obj, "customDomains", "blockedDomains", "subscribedDomains"),
-                allowHosts = extractDomainSet(obj, "allowDomains", "whitelist"),
-            )
-        }.getOrElse {
-            ParsedConfig(configJson, emptySet(), emptySet())
+        if (current.rawJson === configJson || current.rawJson == configJson) return current
+        return synchronized(this) {
+            val recheck = cachedConfig
+            if (recheck.rawJson === configJson || recheck.rawJson == configJson) return@synchronized recheck
+            runCatching {
+                val obj = JSONObject(configJson.ifBlank { "{}" })
+                ParsedConfig(
+                    rawJson = configJson,
+                    customBlockHosts = extractDomainSet(obj, "customDomains", "blockedDomains", "subscribedDomains"),
+                    allowHosts = extractDomainSet(obj, "allowDomains", "whitelist"),
+                )
+            }.getOrElse {
+                ParsedConfig(configJson, emptySet(), emptySet())
+            }.also { cachedConfig = it }
         }
-        cachedConfig = parsed
-        return parsed
     }
 
     companion object {
@@ -157,9 +165,6 @@ class ReaderPlugin : YuukaPlugin {
     override val iconKey: String = "article"
     override val hasSettings: Boolean = false
     override val defaultEnabled: Boolean = false
-
-    override fun documentEndJs(configJson: String): String =
-        "window.__yuukaExtractReaderArticle = function() { return $EXTRACT_EXPRESSION_JS; };"
 
     companion object {
         val EXTRACT_EXPRESSION_JS: String = """
@@ -389,8 +394,6 @@ class WebDarkPlugin : YuukaPlugin {
 
     override fun documentStartJs(configJson: String): String = DARK_SCRIPT
 
-    override fun documentEndJs(configJson: String): String = DARK_SCRIPT
-
     companion object {
         private val DARK_SCRIPT = """
             (function() {
@@ -439,8 +442,6 @@ class UnlockCopyZoomPlugin : YuukaPlugin {
     override val defaultEnabled: Boolean = false
 
     override fun documentStartJs(configJson: String): String = UNLOCK_SCRIPT
-
-    override fun documentEndJs(configJson: String): String = UNLOCK_SCRIPT
 
     companion object {
         // Excludes button/[role=button] so userscript floating button long-press interactions stay intact.

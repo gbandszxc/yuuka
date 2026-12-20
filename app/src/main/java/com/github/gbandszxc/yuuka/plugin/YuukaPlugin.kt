@@ -90,12 +90,13 @@ class PluginHost(
     var onMediaSniffedListener: ((SniffedMediaCandidate) -> Unit)? = null
 
     private val adBlockPlugin = AdBlockPlugin(adBlockHostsProvider)
+    private val mediaSnifferPlugin = MediaSnifferPlugin { candidate -> onMediaSniffedListener?.invoke(candidate) }
 
     val plugins: List<YuukaPlugin> = listOf(
         adBlockPlugin,
         ReaderPlugin(),
         DevToolsPlugin(),
-        MediaSnifferPlugin { candidate -> onMediaSniffedListener?.invoke(candidate) },
+        mediaSnifferPlugin,
         WebDarkPlugin(),
         UnlockCopyZoomPlugin(),
         AppLinkGuardPlugin(),
@@ -125,6 +126,9 @@ class PluginHost(
             val existing = current[pluginId] ?: return@update current
             current + (pluginId to existing.copy(enabled = enabled))
         }
+        if (pluginId == PluginIds.ADBLOCK && !enabled) {
+            adBlockPlugin.trimMemory()
+        }
     }
 
     fun updateConfig(pluginId: String, configJson: String) {
@@ -132,6 +136,9 @@ class PluginHost(
         _states.update { current ->
             val existing = current[pluginId] ?: return@update current
             current + (pluginId to existing.copy(configJson = normalized))
+        }
+        if (pluginId == PluginIds.ADBLOCK && isEnabled(PluginIds.ADBLOCK)) {
+            adBlockPlugin.updateConfig(normalized)
         }
     }
 
@@ -147,27 +154,27 @@ class PluginHost(
                 )
             }
         }
+        val adState = _states.value[PluginIds.ADBLOCK]
+        if (adState?.enabled == true) adBlockPlugin.updateConfig(adState.configJson)
+        else adBlockPlugin.trimMemory()
     }
 
-    fun interceptRequest(tabId: String, request: WebResourceRequest): PluginInterceptResult {
+    fun onInterceptRequest(tabId: String, request: WebResourceRequest): WebResourceResponse? {
         val snapshot = _states.value
-        for (plugin in plugins) {
-            val state = snapshot[plugin.id] ?: continue
-            if (!state.enabled) continue
-            val response = plugin.onInterceptRequest(tabId, request, state.configJson)
+        val adState = snapshot[PluginIds.ADBLOCK]
+        if (adState?.enabled == true) {
+            val response = adBlockPlugin.onInterceptRequest(tabId, request, adState.configJson)
             if (response != null) {
-                val isAdBlock = plugin.id == PluginIds.ADBLOCK
-                if (isAdBlock) {
-                    onAdBlockedListener?.invoke(tabId)
-                }
-                return PluginInterceptResult(response = response, blockedByAdBlock = isAdBlock)
+                onAdBlockedListener?.invoke(tabId)
+                return response
             }
         }
-        return PluginInterceptResult()
+        val snifferState = snapshot[PluginIds.MEDIA_SNIFFER]
+        if (snifferState?.enabled == true) {
+            mediaSnifferPlugin.onInterceptRequest(tabId, request, snifferState.configJson)
+        }
+        return null
     }
-
-    fun onInterceptRequest(tabId: String, request: WebResourceRequest): WebResourceResponse? =
-        interceptRequest(tabId, request).response
 
     fun collectDocumentStartScripts(): List<Pair<String, String>> {
         val snapshot = _states.value

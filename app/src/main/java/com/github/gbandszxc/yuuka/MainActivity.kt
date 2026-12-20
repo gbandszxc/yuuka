@@ -85,6 +85,7 @@ import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaMotion
 import com.github.gbandszxc.yuuka.ui.theme.YuukaTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -352,7 +353,9 @@ private fun YuukaRootHost(
     val bookmarks by app.repository.observeActiveBookmarks().collectAsStateWithLifecycle(emptyList())
     val history by remember(app) { app.repository.observeHistory(limit = 500) }.collectAsStateWithLifecycle(emptyList())
     val allUserscripts by remember(app.repository) {
-        app.repository.observeUserscripts().map { list -> list.map { it.toInstalledUserscript() } }
+        app.repository.observeUserscriptSummaries()
+            .map { list -> list.map { it.toInstalledUserscript() } }
+            .flowOn(Dispatchers.Default)
     }.collectAsStateWithLifecycle(emptyList())
     val availableVersions by remember(app) { app.repository.observeScriptUpdates() }.collectAsStateWithLifecycle(emptyMap())
     val pendingUpdates = remember(allUserscripts, availableVersions) {
@@ -780,6 +783,9 @@ private fun YuukaRootHost(
                         },
                         onCheck = { id -> com.github.gbandszxc.yuuka.userscript.ScriptUpdateWorker.check(app, id) },
                         installer = app.userscriptInstaller,
+                        onLoadSource = { scriptId ->
+                            withContext(Dispatchers.IO) { app.repository.getUserscript(scriptId)?.sourceCode }
+                        },
                         onToggleEnabled = { scriptId, enabled ->
                             app.repository.setUserscriptEnabled(scriptId, enabled)
                         },

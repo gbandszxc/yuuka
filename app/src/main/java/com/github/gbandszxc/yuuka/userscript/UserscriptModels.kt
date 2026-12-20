@@ -124,10 +124,14 @@ interface UserscriptStore {
     suspend fun setScriptEnabled(scriptId: String, enabled: Boolean)
 
     suspend fun getValues(scriptId: String): Map<String, String>
+    suspend fun getValuesBatch(scriptIds: List<String>): Map<String, Map<String, String>> =
+        scriptIds.associateWith { getValues(it) }
     suspend fun setValue(scriptId: String, key: String, valueJson: String)
     suspend fun deleteValue(scriptId: String, key: String)
 
     suspend fun getCachedResources(scriptId: String): List<CachedUserscriptResource>
+    suspend fun getCachedResourcesBatch(scriptIds: List<String>): Map<String, List<CachedUserscriptResource>> =
+        scriptIds.associateWith { getCachedResources(it) }
     suspend fun replaceCachedResources(scriptId: String, resources: List<CachedUserscriptResource>)
 }
 

@@ -22,12 +22,15 @@ class DownloadService : Service() {
         scope.launch {
             try {
                 var tasks = active()
-                do {
-                    startForeground(1, app.notifications.progress(tasks), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-                    if (tasks.isEmpty()) break
+                startForeground(1, app.notifications.progress(tasks), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                val manager = getSystemService(android.app.NotificationManager::class.java)
+                while (tasks.isNotEmpty()) {
                     delay(1000)
                     tasks = active()
-                } while (tasks.isNotEmpty())
+                    if (tasks.isNotEmpty()) {
+                        manager?.notify(1, app.notifications.progress(tasks))
+                    }
+                }
             } catch (_: android.app.ForegroundServiceStartNotAllowedException) {
                 // Android 15 can exhaust the dataSync time budget between start and promotion.
             } finally {

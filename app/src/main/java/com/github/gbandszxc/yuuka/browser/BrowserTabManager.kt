@@ -188,9 +188,14 @@ class BrowserTabManager(
             recordSniffedMedia(candidate)
         }
         scope.launch {
+            var lastScripts = emptyList<Pair<String, String>>()
             pluginHost.states.collect {
-                liveWebViews.values.forEach { pooled ->
-                    syncDocumentStartScripts(pooled)
+                val nextScripts = pluginHost.collectDocumentStartScripts()
+                if (nextScripts != lastScripts) {
+                    lastScripts = nextScripts
+                    liveWebViews.values.forEach { pooled ->
+                        syncDocumentStartScripts(pooled)
+                    }
                 }
             }
         }
@@ -1026,15 +1031,18 @@ class BrowserTabManager(
                 val tab = _tabs.value.firstOrNull { it.id == tabId }
                 if (tab != null) {
                     val rules = if (tab.isIncognito) tab.privateSites else sites
-                    val blocked = if (rules.isEmpty()) null else rules[siteHost(tab.url)]?.blockedImages
-                    if (!blocked.isNullOrEmpty() && imageRuleKey(request.url.toString()) in blocked) {
-                        scope.launch {
-                            if (liveWebViews[tabId]?.webView === view && view.url == tab.url) {
-                                updateTab(tabId) { it.copy(blockedAdsCount = it.blockedAdsCount + 1) }
-                                view.hideMarkedImage(request.url.toString())
+                    if (rules.isNotEmpty()) {
+                        val blocked = rules[siteHost(tab.url)]?.blockedImages
+                        val reqUrl = if (!blocked.isNullOrEmpty()) request.url?.toString() else null
+                        if (reqUrl != null && imageRuleKey(reqUrl) in blocked!!) {
+                            scope.launch {
+                                if (liveWebViews[tabId]?.webView === view && view.url == tab.url) {
+                                    updateTab(tabId) { it.copy(blockedAdsCount = it.blockedAdsCount + 1) }
+                                    view.hideMarkedImage(reqUrl)
+                                }
                             }
+                            return WebResourceResponse("image/png", null, ByteArrayInputStream(byteArrayOf()))
                         }
-                        return WebResourceResponse("image/png", null, ByteArrayInputStream(byteArrayOf()))
                     }
                 }
             }
@@ -1129,8 +1137,10 @@ class BrowserTabManager(
                 )
             }
             if (isRealPage && tab?.isIncognito == false) {
-                passwords.configure(view)
-                callbacks.onPageVisited(finishedUrl, finishedTitle)
+                if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                    passwords.configure(view)
+                }
+                recordPageVisit(tabId, finishedUrl, finishedTitle)
             }
             pluginHost.collectDocumentEndJs()?.let { js ->
                 view.evaluateJavascript(js, null)
@@ -1161,7 +1171,7 @@ class BrowserTabManager(
                 currentUrl != "about:blank" &&
                 cleanTitle.isNotBlank()
             ) {
-                callbacks.onPageVisited(currentUrl, cleanTitle)
+                recordPageVisit(tabId, currentUrl, cleanTitle)
             }
         }
 
@@ -1359,6 +1369,7 @@ class BrowserTabManager(
     }
 
     private fun destroyPooledWebView(pooled: PooledWebView) {
+        lastVisitedByTab.remove(pooled.tabId)
         userscriptBridge?.detachFromWebView(pooled.tabId, pooled.webView)
         passwords.detach(pooled.webView)
         pooled.scriptHandlers.forEach { handler -> runCatching { handler.remove() } }
@@ -1497,6 +1508,15 @@ class BrowserTabManager(
             current + (candidate.tabId to updated)
         }
         updateTab(candidate.tabId) { it.copy(sniffedMediaCount = newCount) }
+    }
+
+    private val lastVisitedByTab = HashMap<String, Pair<String, String>>()
+
+    private fun recordPageVisit(tabId: String, url: String, title: String) {
+        val pair = url to title
+        if (lastVisitedByTab[tabId] == pair) return
+        lastVisitedByTab[tabId] = pair
+        callbacks.onPageVisited(url, title)
     }
 
     private fun appendDevToolsLog(tabId: String, level: String, message: String, source: String) {
