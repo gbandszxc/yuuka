@@ -2,13 +2,10 @@ package com.github.gbandszxc.yuuka.ui.components
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
@@ -1000,33 +997,6 @@ fun <T> SegmentedSettingBlock(
 }
 
 @Composable
-fun ModalScrimOverlay(
-    visible: Boolean,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalYuukaColors.current
-    val motion = LocalYuukaMotion.current
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(motion.effectsTween(180)),
-        exit = fadeOut(motion.effectsTween(140)),
-        modifier = modifier,
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(colors.scrim)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                ),
-        )
-    }
-}
-
-@Composable
 fun TabFaviconBadge(
     tab: BrowserTabState,
     isActive: Boolean,
@@ -1205,11 +1175,118 @@ fun GlassAnchoredSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalYuukaColors.current
-    val motion = LocalYuukaMotion.current
-    val density = LocalDensity.current
-    val sheetLayer = rememberGraphicsLayer()
-    val snapshot = remember { SheetSnapshotHolder() }
+    GlassAnchoredOverlay(
+        visible = visible,
+        onDismiss = onDismiss,
+        origin = origin,
+        alignment = alignment,
+        slideOffsetRatioY = slideOffsetRatioY,
+        collapsedScale = collapsedScale,
+        slideOffsetRatioX = slideOffsetRatioX,
+        progress = progress,
+    ) {
+        Column(
+            modifier = modifier
+                .yuukaLiquidGlass(
+                    shape = YuukaShapes.sheet,
+                    tint = colors.glassStrong,
+                    shadowElevation = 24.dp,
+                    opticalSheen = true,
+                )
+                .clip(YuukaShapes.sheet)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
+            content = content,
+        )
+    }
+}
 
+@Composable
+fun GlassAnchoredOverlay(
+    visible: Boolean,
+    onDismiss: (() -> Unit)?,
+    origin: TransformOrigin,
+    modifier: Modifier = Modifier,
+    alignment: Alignment = Alignment.BottomCenter,
+    slideOffsetRatioY: Float = 0.14f,
+    collapsedScale: Float = 0.72f,
+    slideOffsetRatioX: Float = 0f,
+    showScrim: Boolean = true,
+    progress: Animatable<Float, AnimationVector1D> = remember { Animatable(if (visible) 1f else 0f) },
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    if (!rememberAnchoredMountState(visible, progress)) return
+
+    Box(modifier = modifier.fillMaxSize()) {
+        if (showScrim) {
+            // Compose clickable(enabled = false) still installs a PointerInputModifierNode that intercepts taps underneath.
+            val scrimClickModifier = if (visible && onDismiss != null) {
+                Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                )
+            } else {
+                Modifier
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        val t = computeAnchoredSheetTransform(progress.value, collapsedScale)
+                        drawRect(colors.scrim.copy(alpha = colors.scrim.alpha * t.scrimAlphaFactor))
+                    }
+                    .then(scrimClickModifier),
+            )
+        }
+
+        AnchoredSnapshotBox(
+            visible = visible,
+            progress = progress,
+            origin = origin,
+            slideOffsetRatioY = slideOffsetRatioY,
+            collapsedScale = collapsedScale,
+            slideOffsetRatioX = slideOffsetRatioX,
+            modifier = Modifier.align(alignment),
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun GlassAnchoredReveal(
+    visible: Boolean,
+    origin: TransformOrigin,
+    modifier: Modifier = Modifier,
+    slideOffsetRatioY: Float = 0.14f,
+    collapsedScale: Float = 0.88f,
+    slideOffsetRatioX: Float = 0f,
+    progress: Animatable<Float, AnimationVector1D> = remember { Animatable(if (visible) 1f else 0f) },
+    content: @Composable BoxScope.() -> Unit,
+) {
+    if (!rememberAnchoredMountState(visible, progress)) return
+    AnchoredSnapshotBox(
+        visible = visible,
+        progress = progress,
+        origin = origin,
+        slideOffsetRatioY = slideOffsetRatioY,
+        collapsedScale = collapsedScale,
+        slideOffsetRatioX = slideOffsetRatioX,
+        modifier = modifier,
+        content = content,
+    )
+}
+
+@Composable
+private fun rememberAnchoredMountState(
+    visible: Boolean,
+    progress: Animatable<Float, AnimationVector1D>,
+): Boolean {
+    val motion = LocalYuukaMotion.current
     LaunchedEffect(visible, motion.systemAnimationsEnabled) {
         val target = if (visible) 1f else 0f
         if (!motion.systemAnimationsEnabled) {
@@ -1221,99 +1298,67 @@ fun GlassAnchoredSheet(
             )
         }
     }
-
     val isMounted by remember(progress, visible) {
         derivedStateOf { visible || progress.value > 0.001f }
     }
-    LaunchedEffect(isMounted) {
-        if (!isMounted) {
-            snapshot.hasSnapshot = false
-            snapshot.size = IntSize.Zero
-            sheetLayer.record(density, androidx.compose.ui.unit.LayoutDirection.Ltr, IntSize(1, 1)) {}
-        }
-    }
-    if (!isMounted) return
+    return isMounted
+}
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Compose clickable(enabled = false) still installs a PointerInputModifierNode that intercepts taps underneath.
-        val scrimClickModifier = if (visible) {
-            Modifier.clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss,
-            )
-        } else {
-            Modifier
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    val t = computeAnchoredSheetTransform(progress.value, collapsedScale)
-                    drawRect(colors.scrim.copy(alpha = colors.scrim.alpha * t.scrimAlphaFactor))
-                }
-                .then(scrimClickModifier),
-        )
+@Composable
+private fun AnchoredSnapshotBox(
+    visible: Boolean,
+    progress: Animatable<Float, AnimationVector1D>,
+    origin: TransformOrigin,
+    slideOffsetRatioY: Float,
+    collapsedScale: Float,
+    slideOffsetRatioX: Float,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val density = LocalDensity.current
+    val sheetLayer = rememberGraphicsLayer()
+    val snapshot = remember { SheetSnapshotHolder() }
 
-        Box(
-            modifier = Modifier
-                .align(alignment)
-                .graphicsLayer {
-                    val transform = computeAnchoredSheetTransform(progress.value, collapsedScale)
-                    scaleX = transform.scale
-                    scaleY = transform.scale
-                    translationX = size.width * slideOffsetRatioX * transform.offsetFactor
-                    translationY = size.height * slideOffsetRatioY * transform.offsetFactor
-                    alpha = transform.alpha
-                    transformOrigin = origin
-                },
-        ) {
-            if (visible) {
-                Box(
-                    modifier = Modifier.drawWithContent {
-                        val width = size.width.roundToInt()
-                        val height = size.height.roundToInt()
-                        if (width > 0 && height > 0) {
-                            sheetLayer.clip = false
-                            sheetLayer.record(size = IntSize(width, height)) {
-                                this@drawWithContent.drawContent()
-                            }
-                            snapshot.size = IntSize(width, height)
-                            snapshot.hasSnapshot = true
-                            drawLayer(sheetLayer)
-                        } else {
-                            drawContent()
+    Box(
+        modifier = modifier.graphicsLayer {
+            val transform = computeAnchoredSheetTransform(progress.value, collapsedScale)
+            scaleX = transform.scale
+            scaleY = transform.scale
+            translationX = size.width * slideOffsetRatioX * transform.offsetFactor
+            translationY = size.height * slideOffsetRatioY * transform.offsetFactor
+            alpha = transform.alpha
+            transformOrigin = origin
+        },
+    ) {
+        if (visible) {
+            Box(
+                modifier = Modifier.drawWithContent {
+                    val width = size.width.roundToInt()
+                    val height = size.height.roundToInt()
+                    if (width > 0 && height > 0) {
+                        sheetLayer.clip = false
+                        sheetLayer.record(size = IntSize(width, height)) {
+                            this@drawWithContent.drawContent()
                         }
-                    },
-                ) {
-                    Column(
-                        modifier = modifier
-                            .yuukaLiquidGlass(
-                                shape = YuukaShapes.sheet,
-                                tint = colors.glassStrong,
-                                shadowElevation = 24.dp,
-                                opticalSheen = true,
-                            )
-                            .clip(YuukaShapes.sheet)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {},
-                            ),
-                        content = content,
+                        snapshot.size = IntSize(width, height)
+                        snapshot.hasSnapshot = true
+                        drawLayer(sheetLayer)
+                    } else {
+                        drawContent()
+                    }
+                },
+                content = content,
+            )
+        } else if (snapshot.hasSnapshot && snapshot.size.width > 0 && snapshot.size.height > 0) {
+            Spacer(
+                modifier = Modifier
+                    .size(
+                        with(density) {
+                            DpSize(snapshot.size.width.toDp(), snapshot.size.height.toDp())
+                        },
                     )
-                }
-            } else if (snapshot.hasSnapshot && snapshot.size.width > 0 && snapshot.size.height > 0) {
-                Spacer(
-                    modifier = Modifier
-                        .size(
-                            with(density) {
-                                DpSize(snapshot.size.width.toDp(), snapshot.size.height.toDp())
-                            },
-                        )
-                        .drawBehind { drawLayer(sheetLayer) },
-                )
-            }
+                    .drawBehind { drawLayer(sheetLayer) },
+            )
         }
     }
 }
@@ -1326,12 +1371,12 @@ fun GlassToastPill(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalYuukaColors.current
-    val motion = LocalYuukaMotion.current
-    AnimatedVisibility(
+    GlassAnchoredReveal(
         visible = !message.isNullOrBlank(),
-        enter = motion.sheetOriginEnter(TransformOrigin(0.5f, 0f), slideOffsetRatioY = -0.25f),
-        exit = motion.sheetOriginExit(TransformOrigin(0.5f, 0f), slideOffsetRatioY = -0.25f),
+        origin = TransformOrigin(0.5f, 0f),
         modifier = modifier,
+        slideOffsetRatioY = -0.25f,
+        collapsedScale = 0.88f,
     ) {
         GlassCapsule(
             tint = colors.glassStrong,

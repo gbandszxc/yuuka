@@ -2,9 +2,8 @@ package com.github.gbandszxc.yuuka.ui.browser
 
 import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,13 +62,12 @@ import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
+import com.github.gbandszxc.yuuka.ui.components.GlassAnchoredOverlay
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassCapsule
 import com.github.gbandszxc.yuuka.ui.components.GlassIconActionButton
-import com.github.gbandszxc.yuuka.ui.components.ModalScrimOverlay
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
-import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaMotion
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
@@ -95,15 +93,19 @@ private data class OmniboxSuggestion(
 fun OmniboxOverlay(
     scannedText: String,
     visible: Boolean,
+    progress: Animatable<Float, AnimationVector1D>,
     state: BrowserWorkspaceState,
     actions: BrowserWorkspaceActions,
     onDismiss: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
-    val motion = LocalYuukaMotion.current
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
+    val dismiss: () -> Unit = {
+        keyboardController?.hide()
+        onDismiss()
+    }
 
     val initialText = remember(visible, state.activeTab?.id, state.activeTab?.url, state.activeTab?.isHome) {
         val tab = state.activeTab
@@ -126,7 +128,7 @@ fun OmniboxOverlay(
     }
 
     BackHandler(enabled = visible) {
-        onDismiss()
+        dismiss()
     }
 
     val query = fieldValue.text.trim()
@@ -166,70 +168,67 @@ fun OmniboxOverlay(
         TransformOrigin(0.5f, 0.08f)
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        ModalScrimOverlay(visible = visible, onDismiss = onDismiss)
-
-        AnimatedVisibility(
-            visible = visible,
-            enter = motion.originExpandEnter(origin),
-            exit = motion.originCollapseExit(origin),
-            modifier = Modifier.align(
-                if (state.isCompactWidth) Alignment.BottomCenter else Alignment.TopCenter,
-            ),
+    GlassAnchoredOverlay(
+        visible = visible,
+        onDismiss = dismiss,
+        origin = origin,
+        alignment = if (state.isCompactWidth) Alignment.BottomCenter else Alignment.TopCenter,
+        slideOffsetRatioY = if (state.isCompactWidth) 0.14f else -0.10f,
+        collapsedScale = 0.78f,
+        progress = progress,
+    ) {
+        Column(
+            modifier = Modifier
+                .then(if (state.isCompactWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max = 720.dp).fillMaxWidth())
+                .yuukaSystemBarCutoutInsets()
+                .imePadding()
+                .padding(
+                    horizontal = if (state.isCompactWidth) YuukaSpacing.sm else YuukaSpacing.xl,
+                    vertical = if (state.isCompactWidth) YuukaSpacing.sm else YuukaSpacing.lg,
+                )
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {}),
+            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
         ) {
-            Column(
-                modifier = Modifier
-                    .then(if (state.isCompactWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max = 720.dp).fillMaxWidth())
-                    .yuukaSystemBarCutoutInsets()
-                    .imePadding()
-                    .padding(
-                        horizontal = if (state.isCompactWidth) YuukaSpacing.sm else YuukaSpacing.xl,
-                        vertical = if (state.isCompactWidth) YuukaSpacing.sm else YuukaSpacing.lg,
+            val inputSlot: @Composable () -> Unit = {
+                OmniboxInputBar(
+                    engine = state.settings.searchEngine,
+                    value = fieldValue,
+                    onValueChange = { fieldValue = it },
+                    focusRequester = focusRequester,
+                    isIncognito = state.activeTab?.isIncognito == true,
+                    onClear = { fieldValue = TextFieldValue("") },
+                    onSubmit = { submit(fieldValue.text) },
+                )
+            }
+            val stripSlot: @Composable () -> Unit = {
+                SearchEngineAndPasteStrip(
+                    currentEngine = state.settings.searchEngine,
+                    onSelectEngine = actions.onSwitchSearchEngine,
+                    onPasteAndGo = pasteAndGo,
+                )
+            }
+            val suggestionsSlot: @Composable (Modifier) -> Unit = { mod ->
+                if (suggestions.isNotEmpty()) {
+                    OmniboxSuggestionsCard(
+                        suggestions = suggestions,
+                        reverseOrder = state.isCompactWidth,
+                        onSelect = { submit(it.url) },
+                        onFill = { url ->
+                            fieldValue = TextFieldValue(url, TextRange(url.length))
+                            focusRequester.requestFocus()
+                        },
+                        modifier = mod,
                     )
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {}),
-                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-            ) {
-                val inputSlot: @Composable () -> Unit = {
-                    OmniboxInputBar(
-                        engine = state.settings.searchEngine,
-                        value = fieldValue,
-                        onValueChange = { fieldValue = it },
-                        focusRequester = focusRequester,
-                        isIncognito = state.activeTab?.isIncognito == true,
-                        onClear = { fieldValue = TextFieldValue("") },
-                        onSubmit = { submit(fieldValue.text) },
-                    )
                 }
-                val stripSlot: @Composable () -> Unit = {
-                    SearchEngineAndPasteStrip(
-                        currentEngine = state.settings.searchEngine,
-                        onSelectEngine = actions.onSwitchSearchEngine,
-                        onPasteAndGo = pasteAndGo,
-                    )
-                }
-                val suggestionsSlot: @Composable (Modifier) -> Unit = { mod ->
-                    if (suggestions.isNotEmpty()) {
-                        OmniboxSuggestionsCard(
-                            suggestions = suggestions,
-                            reverseOrder = state.isCompactWidth,
-                            onSelect = { submit(it.url) },
-                            onFill = { url ->
-                                fieldValue = TextFieldValue(url, TextRange(url.length))
-                                focusRequester.requestFocus()
-                            },
-                            modifier = mod,
-                        )
-                    }
-                }
-                if (state.isCompactWidth) {
-                    suggestionsSlot(Modifier.weight(1f, fill = false))
-                    stripSlot()
-                    inputSlot()
-                } else {
-                    inputSlot()
-                    stripSlot()
-                    suggestionsSlot(Modifier.heightIn(max = 380.dp))
-                }
+            }
+            if (state.isCompactWidth) {
+                suggestionsSlot(Modifier.weight(1f, fill = false))
+                stripSlot()
+                inputSlot()
+            } else {
+                inputSlot()
+                stripSlot()
+                suggestionsSlot(Modifier.heightIn(max = 380.dp))
             }
         }
     }

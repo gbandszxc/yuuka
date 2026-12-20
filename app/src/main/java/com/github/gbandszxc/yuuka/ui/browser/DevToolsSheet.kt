@@ -1,6 +1,8 @@
 package com.github.gbandszxc.yuuka.ui.browser
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -88,6 +90,7 @@ private val ConsoleLogTimeFormatter: java.time.format.DateTimeFormatter =
 @Composable
 fun DevToolsSheet(
     visible: Boolean,
+    progress: Animatable<Float, AnimationVector1D>,
     initialTab: Int,
     state: BrowserWorkspaceState,
     actions: BrowserWorkspaceActions,
@@ -127,6 +130,7 @@ fun DevToolsSheet(
         origin = TransformOrigin(0.5f, 0.96f),
         alignment = Alignment.BottomCenter,
         modifier = sheetModifier,
+        progress = progress,
     ) {
         val tabLabels = DevToolsTab.entries.associateWith { tab ->
             when (tab) {

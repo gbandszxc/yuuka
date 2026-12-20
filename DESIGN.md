@@ -62,13 +62,13 @@ Shared structural spring tokens:
   - Predictive-back commit continues smoothly from current `progress` to `1f`; cancel rebounds smoothly from current `progress` to `0f` on the outer `CoroutineScope` (never the cancelled handler coroutine). A 0-event system back (3-button nav) delegates to animated `pop(animate = true)`.
   - Internal screen `BackHandler`s (e.g. folder navigation in `BookmarksScreen`) must gate on `enabled = backEnabled && ...` where `backEnabled = isInteractiveTop`, and `onBack` callbacks must route through `navigator.popIfTop(entry.id)`.
 
-### 3.3 Anchored Floating Sheets (`GlassAnchoredSheet`, `BrowserMenuSheet`, `BrowserWorkspace`)
+### 3.3 Anchored Floating Sheets (`GlassAnchoredOverlay`, `GlassAnchoredSheet`, `GlassAnchoredReveal`)
 
 Every modal overlay anchors its `TransformOrigin` to the control that summoned it (Omnibox → address pill, Tab Switcher → tab count pill, Menu Sheet → menu icon, Dialogs → contextual center).
 
-- **Single coupled progress**: `GlassAnchoredSheet` drives scale, X/Y offset, scrim alpha, backdrop blur, and smoothstep `sheetAlpha` (stays `1.0` across `progress` `1.0..0.42`, smoothly fades over `0.42..0.0`) from ONE `Animatable<Float>`. Never decouple `fadeOut(ExpoOut)` from `scaleOut(spring)` via `AnimatedVisibility`.
-- **Zero-cooldown click-through**: Never use `Modifier.clickable(enabled = false)` on dismissing overlays or `delay(...)` close timers. When `visible == false`, omit the scrim's `.clickable` entirely and replace the live sheet subtree with a zero-pointer-node `Spacer` drawing a `rememberGraphicsLayer()` snapshot via `drawLayer`.
-- **Anchor stability**: Keep browser chrome (`PhoneBottomDock`, `PhoneTopAddressBar`, `TabletTopChrome`) mounted at its resting position behind the blurred menu scrim (`chromeModalOpen = otherModalOpen`) so rapid menu reopen has zero slide-in dead zone.
+- **Single coupled progress**: `GlassAnchoredOverlay` (used directly by `TabSwitcherOverlay`, `OmniboxOverlay`, and `ReaderOverlay`, and wrapped by `GlassAnchoredSheet` for `BrowserMenuSheet` and `DevToolsSheet`) and scrim-less `GlassAnchoredReveal` (used by `GlassToastPill` and `FindInPageBar`) drive scale, X/Y offset, scrim alpha, backdrop blur, and smoothstep `sheetAlpha` (stays `1.0` across `progress` `1.0..0.42`, smoothly fades over `0.42..0.0`) from ONE `Animatable<Float>`. Never decouple `fadeOut(ExpoOut)` from `scaleOut(spring)` via `AnimatedVisibility`.
+- **Zero-cooldown click-through**: Never use `Modifier.clickable(enabled = false)` on dismissing overlays or `delay(...)` close timers. When `visible == false` (or `onDismiss == null`), omit the scrim's `.clickable` entirely and replace the live overlay subtree with a zero-pointer-node `Spacer` drawing a `rememberGraphicsLayer()` snapshot via `drawLayer`.
+- **Anchor stability**: Keep browser chrome (`PhoneBottomDock`, `PhoneTopAddressBar`, `TabletTopChrome`) mounted at its resting position behind the blurred scrim of all five anchored overlays (`BrowserMenuSheet`, `TabSwitcherOverlay`, `OmniboxOverlay`, `DevToolsSheet`, `ReaderOverlay`), so `chromeModalOpen = dialogModalOpen` and rapid reopen has zero slide-in dead zone.
 
 ### 3.4 Zero-Flash Screen Data State
 

@@ -1,10 +1,12 @@
 package com.github.gbandszxc.yuuka.ui.browser
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,10 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,18 +42,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.plugin.ReaderArticle
+import com.github.gbandszxc.yuuka.ui.components.GlassAnchoredOverlay
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCapsule
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
-import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaMotion
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
-import com.github.gbandszxc.yuuka.ui.theme.yuukaSystemBarCutoutInsets
 import com.github.gbandszxc.yuuka.ui.theme.yuukaTopSystemInsets
 
 private enum class ReaderPaperTheme(
@@ -89,12 +88,12 @@ private enum class ReaderPaperTheme(
 @Composable
 fun ReaderOverlay(
     visible: Boolean,
+    progress: Animatable<Float, AnimationVector1D>,
     loading: Boolean,
     article: ReaderArticle?,
     onDismiss: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
-    val motion = LocalYuukaMotion.current
     var paperTheme by remember(colors.isDark) {
         mutableStateOf(if (colors.isDark) ReaderPaperTheme.Graphite else ReaderPaperTheme.Light)
     }
@@ -104,16 +103,24 @@ fun ReaderOverlay(
         onDismiss()
     }
 
-    AnimatedVisibility(
+    GlassAnchoredOverlay(
         visible = visible,
-        enter = motion.sheetOriginEnter(TransformOrigin(0.5f, 0.9f)),
-        exit = motion.sheetOriginExit(TransformOrigin(0.5f, 0.9f)),
-        modifier = Modifier.fillMaxSize(),
+        onDismiss = null,
+        origin = TransformOrigin(0.5f, 0.9f),
+        alignment = Alignment.Center,
+        slideOffsetRatioY = 0.14f,
+        collapsedScale = 0.88f,
+        progress = progress,
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(paperTheme.background),
+                .background(paperTheme.background)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
         ) {
             when {
                 loading -> {

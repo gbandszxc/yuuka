@@ -68,6 +68,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -91,6 +92,7 @@ import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.ClearBrowsingDataDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassAnchoredReveal
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCapsule
@@ -134,16 +136,20 @@ fun BrowserWorkspace(
     val isHome = activeTab?.isHome != false
     var scannedText by remember { mutableStateOf("") }
     var omniboxVisible by remember { mutableStateOf(false) }
+    val omniboxProgress = remember { Animatable(0f) }
     var tabSwitcherVisible by remember { mutableStateOf(false) }
+    val tabSwitcherProgress = remember { Animatable(0f) }
     var siteVisible by remember(activeTab?.id, activeTab?.url) { mutableStateOf(false) }
     var menuSheetVisible by remember { mutableStateOf(false) }
     val menuSheetProgress = remember { Animatable(0f) }
     var findBarVisible by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
     var readerVisible by remember { mutableStateOf(false) }
+    val readerProgress = remember { Animatable(0f) }
     var readerLoading by remember { mutableStateOf(false) }
     var readerArticle by remember { mutableStateOf<ReaderArticle?>(null) }
     var devToolsVisible by remember { mutableStateOf(false) }
+    val devToolsProgress = remember { Animatable(0f) }
     var devToolsInitialTab by remember { mutableIntStateOf(0) }
     var clearDataVisible by remember { mutableStateOf(false) }
 
@@ -158,15 +164,17 @@ fun BrowserWorkspace(
         }
     }
 
-    val otherModalOpen = omniboxVisible ||
-        tabSwitcherVisible || siteVisible ||
-        readerVisible ||
-        devToolsVisible ||
+    val dialogModalOpen = siteVisible ||
         clearDataVisible ||
         state.pendingLinkContext != null ||
         state.pendingJsDialog != null
-    val anyModalOpen = otherModalOpen || menuSheetVisible
-    val chromeModalOpen = otherModalOpen
+    val anchoredModalOpen = menuSheetVisible ||
+        tabSwitcherVisible ||
+        omniboxVisible ||
+        devToolsVisible ||
+        readerVisible
+    val anyModalOpen = dialogModalOpen || anchoredModalOpen
+    val chromeModalOpen = dialogModalOpen
 
     BackHandler(
         enabled = state.fullscreenVideoView != null ||
@@ -209,7 +217,16 @@ fun BrowserWorkspace(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .yuukaModalBackdropBlur { if (otherModalOpen) 1f else menuSheetProgress.value.coerceIn(0f, 1f) },
+                .yuukaModalBackdropBlur {
+                    if (dialogModalOpen) {
+                        1f
+                    } else {
+                        maxOf(
+                            maxOf(menuSheetProgress.value, tabSwitcherProgress.value),
+                            maxOf(omniboxProgress.value, maxOf(devToolsProgress.value, readerProgress.value)),
+                        ).coerceIn(0f, 1f)
+                    }
+                },
         ) {
             var pullProgress by remember { mutableStateOf(0f) }
             AndroidView(
@@ -326,16 +343,11 @@ fun BrowserWorkspace(
                 }
             }
 
-            AnimatedVisibility(
+            GlassAnchoredReveal(
                 visible = findBarVisible && !isHome && !anyModalOpen,
-                enter = fadeIn(motion.effectsTween(160)) + slideInVertically(
-                    animationSpec = motion.spatialSpring<IntOffset>(),
-                    initialOffsetY = { -it / 2 },
-                ),
-                exit = fadeOut(motion.effectsTween(120)) + slideOutVertically(
-                    animationSpec = motion.spatialSpring<IntOffset>(),
-                    targetOffsetY = { -it / 2 },
-                ),
+                origin = TransformOrigin(0.5f, 0f),
+                slideOffsetRatioY = -0.35f,
+                collapsedScale = 0.92f,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .yuukaBrowserInsets(topOnly = true)
@@ -366,6 +378,7 @@ fun BrowserWorkspace(
 
         OmniboxOverlay(
             visible = omniboxVisible,
+            progress = omniboxProgress,
             scannedText = scannedText,
             state = state,
             actions = actions,
@@ -377,6 +390,7 @@ fun BrowserWorkspace(
 
         TabSwitcherOverlay(
             visible = tabSwitcherVisible,
+            progress = tabSwitcherProgress,
             state = state,
             actions = actions,
             onDismiss = { tabSwitcherVisible = false },
@@ -408,6 +422,7 @@ fun BrowserWorkspace(
 
         ReaderOverlay(
             visible = readerVisible,
+            progress = readerProgress,
             loading = readerLoading,
             article = readerArticle,
             onDismiss = { readerVisible = false },
@@ -415,6 +430,7 @@ fun BrowserWorkspace(
 
         DevToolsSheet(
             visible = devToolsVisible,
+            progress = devToolsProgress,
             initialTab = devToolsInitialTab,
             state = state,
             actions = actions,

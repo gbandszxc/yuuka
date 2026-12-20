@@ -1,14 +1,16 @@
 package com.github.gbandszxc.yuuka.ui.browser
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -50,6 +52,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -61,9 +65,9 @@ import com.github.gbandszxc.yuuka.browser.TabGroup
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassAnchoredOverlay
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
-import com.github.gbandszxc.yuuka.ui.components.ModalScrimOverlay
 import com.github.gbandszxc.yuuka.ui.components.TabFaviconBadge
 import com.github.gbandszxc.yuuka.ui.components.SettingActionRow
 import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
@@ -75,9 +79,9 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
+import com.github.gbandszxc.yuuka.ui.theme.yuukaBottomSystemInsets
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
-import com.github.gbandszxc.yuuka.ui.theme.yuukaSystemBarCutoutInsets
 import kotlin.math.abs
 
 private enum class TabFilterMode {
@@ -90,12 +94,12 @@ private enum class CloseScope { Group, Mode, All }
 @Composable
 fun TabSwitcherOverlay(
     visible: Boolean,
+    progress: Animatable<Float, AnimationVector1D>,
     state: BrowserWorkspaceState,
     actions: BrowserWorkspaceActions,
     onDismiss: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
-    val motion = LocalYuukaMotion.current
     val listMode = state.settings.tabListMode
 
     var filterMode by remember(visible, state.activeAccount.id) {
@@ -112,8 +116,12 @@ fun TabSwitcherOverlay(
         onDismiss()
     }
 
-    val normalTabs = remember(state.tabs) { state.tabs.filterNot { it.isIncognito } }
-    val incognitoTabs = remember(state.tabs) { state.tabs.filter { it.isIncognito } }
+    val normalTabs = remember(visible, state.tabs) {
+        if (!visible) emptyList() else state.tabs.filterNot { it.isIncognito }
+    }
+    val incognitoTabs = remember(visible, state.tabs) {
+        if (!visible) emptyList() else state.tabs.filter { it.isIncognito }
+    }
     val incognito = filterMode == TabFilterMode.Incognito
     val modeTabs = if (incognito) incognitoTabs else normalTabs
     val groups = remember(visible, modeTabs) {
@@ -208,33 +216,46 @@ fun TabSwitcherOverlay(
         )
     }
 
+    val density = LocalDensity.current
+    val windowHeightPx = LocalWindowInfo.current.containerSize.height
+    val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val availableHeight = with(density) {
+        (windowHeightPx - safeInsets.getTop(this) - safeInsets.getBottom(this))
+            .coerceAtLeast(0)
+            .toDp()
+    }
+    val panelHeight = (availableHeight * 0.62f + 52.dp).coerceAtLeast(320.dp).coerceAtMost(availableHeight)
+
     val origin = if (state.isCompactWidth) {
-        TransformOrigin(0.78f, 0.94f)
+        TransformOrigin(0.70f, 1.0f)
     } else {
-        TransformOrigin(0.82f, 0.08f)
+        TransformOrigin(0.5f, 1.0f)
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        ModalScrimOverlay(visible = visible, onDismiss = onDismiss)
-
-        AnimatedVisibility(
-            visible = visible,
-            enter = motion.originExpandEnter(origin, initialScale = 0.88f),
-            exit = motion.originCollapseExit(origin, targetScale = 0.88f),
-            modifier = Modifier.fillMaxSize(),
+    GlassAnchoredOverlay(
+        visible = visible,
+        onDismiss = onDismiss,
+        origin = origin,
+        alignment = Alignment.BottomCenter,
+        slideOffsetRatioY = 0.14f,
+        collapsedScale = if (state.isCompactWidth) 0.62f else 0.68f,
+        slideOffsetRatioX = if (state.isCompactWidth) 0.03f else 0f,
+        progress = progress,
+    ) {
+        Column(
+            modifier = Modifier
+                .yuukaBottomSystemInsets()
+                .widthIn(max = 620.dp)
+                .fillMaxWidth()
+                .heightIn(max = panelHeight)
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .background(colors.canvas)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
         ) {
-            BoxWithConstraints(
-                modifier = Modifier.fillMaxSize().yuukaSystemBarCutoutInsets(),
-            ) {
-                val panelHeight = (maxHeight * 0.62f + 52.dp).coerceAtLeast(320.dp).coerceAtMost(maxHeight)
-                Column(
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                        .widthIn(max = 620.dp)
-                        .fillMaxWidth()
-                        .heightIn(max = panelHeight)
-                        .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                        .background(colors.canvas),
-                ) {
                     Row(
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
@@ -332,7 +353,7 @@ fun TabSwitcherOverlay(
                         val cell: @Composable (BrowserTabState) -> Unit = { tab ->
                             TabThumbnailCard(
                                 tab = tab,
-                                thumbnail = if (visible && !listMode) {
+                                thumbnail = if (!listMode) {
                                     remember(tab.id, state.thumbnailVersion) { state.thumbnailProvider(tab.id) }
                                 } else null,
                                 listMode = listMode,
@@ -394,8 +415,6 @@ fun TabSwitcherOverlay(
                         iconTint = Color.White,
                         shadowElevation = 6.dp,
                     )
-                }
-            }
         }
     }
 }

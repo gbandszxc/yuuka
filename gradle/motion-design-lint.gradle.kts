@@ -262,6 +262,15 @@ tasks.register("lintMotionDesign") {
                     "GlassAnchoredSheet must snapshot via rememberGraphicsLayer() and drawLayer()",
                 )
             }
+            val toastBody = glassClean.substring(sheetEnd)
+            if (toastBody.contains("AnimatedVisibility")) {
+                fail(
+                    "MOTION-005",
+                    glassControlsFile,
+                    lineOf(glassClean, sheetEnd),
+                    "GlassToastPill must use GlassAnchoredReveal instead of AnimatedVisibility",
+                )
+            }
         }
 
         val menuSheetFile = File(sourceRootDir, "ui/browser/BrowserMenuSheet.kt")
@@ -290,6 +299,56 @@ tasks.register("lintMotionDesign") {
             }
         }
 
+        for (overlayName in listOf("TabSwitcherOverlay.kt", "OmniboxOverlay.kt", "ReaderOverlay.kt")) {
+            val overlayFile = File(sourceRootDir, "ui/browser/$overlayName")
+            val overlayClean = stripKotlinComments(overlayFile.readText())
+            if (overlayClean.contains("AnimatedVisibility")) {
+                fail(
+                    "MOTION-005",
+                    overlayFile,
+                    message = "$overlayName must not use AnimatedVisibility for modal enter/exit",
+                )
+            }
+            if (overlayClean.contains("ModalScrimOverlay")) {
+                fail(
+                    "MOTION-005",
+                    overlayFile,
+                    message = "$overlayName must not use ModalScrimOverlay",
+                )
+            }
+            val overlayStart = overlayClean.indexOf("GlassAnchoredOverlay(")
+            if (overlayStart < 0) {
+                fail("MOTION-005", overlayFile, message = "$overlayName must render using GlassAnchoredOverlay")
+            } else {
+                val callBlock = callArgumentBlock(overlayClean, overlayClean.indexOf('(', overlayStart))
+                if (!Regex("""\bprogress\s*=""").containsMatchIn(callBlock)) {
+                    fail(
+                        "MOTION-005",
+                        overlayFile,
+                        lineOf(overlayClean, overlayStart),
+                        "$overlayName must pass a caller-owned progress = Animatable to GlassAnchoredOverlay",
+                    )
+                }
+            }
+        }
+
+        val devToolsFile = File(sourceRootDir, "ui/browser/DevToolsSheet.kt")
+        val devToolsClean = stripKotlinComments(devToolsFile.readText())
+        val devToolsStart = devToolsClean.indexOf("GlassAnchoredSheet(")
+        if (devToolsStart < 0) {
+            fail("MOTION-005", devToolsFile, message = "DevToolsSheet must render using GlassAnchoredSheet")
+        } else {
+            val callBlock = callArgumentBlock(devToolsClean, devToolsClean.indexOf('(', devToolsStart))
+            if (!Regex("""\bprogress\s*=""").containsMatchIn(callBlock)) {
+                fail(
+                    "MOTION-005",
+                    devToolsFile,
+                    lineOf(devToolsClean, devToolsStart),
+                    "DevToolsSheet must pass a caller-owned progress = Animatable to GlassAnchoredSheet",
+                )
+            }
+        }
+
         val workspaceFile = File(sourceRootDir, "ui/browser/BrowserWorkspace.kt")
         val workspaceClean = stripKotlinComments(workspaceFile.readText())
         val chromeModalMatch = Regex("""val\s+chromeModalOpen\s*=\s*([^\n]+)""").find(workspaceClean)
@@ -297,12 +356,21 @@ tasks.register("lintMotionDesign") {
             fail("MOTION-005", workspaceFile, message = "Missing val chromeModalOpen in BrowserWorkspace.kt")
         } else {
             val rhs = chromeModalMatch.groupValues[1]
-            if (rhs.contains("menuSheetVisible") || rhs.contains("menuModalOpen")) {
+            if (listOf(
+                    "menuSheetVisible",
+                    "menuModalOpen",
+                    "tabSwitcherVisible",
+                    "omniboxVisible",
+                    "devToolsVisible",
+                    "readerVisible",
+                    "anchoredModalOpen",
+                ).any { rhs.contains(it) }
+            ) {
                 fail(
                     "MOTION-005",
                     workspaceFile,
                     lineOf(workspaceClean, chromeModalMatch.range.first),
-                    "chromeModalOpen must not hide browser chrome while the tools menu is open",
+                    "chromeModalOpen must not hide browser chrome while an anchored overlay is open",
                 )
             }
         }

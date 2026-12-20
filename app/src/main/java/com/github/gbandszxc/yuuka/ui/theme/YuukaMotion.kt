@@ -13,14 +13,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.IntOffset
 import com.github.gbandszxc.yuuka.data.repository.MotionSpeedPreset
 import kotlin.math.roundToInt
@@ -104,66 +99,6 @@ data class YuukaMotionSpec(
 
     fun effectsDuration(baseMillis: Int = 220): Int {
         return (baseMillis * preset.durationScale).roundToInt().coerceAtLeast(80)
-    }
-
-    fun originExpandEnter(
-        origin: TransformOrigin,
-        initialScale: Float = 0.84f,
-    ): EnterTransition {
-        if (!systemAnimationsEnabled) return fadeIn(snap())
-        return fadeIn(effectsTween(180)) + scaleIn(
-            animationSpec = spatialSpring(),
-            initialScale = initialScale,
-            transformOrigin = origin,
-        )
-    }
-
-    fun originCollapseExit(
-        origin: TransformOrigin,
-        targetScale: Float = 0.84f,
-    ): ExitTransition {
-        if (!systemAnimationsEnabled) return fadeOut(snap())
-        return fadeOut(effectsTween(150)) + scaleOut(
-            animationSpec = spatialSpring(),
-            targetScale = targetScale,
-            transformOrigin = origin,
-        )
-    }
-
-    fun sheetOriginEnter(
-        origin: TransformOrigin,
-        slideOffsetRatioY: Float = 0.14f,
-        initialScale: Float = 0.88f,
-    ): EnterTransition {
-        if (!systemAnimationsEnabled) return fadeIn(snap())
-        return fadeIn(effectsTween(180)) +
-            scaleIn(
-                animationSpec = spatialSpring(),
-                initialScale = initialScale,
-                transformOrigin = origin,
-            ) +
-            slideInVertically(
-                animationSpec = spatialSpring(),
-                initialOffsetY = { (it * slideOffsetRatioY).roundToInt() },
-            )
-    }
-
-    fun sheetOriginExit(
-        origin: TransformOrigin,
-        slideOffsetRatioY: Float = 0.14f,
-        targetScale: Float = 0.88f,
-    ): ExitTransition {
-        if (!systemAnimationsEnabled) return fadeOut(snap())
-        return fadeOut(effectsTween(180)) +
-            scaleOut(
-                animationSpec = spatialSpring(),
-                targetScale = targetScale,
-                transformOrigin = origin,
-            ) +
-            slideOutVertically(
-                animationSpec = spatialSpring(),
-                targetOffsetY = { (it * slideOffsetRatioY).roundToInt() },
-            )
     }
 
     fun dockRevealEnter(): EnterTransition {
