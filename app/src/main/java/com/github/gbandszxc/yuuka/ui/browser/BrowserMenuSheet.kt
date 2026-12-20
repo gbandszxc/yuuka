@@ -120,14 +120,25 @@ fun BrowserMenuSheet(
     val blockedCount = tab?.blockedAdsCount ?: 0
     var showCustomizeDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var sheetVisible by remember(visible, tab?.id) { mutableStateOf(visible) }
     var closing by remember(visible, tab?.id) { mutableStateOf(false) }
+    LaunchedEffect(visible) {
+        if (visible) {
+            sheetVisible = true
+            closing = false
+        } else if (!closing) {
+            sheetVisible = false
+        }
+    }
     fun collapse() {
         if (!visible || closing) return
         closing = true
+        onDismiss()
         scope.launch {
             val closeDelay = if (motion.systemAnimationsEnabled) motion.effectsDuration(220) + 80 else 0
             delay(closeDelay.toLong())
-            onDismiss()
+            sheetVisible = false
+            closing = false
         }
     }
 
@@ -318,7 +329,7 @@ fun BrowserMenuSheet(
     val showBlocking = !isHome && (blockedCount > 0 || state.pluginStates[PluginIds.ADBLOCK]?.enabled == true)
 
     GlassAnchoredSheet(
-        visible = visible && !closing,
+        visible = sheetVisible,
         onDismiss = ::collapse,
         origin = origin,
         alignment = if (state.isCompactWidth) Alignment.BottomEnd else Alignment.TopEnd,

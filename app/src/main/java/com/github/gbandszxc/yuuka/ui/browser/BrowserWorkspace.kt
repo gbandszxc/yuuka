@@ -580,7 +580,7 @@ private fun PhoneTopAddressBar(
 
 private fun BrowserWorkspaceState.hasBackTarget(): Boolean {
     val tab = activeTab ?: return false
-    return tab.canGoBack || tab.hasOpener(tabs)
+    return !tab.isHome && (tab.canGoBack || tab.hasOpener(tabs) || tab.url.isNotBlank())
 }
 
 @Composable

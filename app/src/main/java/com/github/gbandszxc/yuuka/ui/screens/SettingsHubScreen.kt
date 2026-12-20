@@ -216,10 +216,7 @@ fun SettingsHubScreen(
     val toolbarMenuUpdatedMessage = stringResource(R.string.toast_toolbar_menu_updated)
 
     Column(
-        modifier = modifier.fillMaxSize().yuukaCanvasBackdrop().graphicsLayer {
-            translationX = size.width * backProgress
-            alpha = 1f - backProgress * 0.12f
-        },
+        modifier = modifier.fillMaxSize().yuukaCanvasBackdrop(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         GlassTopBar(
@@ -246,6 +243,7 @@ fun SettingsHubScreen(
         SettingsPanes(
             isCompactWidth = isCompactWidth,
             category = category,
+            backProgress = backProgress,
             onSelect = { selected = it },
             modifier = Modifier.weight(1f),
             shortcuts = {
@@ -1209,6 +1207,7 @@ private fun OpenSourceCredits(onBack: () -> Unit, onOpenUrl: (String) -> Unit) {
 private fun SettingsPanes(
     isCompactWidth: Boolean,
     category: SettingsCategory?,
+    backProgress: Float,
     onSelect: (SettingsCategory) -> Unit,
     modifier: Modifier,
     shortcuts: @Composable () -> Unit,
@@ -1246,7 +1245,32 @@ private fun SettingsPanes(
                         content = { index(onSelect); shortcuts() },
                     )
                 } else {
-                    SettingsCategoryPane(selectedCategory, content)
+                    Box(Modifier.fillMaxSize()) {
+                        if (backProgress > 0f) {
+                            SettingsSidebar(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        translationX = -size.width * (1f - backProgress) * 0.18f
+                                        alpha = backProgress
+                                    }
+                                    .verticalScroll(rememberScrollState())
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
+                                content = { index(onSelect); shortcuts() },
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    translationX = size.width * backProgress
+                                    alpha = 1f - backProgress * 0.12f
+                                },
+                        ) {
+                            SettingsCategoryPane(selectedCategory, content)
+                        }
+                    }
                 }
             }
         } else {

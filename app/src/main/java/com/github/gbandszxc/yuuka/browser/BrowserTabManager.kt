@@ -411,7 +411,7 @@ class BrowserTabManager(
         view?.visibility = View.INVISIBLE
         updateTab(tabId) {
             it.copy(
-                canGoBack = !view?.url.isNullOrBlank(),
+                canGoBack = false,
                 canGoForward = false,
                 url = "",
                 title = "",
@@ -445,22 +445,14 @@ class BrowserTabManager(
     }
 
     fun goBack(tabId: String): Boolean {
-        val wv = liveWebViews[tabId]?.webView ?: return false
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return false
-        if (tab.isHome && !wv.url.isNullOrBlank()) {
-            wv.visibility = View.VISIBLE
-            updateTab(tabId) {
-                it.copy(
-                    isHome = false,
-                    url = wv.url.orEmpty(),
-                    title = wv.title.orEmpty(),
-                    canGoBack = wv.canGoBack(),
-                    canGoForward = wv.canGoForward(),
-                )
-            }
+        if (tab.isHome) return false
+        val wv = liveWebViews[tabId]?.webView
+        if (wv == null) {
+            goHome(tabId)
             return true
         }
-        if (!tab.isHome && wv.visibility == View.INVISIBLE) {
+        if (wv.visibility == View.INVISIBLE) {
             goHome(tabId)
             return true
         }
@@ -468,9 +460,12 @@ class BrowserTabManager(
             wv.goBack()
             return true
         }
-        val opener = tab.openerTabId ?: return false
-        if (!tab.hasOpener(_tabs.value)) return false
-        selectTab(opener)
+        val opener = tab.openerTabId
+        if (opener != null && tab.hasOpener(_tabs.value)) {
+            selectTab(opener)
+            return true
+        }
+        goHome(tabId)
         return true
     }
 

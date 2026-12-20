@@ -24,6 +24,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -743,21 +744,32 @@ private fun YuukaRootHost(
                 transitionSpec = {
                     val enterFrom = if (routeTransitionDirection > 0) 1 else -1
                     val exitTo = -enterFrom
-                    (fadeIn(motion.effectsTween(180)) + slideInHorizontally(
-                        animationSpec = motion.spatialSpring<IntOffset>(),
-                        initialOffsetX = { enterFrom * it / 2 },
-                    ) + scaleIn(
-                        animationSpec = motion.spatialSpring(),
-                        initialScale = 0.95f,
-                        transformOrigin = TransformOrigin.Center,
-                    )) togetherWith (fadeOut(motion.effectsTween(150)) + slideOutHorizontally(
-                        animationSpec = motion.spatialSpring<IntOffset>(),
-                        targetOffsetX = { exitTo * it / 2 },
-                    ) + scaleOut(
-                        animationSpec = motion.spatialSpring(),
-                        targetScale = 0.95f,
-                        transformOrigin = TransformOrigin.Center,
-                    ))
+                    if (targetState == AppRoute.Browser && routeTransitionDirection < 0) {
+                        EnterTransition.None togetherWith (fadeOut(motion.effectsTween(150)) + slideOutHorizontally(
+                            animationSpec = motion.spatialSpring<IntOffset>(),
+                            targetOffsetX = { exitTo * it / 2 },
+                        ) + scaleOut(
+                            animationSpec = motion.spatialSpring(),
+                            targetScale = 0.95f,
+                            transformOrigin = TransformOrigin.Center,
+                        ))
+                    } else {
+                        (fadeIn(motion.effectsTween(180)) + slideInHorizontally(
+                            animationSpec = motion.spatialSpring<IntOffset>(),
+                            initialOffsetX = { enterFrom * it / 2 },
+                        ) + scaleIn(
+                            animationSpec = motion.spatialSpring(),
+                            initialScale = 0.95f,
+                            transformOrigin = TransformOrigin.Center,
+                        )) togetherWith (fadeOut(motion.effectsTween(150)) + slideOutHorizontally(
+                            animationSpec = motion.spatialSpring<IntOffset>(),
+                            targetOffsetX = { exitTo * it / 2 },
+                        ) + scaleOut(
+                            animationSpec = motion.spatialSpring(),
+                            targetScale = 0.95f,
+                            transformOrigin = TransformOrigin.Center,
+                        ))
+                    }
                 },
                 label = "route-overlay",
                 modifier = Modifier.fillMaxSize(),
