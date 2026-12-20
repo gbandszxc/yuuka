@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -369,13 +370,23 @@ fun BrowserMenuSheet(
                 }
                 MenuDivider()
                 Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(YuukaShapes.control)
-                        .clickable(role = Role.Button, onClick = actions.onExitApp),
-                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
                 ) {
-                    Icon(YuukaIcons.Power, null, tint = colors.danger, modifier = Modifier.size(20.dp))
-                    Text(stringResource(R.string.menu_exit_app), color = colors.danger, style = YuukaType.bodyMedium)
+                    MenuFooterAction(
+                        icon = YuukaIcons.Close,
+                        label = stringResource(R.string.common_close),
+                        tint = colors.textSecondary,
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MenuFooterAction(
+                        icon = YuukaIcons.Power,
+                        label = stringResource(R.string.menu_exit_app),
+                        tint = colors.danger,
+                        onClick = actions.onExitApp,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
@@ -664,6 +675,27 @@ private fun MenuDivider() {
         color = LocalYuukaColors.current.divider,
         thickness = 0.5.dp,
     )
+}
+
+@Composable
+private fun MenuFooterAction(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(YuukaShapes.control)
+            .clickable(role = Role.Button, onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp))
+        Text(label, color = tint, style = YuukaType.label)
+    }
 }
 
 @Composable

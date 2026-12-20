@@ -418,6 +418,7 @@ private fun TabThumbnailCard(
     onMove: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
+    val motion = LocalYuukaMotion.current
     val host = remember(tab.url) { extractDisplayHost(tab.url) }
     val displayTitle = tab.title.ifBlank {
         when {
@@ -429,7 +430,7 @@ private fun TabThumbnailCard(
     val activeAccent = if (tab.isIncognito) Color(0xFF8B5CF6) else colors.accent
     val cardShape = YuukaShapes.control
     var drag by remember(tab.id) { mutableStateOf(0f) }
-    val offset by animateFloatAsState(drag, label = "tab-swipe")
+    val offset by animateFloatAsState(drag, motion.pillSlideSpring(), label = "tab-swipe")
     val layout = if (listMode) {
         Modifier.fillMaxWidth()
     } else {

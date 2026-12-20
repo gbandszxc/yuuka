@@ -28,6 +28,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -51,6 +53,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -700,28 +703,60 @@ private fun YuukaRootHost(
                 )
             }
 
-            BrowserWorkspace(
-                state = workspaceState,
-                actions = workspaceActions,
-                modifier = Modifier.fillMaxSize(),
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val progress = predictiveBackProgress
+                        val scale = if (routeStack.size > 1) 0.96f + progress * 0.04f else 1f
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = if (routeStack.size > 1) {
+                            -size.width * 0.04f * (1f - progress)
+                        } else {
+                            0f
+                        }
+                    },
+            ) {
+                BrowserWorkspace(
+                    state = workspaceState,
+                    actions = workspaceActions,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
 
             AnimatedContent(
                 targetState = currentRoute,
                 transitionSpec = {
                     if (targetState == AppRoute.Browser) {
-                        fadeIn(motion.effectsTween(150)) togetherWith
-                            (fadeOut(motion.effectsTween(150)) + scaleOut(
+                        (fadeIn(motion.effectsTween(150)) + slideInHorizontally(
+                            animationSpec = motion.spatialSpring<IntOffset>(),
+                            initialOffsetX = { -it / 2 },
+                        ) + scaleIn(
+                            animationSpec = motion.spatialSpring(),
+                            initialScale = 0.98f,
+                            transformOrigin = TransformOrigin.Center,
+                        )) togetherWith
+                            (fadeOut(motion.effectsTween(150)) + slideOutHorizontally(
+                                animationSpec = motion.spatialSpring<IntOffset>(),
+                                targetOffsetX = { it / 2 },
+                            ) + scaleOut(
                                 animationSpec = motion.spatialSpring(),
                                 targetScale = 0.94f,
                                 transformOrigin = TransformOrigin.Center,
                             ))
                     } else {
-                        (fadeIn(motion.effectsTween(180)) + scaleIn(
+                        (fadeIn(motion.effectsTween(180)) + slideInHorizontally(
+                            animationSpec = motion.spatialSpring<IntOffset>(),
+                            initialOffsetX = { it / 2 },
+                        ) + scaleIn(
                             animationSpec = motion.spatialSpring(),
                             initialScale = 0.95f,
                             transformOrigin = TransformOrigin.Center,
-                        )) togetherWith fadeOut(motion.effectsTween(140))
+                        )) togetherWith (fadeOut(motion.effectsTween(140)) + slideOutHorizontally(
+                            animationSpec = motion.spatialSpring<IntOffset>(),
+                            targetOffsetX = { -it / 2 },
+                        ))
                     }
                 },
                 label = "route-overlay",
@@ -738,6 +773,7 @@ private fun YuukaRootHost(
                                     scaleX = backScale
                                     scaleY = backScale
                                     alpha = backAlpha
+                                    translationX = size.width * predictiveBackProgress
                                 },
                         ) {
                         when (route) {

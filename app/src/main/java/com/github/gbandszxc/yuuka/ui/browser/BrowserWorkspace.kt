@@ -162,6 +162,14 @@ fun BrowserWorkspace(
         clearDataVisible ||
         state.pendingLinkContext != null ||
         state.pendingJsDialog != null
+    val chromeModalOpen = omniboxVisible ||
+        tabSwitcherVisible ||
+        siteVisible ||
+        readerVisible ||
+        devToolsVisible ||
+        clearDataVisible ||
+        state.pendingLinkContext != null ||
+        state.pendingJsDialog != null
 
     BackHandler(
         enabled = state.fullscreenVideoView != null ||
@@ -247,7 +255,7 @@ fun BrowserWorkspace(
 
             if (state.isCompactWidth) {
                 AnimatedVisibility(
-                    visible = !isHome && !anyModalOpen && !findBarVisible,
+                    visible = !isHome && !chromeModalOpen && !findBarVisible,
                     enter = fadeIn(motion.effectsTween(160)) + slideInVertically(
                         animationSpec = motion.effectsTween(200),
                         initialOffsetY = { -it / 2 },
@@ -267,7 +275,7 @@ fun BrowserWorkspace(
                 }
 
                 AnimatedVisibility(
-                    visible = !anyModalOpen && !findBarVisible,
+                    visible = !chromeModalOpen && !findBarVisible,
                     enter = motion.dockRevealEnter(),
                     exit = motion.dockHideExit(),
                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -285,7 +293,7 @@ fun BrowserWorkspace(
                 }
             } else {
                 AnimatedVisibility(
-                    visible = !anyModalOpen,
+                    visible = !chromeModalOpen,
                     enter = fadeIn(motion.effectsTween(180)) + slideInVertically(
                         animationSpec = motion.spatialSpring<IntOffset>(),
                         initialOffsetY = { -it / 2 },
