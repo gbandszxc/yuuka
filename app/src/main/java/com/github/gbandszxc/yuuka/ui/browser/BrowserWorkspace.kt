@@ -14,6 +14,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -134,8 +135,7 @@ fun BrowserWorkspace(
     var tabSwitcherVisible by remember { mutableStateOf(false) }
     var siteVisible by remember(activeTab?.id, activeTab?.url) { mutableStateOf(false) }
     var menuSheetVisible by remember { mutableStateOf(false) }
-    var menuSheetClosing by remember { mutableStateOf(false) }
-    var menuOpenRequest by remember { mutableIntStateOf(0) }
+    val menuSheetProgress = remember { Animatable(0f) }
     var findBarVisible by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
     var readerVisible by remember { mutableStateOf(false) }
@@ -163,22 +163,8 @@ fun BrowserWorkspace(
         clearDataVisible ||
         state.pendingLinkContext != null ||
         state.pendingJsDialog != null
-    val menuBackdropProgress by animateFloatAsState(
-        targetValue = if (menuSheetVisible && !menuSheetClosing) 1f else 0f,
-        animationSpec = motion.effectsTween(180),
-        label = "menu-backdrop",
-    )
-    val menuModalOpen = menuSheetVisible && !menuSheetClosing
-    val anyModalOpen = otherModalOpen || menuModalOpen
-    val chromeModalOpen = omniboxVisible ||
-        tabSwitcherVisible ||
-        menuModalOpen ||
-        siteVisible ||
-        readerVisible ||
-        devToolsVisible ||
-        clearDataVisible ||
-        state.pendingLinkContext != null ||
-        state.pendingJsDialog != null
+    val anyModalOpen = otherModalOpen || menuSheetVisible
+    val chromeModalOpen = otherModalOpen
 
     BackHandler(
         enabled = state.fullscreenVideoView != null ||
@@ -214,7 +200,7 @@ fun BrowserWorkspace(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .yuukaModalBackdropBlur(if (otherModalOpen) 1f else menuBackdropProgress),
+                .yuukaModalBackdropBlur(if (otherModalOpen) 1f else menuSheetProgress.value.coerceIn(0f, 1f)),
         ) {
             var pullProgress by remember { mutableStateOf(0f) }
             AndroidView(
@@ -299,7 +285,6 @@ fun BrowserWorkspace(
                         },
                         onOpenMenu = {
                             menuSheetVisible = true
-                            menuOpenRequest++
                         },
                     )
                 }
@@ -327,7 +312,6 @@ fun BrowserWorkspace(
                         onOpenSite = { siteVisible = true },
                         onOpenMenu = {
                             menuSheetVisible = true
-                            menuOpenRequest++
                         },
                     )
                 }
@@ -391,11 +375,10 @@ fun BrowserWorkspace(
 
         BrowserMenuSheet(
             visible = menuSheetVisible,
-            openRequest = menuOpenRequest,
+            progress = menuSheetProgress,
             state = state,
             actions = actions,
             onDismiss = { menuSheetVisible = false },
-            onClosingChanged = { menuSheetClosing = it },
             onOpenFindInPage = { findBarVisible = true },
             onOpenReader = {
                 readerVisible = true

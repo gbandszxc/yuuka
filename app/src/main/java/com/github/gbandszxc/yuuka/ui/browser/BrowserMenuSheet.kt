@@ -3,12 +3,14 @@ package com.github.gbandszxc.yuuka.ui.browser
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,7 +44,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
@@ -84,9 +85,6 @@ import com.github.gbandszxc.yuuka.ui.theme.yuukaTopSystemInsets
 import com.github.gbandszxc.yuuka.userscript.RegisteredMenuCommand
 import kotlin.math.roundToInt
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 
 private data class MenuActionSpec(
     val label: String,
@@ -101,11 +99,10 @@ private data class MenuActionSpec(
 @Composable
 fun BrowserMenuSheet(
     visible: Boolean,
-    openRequest: Int,
+    progress: Animatable<Float, AnimationVector1D>,
     state: BrowserWorkspaceState,
     actions: BrowserWorkspaceActions,
     onDismiss: () -> Unit,
-    onClosingChanged: (Boolean) -> Unit,
     onOpenFindInPage: () -> Unit,
     onOpenReader: () -> Unit,
     onOpenDevTools: (initialTab: Int) -> Unit,
@@ -122,37 +119,6 @@ fun BrowserMenuSheet(
     val isLoading = tab?.isLoading == true
     val blockedCount = tab?.blockedAdsCount ?: 0
     var showCustomizeDialog by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    var closeJob by remember(tab?.id) { mutableStateOf<Job?>(null) }
-    var sheetVisible by remember(tab?.id) { mutableStateOf(visible) }
-    var closing by remember(tab?.id) { mutableStateOf(false) }
-    LaunchedEffect(visible, openRequest) {
-        if (visible) {
-            closeJob?.cancel()
-            closeJob = null
-            sheetVisible = true
-            closing = false
-            onClosingChanged(false)
-        } else if (!closing) {
-            sheetVisible = false
-            onClosingChanged(false)
-        }
-    }
-    fun collapse() {
-        if (!visible || closing) return
-        closing = true
-        onClosingChanged(true)
-        closeJob?.cancel()
-        closeJob = scope.launch {
-            sheetVisible = false
-            val closeDelay = if (motion.systemAnimationsEnabled) motion.effectsDuration(300) + 80 else 0
-            delay(closeDelay.toLong())
-            closing = false
-            onClosingChanged(false)
-            onDismiss()
-            closeJob = null
-        }
-    }
 
     val groups = state.menuCommands.groupBy { it.scriptId }
     var selectedScript by remember(visible, tab?.id) { mutableStateOf<String?>(null) }
@@ -160,7 +126,7 @@ fun BrowserMenuSheet(
     var levelBackProgress by remember(visible, tab?.id) { mutableFloatStateOf(0f) }
     fun back() {
         when {
-            !showScripts || groups.isEmpty() -> collapse()
+            !showScripts || groups.isEmpty() -> onDismiss()
             selectedScript != null && groups.size > 1 -> selectedScript = null
             else -> {
                 selectedScript = null
@@ -168,10 +134,10 @@ fun BrowserMenuSheet(
             }
         }
     }
-    BackHandler(enabled = visible && !closing && !showScripts, onBack = ::back)
-    PredictiveBackHandler(enabled = visible && !closing && showScripts) { progress ->
+    BackHandler(enabled = visible && !showScripts, onBack = ::back)
+    PredictiveBackHandler(enabled = visible && showScripts) { backProgress ->
         try {
-            progress.collect { levelBackProgress = it.progress }
+            backProgress.collect { levelBackProgress = it.progress }
             levelBackProgress = 1f
             back()
         } catch (ce: CancellationException) {
@@ -183,9 +149,9 @@ fun BrowserMenuSheet(
     }
 
     val origin = if (state.isCompactWidth) {
-        TransformOrigin(0.92f, 0.96f)
+        TransformOrigin(0.90f, 1.0f)
     } else {
-        TransformOrigin(0.92f, 0.04f)
+        TransformOrigin(0.92f, 0.0f)
     }
 
     val sheetModifier = if (state.isCompactWidth) {
@@ -341,16 +307,15 @@ fun BrowserMenuSheet(
     val showBlocking = !isHome && (blockedCount > 0 || state.pluginStates[PluginIds.ADBLOCK]?.enabled == true)
 
     GlassAnchoredSheet(
-        visible = sheetVisible,
-        onDismiss = ::collapse,
+        visible = visible,
+        onDismiss = onDismiss,
         origin = origin,
         alignment = if (state.isCompactWidth) Alignment.BottomEnd else Alignment.TopEnd,
         modifier = sheetModifier,
-        slideOffsetRatioY = if (state.isCompactWidth) 0.22f else 0.14f,
-        enterScale = if (state.isCompactWidth) 0.82f else 0.88f,
-        exitScale = if (state.isCompactWidth) 0.82f else 0.88f,
-        slideOffsetRatioX = if (state.isCompactWidth) 0.12f else 0.08f,
-        interactive = !closing,
+        slideOffsetRatioY = if (state.isCompactWidth) 0.14f else -0.10f,
+        collapsedScale = if (state.isCompactWidth) 0.62f else 0.68f,
+        slideOffsetRatioX = 0.04f,
+        progress = progress,
     ) {
         AnimatedContent(
             targetState = showScripts && groups.isNotEmpty(),
@@ -485,7 +450,7 @@ fun BrowserMenuSheet(
                         icon = YuukaIcons.PanelBottomClose,
                         label = stringResource(R.string.menu_collapse),
                         tint = colors.textSecondary,
-                        onClick = ::collapse,
+                        onClick = onDismiss,
                         modifier = Modifier.weight(1f),
                     )
                 }

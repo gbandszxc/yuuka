@@ -1,6 +1,8 @@
 package com.github.gbandszxc.yuuka.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -46,23 +48,31 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -913,6 +923,11 @@ fun GlassDialog(
     }
 }
 
+private class SheetSnapshotHolder {
+    var hasSnapshot: Boolean = false
+    var size: IntSize = IntSize.Zero
+}
+
 @Composable
 fun GlassAnchoredSheet(
     visible: Boolean,
@@ -921,56 +936,113 @@ fun GlassAnchoredSheet(
     modifier: Modifier = Modifier,
     alignment: Alignment = Alignment.BottomCenter,
     slideOffsetRatioY: Float = 0.14f,
-    enterScale: Float = 0.88f,
-    exitScale: Float = 0.88f,
+    collapsedScale: Float = 0.72f,
     slideOffsetRatioX: Float = 0f,
-    interactive: Boolean = true,
+    progress: Animatable<Float, AnimationVector1D> = remember { Animatable(if (visible) 1f else 0f) },
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     val motion = LocalYuukaMotion.current
-    Box(modifier = Modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = motion.effectsTween<Float>(180).let { androidx.compose.animation.fadeIn(it) },
-            exit = motion.effectsTween<Float>(140).let { androidx.compose.animation.fadeOut(it) },
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(colors.scrim)
-                    .clickable(
-                        enabled = interactive,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onDismiss,
-                    ),
+    val density = LocalDensity.current
+    val sheetLayer = rememberGraphicsLayer()
+    val snapshot = remember { SheetSnapshotHolder() }
+
+    LaunchedEffect(visible, motion.systemAnimationsEnabled) {
+        val target = if (visible) 1f else 0f
+        if (!motion.systemAnimationsEnabled) {
+            progress.snapTo(target)
+        } else {
+            progress.animateTo(
+                targetValue = target,
+                animationSpec = if (visible) motion.sheetExpandSpring() else motion.sheetCollapseSpring(),
             )
         }
+    }
 
-        AnimatedVisibility(
-            visible = visible,
-            enter = motion.sheetOriginEnter(origin, slideOffsetRatioY, enterScale, slideOffsetRatioX),
-            exit = motion.sheetOriginExit(origin, slideOffsetRatioY, exitScale, slideOffsetRatioX),
-            modifier = Modifier.align(alignment),
-        ) {
-            Column(
-                modifier = modifier
-                    .yuukaLiquidGlass(
-                        shape = YuukaShapes.sheet,
-                        tint = colors.glassStrong,
-                        shadowElevation = 24.dp,
-                        opticalSheen = true,
-                    )
-                    .clip(YuukaShapes.sheet)
-                    .clickable(
-                        enabled = interactive,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    ),
-                content = content,
+    val p = progress.value
+    if (!visible && p <= 0.001f) return
+
+    val clamped = p.coerceIn(0f, 1f)
+    val alphaT = (clamped / 0.42f).coerceIn(0f, 1f)
+    val sheetAlpha = alphaT * alphaT * (3f - 2f * alphaT)
+    val scale = collapsedScale + (1f - collapsedScale) * p
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Compose clickable(enabled = false) still installs a PointerInputModifierNode that intercepts taps underneath.
+        val scrimClickModifier = if (visible) {
+            Modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
             )
+        } else {
+            Modifier
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.scrim.copy(alpha = colors.scrim.alpha * clamped))
+                .then(scrimClickModifier),
+        )
+
+        Box(
+            modifier = Modifier
+                .align(alignment)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = size.width * slideOffsetRatioX * (1f - p)
+                    translationY = size.height * slideOffsetRatioY * (1f - p)
+                    alpha = sheetAlpha
+                    transformOrigin = origin
+                },
+        ) {
+            if (visible) {
+                Box(
+                    modifier = Modifier.drawWithContent {
+                        val width = size.width.roundToInt()
+                        val height = size.height.roundToInt()
+                        if (width > 0 && height > 0) {
+                            sheetLayer.clip = false
+                            sheetLayer.record(size = IntSize(width, height)) {
+                                this@drawWithContent.drawContent()
+                            }
+                            snapshot.size = IntSize(width, height)
+                            snapshot.hasSnapshot = true
+                            drawLayer(sheetLayer)
+                        } else {
+                            drawContent()
+                        }
+                    },
+                ) {
+                    Column(
+                        modifier = modifier
+                            .yuukaLiquidGlass(
+                                shape = YuukaShapes.sheet,
+                                tint = colors.glassStrong,
+                                shadowElevation = 24.dp,
+                                opticalSheen = true,
+                            )
+                            .clip(YuukaShapes.sheet)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {},
+                            ),
+                        content = content,
+                    )
+                }
+            } else if (snapshot.hasSnapshot && snapshot.size.width > 0 && snapshot.size.height > 0) {
+                Spacer(
+                    modifier = Modifier
+                        .size(
+                            with(density) {
+                                DpSize(snapshot.size.width.toDp(), snapshot.size.height.toDp())
+                            },
+                        )
+                        .drawBehind { drawLayer(sheetLayer) },
+                )
+            }
         }
     }
 }

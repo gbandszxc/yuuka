@@ -62,6 +62,33 @@ data class YuukaMotionSpec(
         )
     }
 
+    fun <T> pageSlideSpring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> {
+        if (!systemAnimationsEnabled) return snap()
+        return spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 480f * stiffnessMultiplier,
+            visibilityThreshold = visibilityThreshold,
+        )
+    }
+
+    fun sheetExpandSpring(): FiniteAnimationSpec<Float> {
+        if (!systemAnimationsEnabled) return snap()
+        return spring(
+            dampingRatio = 0.88f,
+            stiffness = 500f * stiffnessMultiplier,
+            visibilityThreshold = 0.005f,
+        )
+    }
+
+    fun sheetCollapseSpring(): FiniteAnimationSpec<Float> {
+        if (!systemAnimationsEnabled) return snap()
+        return spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 500f * stiffnessMultiplier,
+            visibilityThreshold = 0.005f,
+        )
+    }
+
     fun <T> pressSpring(): FiniteAnimationSpec<T> {
         if (!systemAnimationsEnabled) return snap()
         return spring(
