@@ -274,6 +274,11 @@
     <string name="scan_qr_prompt">将二维码放入框内</string>
     <string name="scan_camera_permission_required">扫码需要相机权限</string>
     <string name="scan_qr_desc">扫码</string>
+    <string name="scan_qr_title">扫码</string>
+    <string name="scan_gallery">从相册选择</string>
+    <string name="scan_flash_on">打开闪光灯</string>
+    <string name="scan_flash_off">关闭闪光灯</string>
+    <string name="scan_gallery_not_found">图片中未找到二维码</string>
     <string name="home_add_shortcut_desc">添加快捷方式</string>
     <string name="home_add_shortcut_title">添加快捷方式</string>
     <string name="home_edit_shortcut_title">编辑快捷方式</string>

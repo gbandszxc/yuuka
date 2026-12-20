@@ -79,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.gbandszxc.yuuka.R
+import com.github.gbandszxc.yuuka.browser.YuukaQrCaptureActivity
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.repository.HomeQuickDialPresets
 import com.github.gbandszxc.yuuka.data.repository.QuickDialSite
@@ -392,6 +393,7 @@ private fun HomeSearchBar(
         if (granted) {
             scanner.launch(
                 ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                    .setCaptureActivity(YuukaQrCaptureActivity::class.java)
                     .setPrompt(context.getString(R.string.scan_qr_prompt))
                     .setBeepEnabled(false)
                     .setOrientationLocked(false),

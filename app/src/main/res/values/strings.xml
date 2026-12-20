@@ -275,6 +275,11 @@
     <string name="scan_qr_prompt">Align the QR code inside the frame</string>
     <string name="scan_camera_permission_required">Camera permission is required to scan QR codes</string>
     <string name="scan_qr_desc">Scan QR code</string>
+    <string name="scan_qr_title">Scan QR code</string>
+    <string name="scan_gallery">Choose from photos</string>
+    <string name="scan_flash_on">Turn on flashlight</string>
+    <string name="scan_flash_off">Turn off flashlight</string>
+    <string name="scan_gallery_not_found">No QR code found in this image</string>
     <string name="home_add_shortcut_desc">Add shortcut</string>
     <string name="home_add_shortcut_title">Add Shortcut</string>
     <string name="home_edit_shortcut_title">Edit Shortcut</string>
