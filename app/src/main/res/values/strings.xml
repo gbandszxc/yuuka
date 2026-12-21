@@ -585,6 +585,16 @@
     <string name="download_status_completed">%1$s · Completed</string>
     <string name="download_status_removed">File removed</string>
     <string name="download_status_cancelled">Cancelled</string>
+    <string name="download_search_placeholder">Search by file name or URL</string>
+    <string name="download_no_matches">No matching downloads</string>
+    <string name="download_reset_filter">Reset filters</string>
+    <string name="download_images">Images</string>
+    <string name="download_video">Videos</string>
+    <string name="download_audio">Audio</string>
+    <string name="download_documents">Documents</string>
+    <string name="download_apps">Apps</string>
+    <string name="download_archives">Archives</string>
+    <string name="download_other">Other</string>
     <string name="download_empty">No downloads yet</string>
     <string name="download_in_progress">In progress</string>
     <string name="download_unfinished">Unfinished</string>

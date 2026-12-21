@@ -3,10 +3,15 @@ package com.github.gbandszxc.yuuka.ui.screens
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,38 +19,57 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.browser.DownloadRecord
 import com.github.gbandszxc.yuuka.browser.DownloadStatus
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GroupedListRow
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassDialogActions
+import com.github.gbandszxc.yuuka.ui.components.GlassSearchField
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -80,20 +104,31 @@ fun DownloadsScreen(
     val recordsClearedMessage = stringResource(R.string.toast_download_records_cleared)
     var pendingDeleteTarget by remember { mutableStateOf<DownloadRecord?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
-    var collapsed by rememberCollapsedSections()
+    var query by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf(DownloadCategory.All) }
+    val filter = DownloadFilter(category, query.trim())
+    val focus = LocalFocusManager.current
+    var collapsed by rememberCollapsedSections(if (filter.active) "${category.name}:${filter.query}" else "")
+    val browseState = rememberLazyListState()
+    val listState = if (filter.active) key(filter) { rememberLazyListState() } else browseState
 
-    val activeDownloads = remember(downloads) {
-        downloads.filter { it.isUnfinished }
+    val activeDownloads = remember(downloads, filter) {
+        downloads.filter { it.isUnfinished && filter.matches(it) }
     }
     val finishedDownloads = remember(downloads) {
         downloads.filterNot { it.isUnfinished }
     }
 
-    val finishedSections = remember(finishedDownloads) {
+    val history = remember(finishedDownloads) {
         val zone = ZoneId.systemDefault()
         finishedDownloads.sortedByDescending { it.createdAtMs }.groupBy {
             Instant.ofEpochMilli(it.createdAtMs).atZone(zone).toLocalDate()
         }
+    }
+    val finishedSections = remember(history, filter) {
+        if (!filter.active) history else history.mapValues { (_, records) ->
+            records.filter(filter::matches)
+        }.filterValues { it.isNotEmpty() }
     }
     val sections = remember(activeDownloads, finishedSections) {
         buildMap<LocalDate?, List<DownloadRecord>> {
@@ -128,7 +163,19 @@ fun DownloadsScreen(
             title = stringResource(R.string.common_downloads),
             onBack = onBack,
             actions = {
-                if (finishedDownloads.isNotEmpty()) {
+                if (filter.active) {
+                    GlassButton(
+                        text = stringResource(R.string.download_reset_filter),
+                        leadingIcon = YuukaIcons.ReopenTab,
+                        tone = GlassButtonTone.Tonal,
+                        compact = true,
+                        onClick = {
+                            focus.clearFocus()
+                            query = ""
+                            category = DownloadCategory.All
+                        },
+                    )
+                } else if (finishedDownloads.isNotEmpty()) {
                     GlassCircleButton(
                         icon = YuukaIcons.Trash,
                         contentDescription = stringResource(R.string.common_clear),
@@ -139,15 +186,25 @@ fun DownloadsScreen(
             },
         )
 
-        if (downloads.isEmpty()) {
+        DownloadFilters(
+            query = query,
+            onQueryChange = { query = it },
+            category = category,
+            onCategoryChange = {
+                focus.clearFocus()
+                category = it
+            },
+        )
+        if (sections.isEmpty()) {
             EmptyListCard(
-                YuukaIcons.Download,
-                stringResource(R.string.download_empty),
-                Modifier.padding(YuukaSpacing.lg),
+                if (filter.active) YuukaIcons.Search else YuukaIcons.Download,
+                stringResource(if (filter.active) R.string.download_no_matches else R.string.download_empty),
+                Modifier.padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.xs),
             )
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                state = listState,
+                modifier = Modifier.fillMaxSize().imePadding(),
                 contentPadding = PaddingValues(
                     start = YuukaSpacing.lg,
                     end = YuukaSpacing.lg,
@@ -268,7 +325,79 @@ fun DownloadsScreen(
     }
 }
 
+@Composable
+private fun DownloadFilters(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    category: DownloadCategory,
+    onCategoryChange: (DownloadCategory) -> Unit,
+) {
+    @Composable
+    fun Search(modifier: Modifier) {
+        GlassSearchField(
+            query = query,
+            onQueryChange = onQueryChange,
+            placeholder = stringResource(R.string.download_search_placeholder),
+            modifier = modifier.height(48.dp),
+        )
+    }
 
+    @Composable
+    fun Categories(modifier: Modifier) {
+        val selectedChip = remember { BringIntoViewRequester() }
+        val inset = with(LocalDensity.current) { YuukaSpacing.lg.toPx() }
+        var bounds by remember(category, inset) { mutableStateOf<Rect?>(null) }
+        LaunchedEffect(bounds) { bounds?.let { selectedChip.bringIntoView(it) } }
+        Row(
+            modifier = modifier
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithCache {
+                    val edge = (inset / size.width).coerceAtMost(0.5f)
+                    val mask = Brush.horizontalGradient(
+                        0f to Color.Transparent, edge to Color.Black,
+                        1f - edge to Color.Black, 1f to Color.Transparent,
+                    )
+                    onDrawWithContent {
+                        drawContent()
+                        drawRect(mask, blendMode = BlendMode.DstIn)
+                    }
+                }
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = YuukaSpacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+        ) {
+            DownloadCategory.entries.forEach { option ->
+                val active = category == option
+                val reveal = if (active) {
+                    Modifier.bringIntoViewRequester(selectedChip).onSizeChanged {
+                        bounds = Rect(-inset, 0f, it.width + inset, it.height.toFloat())
+                    }
+                } else Modifier
+                GlassButton(
+                    text = stringResource(option.label),
+                    onClick = { onCategoryChange(option) },
+                    tone = if (active) GlassButtonTone.Primary else GlassButtonTone.Tonal,
+                    compact = true,
+                    modifier = Modifier.widthIn(min = 48.dp).semantics { selected = active }.then(reveal),
+                )
+            }
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= 720.dp) {
+            Row(Modifier.fillMaxWidth().padding(bottom = YuukaSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                Search(Modifier.padding(start = YuukaSpacing.lg).width(280.dp))
+                Categories(Modifier.weight(1f))
+            }
+        } else {
+            Column {
+                Search(Modifier.padding(horizontal = YuukaSpacing.lg))
+                Categories(Modifier.fillMaxWidth().padding(top = YuukaSpacing.xs))
+            }
+        }
+    }
+}
 
 @Composable
 private fun DownloadListRow(
@@ -282,7 +411,7 @@ private fun DownloadListRow(
 ) {
     val colors = LocalYuukaColors.current
     val isActive = record.isActive
-    val fileIcon = resolveFileTypeIcon(record.filename, record.mimeType)
+    val fileIcon = remember(record.filename, record.mimeType, record.url) { record.fileCategory().icon }
     val iconTint = when {
         removed -> colors.textMuted
         isActive -> colors.accent
@@ -414,32 +543,29 @@ private fun DownloadListRow(
     }
 }
 
-private fun resolveFileTypeIcon(filename: String, mimeType: String): ImageVector {
-    val lowerName = filename.lowercase(Locale.US)
-    val lowerMime = mimeType.lowercase(Locale.US)
-    return when {
-        lowerMime.startsWith("image/") ||
-            lowerName.endsWith(".png") ||
-            lowerName.endsWith(".jpg") ||
-            lowerName.endsWith(".jpeg") ||
-            lowerName.endsWith(".webp") ||
-            lowerName.endsWith(".gif") -> YuukaIcons.Image
-        lowerMime.startsWith("video/") ||
-            lowerMime.startsWith("audio/") ||
-            lowerName.endsWith(".mp4") ||
-            lowerName.endsWith(".mkv") ||
-            lowerName.endsWith(".mov") ||
-            lowerName.endsWith(".mp3") -> YuukaIcons.MediaPlay
-        lowerName.endsWith(".apk") ||
-            lowerName.endsWith(".apks") ||
-            lowerName.endsWith(".apkm") ||
-            lowerName.endsWith(".xapk") ||
-            lowerName.endsWith(".zip") ||
-            lowerName.endsWith(".7z") ||
-            lowerName.endsWith(".tar") -> YuukaIcons.Archive
-        else -> YuukaIcons.FileDoc
+private val DownloadCategory.label: Int
+    get() = when (this) {
+        DownloadCategory.All -> R.string.common_all
+        DownloadCategory.Images -> R.string.download_images
+        DownloadCategory.Video -> R.string.download_video
+        DownloadCategory.Audio -> R.string.download_audio
+        DownloadCategory.Documents -> R.string.download_documents
+        DownloadCategory.Apps -> R.string.download_apps
+        DownloadCategory.Archives -> R.string.download_archives
+        DownloadCategory.Other -> R.string.download_other
     }
-}
+
+private val DownloadCategory.icon: ImageVector
+    get() = when (this) {
+        DownloadCategory.All -> YuukaIcons.Download
+        DownloadCategory.Images -> YuukaIcons.Image
+        DownloadCategory.Video -> YuukaIcons.Video
+        DownloadCategory.Audio -> YuukaIcons.Audio
+        DownloadCategory.Documents -> YuukaIcons.FileDoc
+        DownloadCategory.Apps -> YuukaIcons.TabGrid
+        DownloadCategory.Archives -> YuukaIcons.Archive
+        DownloadCategory.Other -> YuukaIcons.File
+    }
 
 internal fun formatBytes(bytes: Long): String {
     if (bytes <= 0L) return "0 B"

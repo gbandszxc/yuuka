@@ -25,6 +25,7 @@ import com.composables.icons.lucide.Database
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.EllipsisVertical
 import com.composables.icons.lucide.Eye
+import com.composables.icons.lucide.File
 import com.composables.icons.lucide.FileText
 import com.composables.icons.lucide.Film
 import com.composables.icons.lucide.Expand
@@ -172,5 +173,6 @@ object YuukaIcons {
     val Image: ImageVector get() = Lucide.Image
     val Sliders: ImageVector get() = Lucide.SlidersHorizontal
     val FileDoc: ImageVector get() = Lucide.FileText
+    val File: ImageVector get() = Lucide.File
     val Archive: ImageVector get() = Lucide.Archive
 }

@@ -576,6 +576,16 @@
     <string name="download_status_completed">%1$s · 已完成</string>
     <string name="download_status_removed">已移除</string>
     <string name="download_status_cancelled">已取消</string>
+    <string name="download_search_placeholder">搜索文件名或网址</string>
+    <string name="download_no_matches">没有匹配的下载记录</string>
+    <string name="download_reset_filter">重置筛选</string>
+    <string name="download_images">图片</string>
+    <string name="download_video">视频</string>
+    <string name="download_audio">音频</string>
+    <string name="download_documents">文档</string>
+    <string name="download_apps">安装包</string>
+    <string name="download_archives">压缩包</string>
+    <string name="download_other">其他</string>
     <string name="download_empty">暂无下载任务</string>
     <string name="download_in_progress">进行中</string>
     <string name="download_unfinished">未完成</string>
