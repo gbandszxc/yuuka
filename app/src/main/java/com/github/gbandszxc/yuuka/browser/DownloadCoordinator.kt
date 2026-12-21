@@ -18,7 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -52,6 +52,11 @@ class DownloadCoordinator(
 
     private val http = HttpDownload(okHttpClient)
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val observers = ConcurrentHashMap<String, DownloadObserver>()
+
+    private class DownloadObserver(val progress: ((Long, Long) -> Unit)?) {
+        val result = CompletableDeferred<Result<DownloadRecord>>()
+    }
 
     private class PauseRequested : CancellationException("Download paused")
 
@@ -138,7 +143,9 @@ class DownloadCoordinator(
         mimeTypeHint: String = "",
     ): Result<DownloadRecord> = coroutineScope {
         val id = UUID.randomUUID().toString()
-        val job = async(start = CoroutineStart.LAZY) {
+        val observer = DownloadObserver(onProgress)
+        observers[id] = observer
+        val job = launch(start = CoroutineStart.LAZY) {
             executeDownload(
                 incognito = incognito,
                 owner = account(),
@@ -155,10 +162,12 @@ class DownloadCoordinator(
         }
         register(id, job)
         try {
-            job.await()
+            observer.result.await()
         } catch (cancelled: CancellationException) {
-            currentCoroutineContext().ensureActive()
-            Result.failure(cancelled)
+            cancelDownload(id)
+            throw cancelled
+        } finally {
+            observers.remove(id)
         }
     }
 
@@ -264,7 +273,7 @@ class DownloadCoordinator(
                 headers = headers,
                 cookies = record.cookies,
                 userAgent = record.userAgent,
-                onProgress = null,
+                onProgress = observers[id]?.progress,
                 referer = record.referer,
                 mimeTypeHint = record.mimeType,
                 previous = record,
@@ -472,7 +481,10 @@ class DownloadCoordinator(
 
                 mediaStoreSaver.save(
                     resolvedFilename, effectiveMime, settings.directoryUri,
-                    onCreated = { record = record.copy(contentUri = it.toString()) },
+                    onCreated = {
+                        record = record.copy(contentUri = it.toString())
+                        if (!incognito) persistenceSink?.upsertDownload(record)
+                    },
                     keepPartial = { record.ranges != null },
                     write = write,
                 ).onFailure {
@@ -592,6 +604,15 @@ class DownloadCoordinator(
             upsertRecordInMemory(record)
         }
         if (record.status != DownloadStatus.Running && record.status != DownloadStatus.Paused) onTransfer(record)
+        if (!record.isUnfinished) {
+            observers[record.id]?.result?.complete(
+                when (record.status) {
+                    DownloadStatus.Completed -> Result.success(record)
+                    DownloadStatus.Cancelled -> Result.failure(CancellationException("Download cancelled"))
+                    else -> Result.failure(java.io.IOException(record.errorMessage))
+                },
+            )
+        }
     }
 
     private fun upsertRecordInMemory(record: DownloadRecord) {

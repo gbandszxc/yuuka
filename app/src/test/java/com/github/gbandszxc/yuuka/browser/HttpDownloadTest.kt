@@ -122,7 +122,7 @@ class HttpDownloadTest {
             assertEquals(checkpoint.written.indices.filter { checkpoint.next(it) < checkpoint.limit(it) }.map {
                 "bytes=${checkpoint.next(it)}-${checkpoint.limit(it) - 1}"
             }, requests.map { it.header("Range") })
-            assertEquals(bytes.size.toLong(), saved?.downloaded)
+            assertEquals(bytes.size.toLong(), saved.downloaded)
             assertContentEquals(bytes, file.readBytes())
         } finally {
             file.delete()

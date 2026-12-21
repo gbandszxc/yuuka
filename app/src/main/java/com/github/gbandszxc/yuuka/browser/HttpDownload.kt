@@ -1,11 +1,11 @@
 package com.github.gbandszxc.yuuka.browser
 
 import com.github.gbandszxc.yuuka.data.repository.DownloadSettings
+import java.io.EOFException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.net.ProtocolException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import kotlinx.coroutines.CoroutineStart
@@ -139,26 +139,22 @@ internal class HttpDownload(private val client: OkHttpClient) {
                     val index = remaining[position]
                     val start = initial.next(index)
                     val limit = initial.limit(index)
-                    try {
-                        if (first != null && index == 0) {
-                            first.body!!.byteStream().use { input ->
-                                input.copyRange(channel, start, limit) { report(index, it) }
-                            }
-                        } else {
-                            val partRequest = request.newBuilder()
-                                .header("Accept-Encoding", "identity")
-                                .header("Range", "bytes=$start-${limit - 1}")
-                                .header("If-Range", initial.validator)
-                                .build()
-                            withResponse(partRequest) { part ->
-                                part.validateRange(initial, start, limit)
-                                val input = part.body!!.byteStream()
-                                input.copyRange(channel, start, limit) { report(index, it) }
-                                if (input.read() != -1) throw RangeRejected()
-                            }
+                    if (first != null && index == 0) {
+                        first.body!!.byteStream().use { input ->
+                            input.copyRange(channel, start, limit) { report(index, it) }
                         }
-                    } catch (_: ProtocolException) {
-                        throw RangeRejected()
+                    } else {
+                        val partRequest = request.newBuilder()
+                            .header("Accept-Encoding", "identity")
+                            .header("Range", "bytes=$start-${limit - 1}")
+                            .header("If-Range", initial.validator)
+                            .build()
+                        withResponse(partRequest) { part ->
+                            part.validateRange(initial, start, limit)
+                            val input = part.body!!.byteStream()
+                            input.copyRange(channel, start, limit) { report(index, it) }
+                            if (input.read() != -1) throw RangeRejected()
+                        }
                     }
                 }
             }
@@ -167,6 +163,7 @@ internal class HttpDownload(private val client: OkHttpClient) {
     }
 
     private fun Response.validateRange(ranges: DownloadRanges, start: Long, limit: Long) {
+        if (code == 408 || code == 429 || code in 500..599) throw IOException("HTTP $code")
         val length = body?.contentLength() ?: throw RangeRejected()
         val validatorHeader = if (ranges.validator.startsWith('"')) "ETag" else "Last-Modified"
         if (code != 206 || request.url.toString() != ranges.url ||
@@ -188,7 +185,7 @@ internal class HttpDownload(private val client: OkHttpClient) {
         while (offset < limit) {
             currentCoroutineContext().ensureActive()
             val read = read(buffer.array(), 0, minOf(limit - offset, BUFFER_SIZE.toLong()).toInt())
-            if (read < 0) throw RangeRejected()
+            if (read < 0) throw EOFException("Interrupted download")
             buffer.clear().limit(read)
             while (buffer.hasRemaining()) {
                 val written = channel.write(buffer, offset)

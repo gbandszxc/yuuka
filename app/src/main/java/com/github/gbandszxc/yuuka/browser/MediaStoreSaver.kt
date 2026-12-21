@@ -26,7 +26,7 @@ class MediaStoreSaver(
         filename: String,
         mimeType: String?,
         directoryUri: String,
-        onCreated: (Uri) -> Unit = {},
+        onCreated: suspend (Uri) -> Unit = {},
         keepPartial: () -> Boolean = { false },
         write: suspend (OutputStream) -> Long,
     ): Result<SavedMediaFile> = runCatching {

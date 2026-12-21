@@ -161,7 +161,12 @@ fun DownloadsScreen(
                     item(key = key) {
                         if (group > 0) Spacer(Modifier.height(YuukaSpacing.lg))
                         if (date == null) {
-                            RecordSectionHeader(stringResource(R.string.download_in_progress), records.size)
+                            val heading = if (records.any { it.status == DownloadStatus.Paused }) {
+                                R.string.download_unfinished
+                            } else {
+                                R.string.download_in_progress
+                            }
+                            RecordSectionHeader(stringResource(heading), records.size)
                         } else {
                             RecordSectionHeader(recordDateLabel(date), records.size, folded) {
                                 collapsed = if (folded) collapsed - key else collapsed + key

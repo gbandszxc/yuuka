@@ -578,6 +578,7 @@
     <string name="download_status_cancelled">已取消</string>
     <string name="download_empty">暂无下载任务</string>
     <string name="download_in_progress">进行中</string>
+    <string name="download_unfinished">未完成</string>
     <string name="download_file_missing_delete_title">文件已移除，删除记录？</string>
     <string name="download_delete_record_title">删除下载记录？</string>
     <string name="download_delete_file_too">同时删除磁盘文件</string>

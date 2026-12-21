@@ -587,6 +587,7 @@
     <string name="download_status_cancelled">Cancelled</string>
     <string name="download_empty">No downloads yet</string>
     <string name="download_in_progress">In progress</string>
+    <string name="download_unfinished">Unfinished</string>
     <string name="download_file_missing_delete_title">File removed. Delete the record?</string>
     <string name="download_delete_record_title">Delete download record?</string>
     <string name="download_delete_file_too">Delete the file from storage too</string>
