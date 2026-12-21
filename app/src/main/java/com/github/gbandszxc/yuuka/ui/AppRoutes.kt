@@ -37,27 +37,16 @@ enum class SettingsCategory {
     WebViewCore,
 }
 
+sealed interface BrowserTool {
+    data class DevTools(val panel: DevToolsPanel = DevToolsPanel.Console) : BrowserTool
+    data object MediaSniffer : BrowserTool
+}
+
 enum class DevToolsPanel(@param:StringRes val labelRes: Int) {
     Console(R.string.devtools_tab_console),
     Elements(R.string.devtools_tab_elements),
     Network(R.string.devtools_tab_network),
     Storage(R.string.devtools_tab_storage),
-    Media(R.string.devtools_tab_media),
-    ;
-
-    companion object {
-        fun visiblePanels(devToolsEnabled: Boolean, mediaEnabled: Boolean): List<DevToolsPanel> = buildList {
-            if (devToolsEnabled) {
-                add(Console)
-                add(Elements)
-                add(Network)
-                add(Storage)
-            }
-            if (mediaEnabled) {
-                add(Media)
-            }
-        }
-    }
 }
 
 sealed interface AppRoute {

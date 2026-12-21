@@ -9,6 +9,9 @@ import android.net.Uri
 import android.webkit.WebView
 import android.widget.MediaController
 import android.widget.VideoView
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -69,7 +73,11 @@ import com.github.gbandszxc.yuuka.browser.SniffedMediaKind
 import com.github.gbandszxc.yuuka.browser.pageCookies
 import com.github.gbandszxc.yuuka.data.net.SharedHttp
 import com.github.gbandszxc.yuuka.data.net.SharedHttp.readBodyBytesCapped
+import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
+import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassAnchoredSheet
+import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
@@ -252,7 +260,7 @@ internal object MediaThumbnailLoader {
 }
 
 @Stable
-internal class DevToolsAudioPlayer(private val context: android.content.Context) {
+private class MediaAudioPlayer(private val context: android.content.Context) {
     private var player: MediaPlayer? = null
 
     var activeUrl by mutableStateOf<String?>(null)
@@ -356,9 +364,9 @@ internal class DevToolsAudioPlayer(private val context: android.content.Context)
 }
 
 @Composable
-internal fun rememberDevToolsAudioPlayer(): DevToolsAudioPlayer {
+private fun rememberMediaAudioPlayer(): MediaAudioPlayer {
     val context = LocalContext.current.applicationContext
-    val controller = remember(context) { DevToolsAudioPlayer(context) }
+    val controller = remember(context) { MediaAudioPlayer(context) }
     LaunchedEffect(controller.status, controller.activeUrl) {
         while (controller.status == AudioPlayStatus.Playing) {
             controller.syncPosition()
@@ -372,19 +380,56 @@ internal fun rememberDevToolsAudioPlayer(): DevToolsAudioPlayer {
 }
 
 @Composable
-internal fun SniffedMediaTabContent(
+internal fun MediaSnifferSheet(
+    visible: Boolean,
+    progress: Animatable<Float, AnimationVector1D>,
+    state: BrowserWorkspaceState,
+    actions: BrowserWorkspaceActions,
+    onDismiss: () -> Unit,
+) {
+    BackHandler(enabled = visible, onBack = onDismiss)
+    GlassAnchoredSheet(
+        visible = visible,
+        onDismiss = onDismiss,
+        origin = TransformOrigin(0.5f, 0.96f),
+        modifier = Modifier.browserToolSheetBounds(state.isCompactWidth),
+        progress = progress,
+    ) {
+        val tab = state.activeTab
+        LaunchedEffect(tab?.id, tab?.isHome) {
+            if (tab?.isHome == false) actions.onRescanMedia()
+        }
+
+        MediaSnifferContent(
+            items = state.sniffedMedia,
+            webView = state.activeWebView,
+            onRescan = actions.onRescanMedia,
+            onClear = actions.onClearSniffedMedia,
+            onOpenInTab = { url ->
+                onDismiss()
+                actions.onCreateTab(url, tab?.isIncognito == true)
+            },
+            onDownload = actions.onDownloadMedia,
+            onShowToast = actions.onShowToast,
+            onDismiss = onDismiss,
+        )
+    }
+}
+
+@Composable
+private fun MediaSnifferContent(
     items: List<SniffedMediaItem>,
     webView: WebView?,
-    audioPlayer: DevToolsAudioPlayer,
     onRescan: () -> Unit,
     onClear: () -> Unit,
     onOpenInTab: (String) -> Unit,
     onDownload: (url: String, title: String) -> Unit,
     onShowToast: (String) -> Unit,
-    modifier: Modifier = Modifier,
+    onDismiss: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     val context = LocalContext.current
+    val audioPlayer = rememberMediaAudioPlayer()
     var category by remember { mutableStateOf(MediaCategoryFilter.All) }
     var previewItem by remember { mutableStateOf<SniffedMediaItem?>(null) }
     var confirmingClear by remember { mutableStateOf(false) }
@@ -436,7 +481,7 @@ internal fun SniffedMediaTabContent(
     }
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(YuukaSpacing.lg),
         verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
     ) {
         Row(
@@ -487,6 +532,12 @@ internal fun SniffedMediaTabContent(
                     onClick = { confirmingClear = true },
                 )
             }
+            GlassCircleButton(
+                icon = YuukaIcons.Close,
+                contentDescription = stringResource(R.string.common_close),
+                onClick = onDismiss,
+                size = 40.dp,
+            )
         }
 
         if (filtered.isEmpty()) {
@@ -557,7 +608,7 @@ private fun SniffedMediaRow(
     count: Int,
     item: SniffedMediaItem,
     headers: MediaRequestHeaders,
-    audioPlayer: DevToolsAudioPlayer,
+    audioPlayer: MediaAudioPlayer,
     onPreview: () -> Unit,
     onOpenInTab: () -> Unit,
     onCopy: () -> Unit,

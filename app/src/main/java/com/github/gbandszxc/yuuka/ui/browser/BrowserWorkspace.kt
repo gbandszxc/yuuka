@@ -88,6 +88,7 @@ import com.github.gbandszxc.yuuka.browser.WebJsDialogRequest
 import com.github.gbandszxc.yuuka.browser.WebJsDialogType
 import com.github.gbandszxc.yuuka.plugin.ReaderArticle
 import com.github.gbandszxc.yuuka.ui.AppRoute
+import com.github.gbandszxc.yuuka.ui.BrowserTool
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.DevToolsPanel
@@ -148,9 +149,9 @@ fun BrowserWorkspace(
     val readerProgress = remember { Animatable(0f) }
     var readerLoading by remember { mutableStateOf(false) }
     var readerArticle by remember { mutableStateOf<ReaderArticle?>(null) }
-    var devToolsVisible by remember { mutableStateOf(false) }
+    var activeTool by remember { mutableStateOf<BrowserTool?>(null) }
     val devToolsProgress = remember { Animatable(0f) }
-    var devToolsInitialPanel by remember { mutableStateOf(DevToolsPanel.Console) }
+    val mediaSnifferProgress = remember { Animatable(0f) }
     var elementPickerActive by remember { mutableStateOf(false) }
     var pickedElementJson by remember { mutableStateOf<String?>(null) }
     var clearDataVisible by remember { mutableStateOf(false) }
@@ -176,8 +177,7 @@ fun BrowserWorkspace(
             elementPickerActive = false
             pickedElementJson = picked.payloadJson
             actions.onConsumePickedElement()
-            devToolsInitialPanel = DevToolsPanel.Elements
-            devToolsVisible = true
+            activeTool = BrowserTool.DevTools(DevToolsPanel.Elements)
         }
     }
 
@@ -188,7 +188,7 @@ fun BrowserWorkspace(
     val anchoredModalOpen = menuSheetVisible ||
         tabSwitcherVisible ||
         omniboxVisible ||
-        devToolsVisible ||
+        activeTool != null ||
         readerVisible
     val anyModalOpen = dialogModalOpen || anchoredModalOpen
     val chromeModalOpen = dialogModalOpen
@@ -245,7 +245,8 @@ fun BrowserWorkspace(
                     } else {
                         maxOf(
                             maxOf(menuSheetProgress.value, tabSwitcherProgress.value),
-                            maxOf(omniboxProgress.value, maxOf(devToolsProgress.value, readerProgress.value)),
+                            maxOf(omniboxProgress.value, readerProgress.value),
+                            maxOf(devToolsProgress.value, mediaSnifferProgress.value),
                         ).coerceIn(0f, 1f)
                     }
                 },
@@ -434,10 +435,8 @@ fun BrowserWorkspace(
                     readerLoading = false
                 }
             },
-            onOpenDevTools = { initialPanel ->
-                devToolsInitialPanel = initialPanel
-                devToolsVisible = true
-            },
+            onOpenDevTools = { activeTool = BrowserTool.DevTools() },
+            onOpenMediaSniffer = { activeTool = BrowserTool.MediaSniffer },
             onOpenHomeCustomize = actions.onEditHome,
             onOpenClearData = { clearDataVisible = true },
         )
@@ -451,19 +450,27 @@ fun BrowserWorkspace(
         )
 
         DevToolsSheet(
-            visible = devToolsVisible,
+            panel = (activeTool as? BrowserTool.DevTools)?.panel,
+            onSelectPanel = { activeTool = BrowserTool.DevTools(it) },
             progress = devToolsProgress,
-            initialPanel = devToolsInitialPanel,
             pickedElementJson = pickedElementJson,
             onClearPickedElementJson = { pickedElementJson = null },
             onStartElementPicker = {
-                devToolsVisible = false
+                activeTool = null
                 elementPickerActive = true
                 actions.onStartElementPicker()
             },
             state = state,
             actions = actions,
-            onDismiss = { devToolsVisible = false },
+            onDismiss = { activeTool = null },
+        )
+
+        MediaSnifferSheet(
+            visible = activeTool == BrowserTool.MediaSniffer,
+            progress = mediaSnifferProgress,
+            state = state,
+            actions = actions,
+            onDismiss = { activeTool = null },
         )
 
         GlassAnchoredReveal(
@@ -551,6 +558,17 @@ fun BrowserWorkspace(
         }
     }
 }
+
+@Composable
+internal fun Modifier.browserToolSheetBounds(compact: Boolean): Modifier =
+    widthIn(max = 760.dp)
+        .fillMaxWidth()
+        .yuukaBottomSystemInsets()
+        .imePadding()
+        .padding(
+            horizontal = if (compact) YuukaSpacing.md else YuukaSpacing.xl,
+            vertical = if (compact) YuukaSpacing.sm else YuukaSpacing.md,
+        )
 
 private val PhoneBarHeight = 50.dp
 internal val BrowserWorkspaceState.tabletBarHeight get() = if (groupTabs.size > 1) 88.dp else 48.dp

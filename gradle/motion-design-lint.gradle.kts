@@ -332,20 +332,22 @@ tasks.register("lintMotionDesign") {
             }
         }
 
-        val devToolsFile = File(sourceRootDir, "ui/browser/DevToolsSheet.kt")
-        val devToolsClean = stripKotlinComments(devToolsFile.readText())
-        val devToolsStart = devToolsClean.indexOf("GlassAnchoredSheet(")
-        if (devToolsStart < 0) {
-            fail("MOTION-005", devToolsFile, message = "DevToolsSheet must render using GlassAnchoredSheet")
-        } else {
-            val callBlock = callArgumentBlock(devToolsClean, devToolsClean.indexOf('(', devToolsStart))
-            if (!Regex("""\bprogress\s*=""").containsMatchIn(callBlock)) {
-                fail(
-                    "MOTION-005",
-                    devToolsFile,
-                    lineOf(devToolsClean, devToolsStart),
-                    "DevToolsSheet must pass a caller-owned progress = Animatable to GlassAnchoredSheet",
-                )
+        for (sheetName in listOf("DevToolsSheet", "MediaSnifferSheet")) {
+            val sheetFile = File(sourceRootDir, "ui/browser/${sheetName}.kt")
+            val sheetClean = stripKotlinComments(sheetFile.readText())
+            val sheetStart = sheetClean.indexOf("GlassAnchoredSheet(")
+            if (sheetStart < 0) {
+                fail("MOTION-005", sheetFile, message = "$sheetName must render using GlassAnchoredSheet")
+            } else {
+                val callBlock = callArgumentBlock(sheetClean, sheetClean.indexOf('(', sheetStart))
+                if (!Regex("""\bprogress\s*=""").containsMatchIn(callBlock)) {
+                    fail(
+                        "MOTION-005",
+                        sheetFile,
+                        lineOf(sheetClean, sheetStart),
+                        "$sheetName must pass a caller-owned progress = Animatable to GlassAnchoredSheet",
+                    )
+                }
             }
         }
 
@@ -361,7 +363,7 @@ tasks.register("lintMotionDesign") {
                     "menuModalOpen",
                     "tabSwitcherVisible",
                     "omniboxVisible",
-                    "devToolsVisible",
+                    "activeTool",
                     "readerVisible",
                     "anchoredModalOpen",
                 ).any { rhs.contains(it) }

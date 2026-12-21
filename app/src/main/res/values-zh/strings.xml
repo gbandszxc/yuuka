@@ -235,8 +235,6 @@
     <string name="devtools_tab_elements">元素</string>
     <string name="devtools_tab_network">网络</string>
     <string name="devtools_tab_storage">存储</string>
-    <string name="devtools_tab_media">媒体</string>
-    <string name="devtools_tab_media_count">媒体 (%1$d)</string>
     <string name="devtools_filter_errors">错误</string>
     <string name="devtools_filter_warnings">警告</string>
     <string name="devtools_close">关闭调试面板</string>
@@ -829,7 +827,7 @@
     <string name="help_faq_history_question">浏览历史会保留多久？如何清除浏览数据？</string>
     <string name="help_faq_history_answer">每个账号保留最近 3 个月内最新的 5,000 条浏览记录，超出任一限制的部分会自动清理。同步或恢复到本机时也适用，已有的备份文件不受影响。\n在「设置 → 数据管理 → 清除浏览数据」中选择要清除的内容并确认。下载记录单独管理。</string>
     <string name="help_faq_extensions_question">模块化插件机制与自定义广告拦截规则如何使用？</string>
-    <string name="help_faq_extensions_answer">Yuuka 内置 7 个独立浏览器插件（广告拦截、阅读模式、网页调试、媒体嗅探、强制深色增强、解除复制与缩放限制、外链唤醒拦截），为保证纯净体验默认全部关闭，可在「插件中心」按需开启：\n• 广告拦截：点右侧齿轮勾选规则源或填写域名。每次保存时下载所选源的整域名拦截规则，放行名单优先。带条件和页面元素隐藏规则不会导入。\n• 外链唤醒拦截：阻止网页自动拉起第三方 App（如淘宝、知乎、抖音等），可在设置中添加允许唤醒的协议名。\n• 阅读模式 / 网页调试 / 媒体嗅探：启用后将在浏览器工具栏菜单中提供正文提取、交互式网页调试（Console 命令行、元素点选与源代码、网络请求、存储编辑）以及支持缩略图预览与音频试听的资源嗅探；只启用其中一个插件时会自动隐藏另一个的分段标签。</string>
+    <string name="help_faq_extensions_answer">Yuuka 内置 7 个独立浏览器插件（广告拦截、阅读模式、网页调试、媒体嗅探、强制深色增强、解除复制与缩放限制、外链唤醒拦截），为保证纯净体验默认全部关闭，可在「插件中心」按需开启：\n• 广告拦截：点右侧齿轮勾选规则源或填写域名。每次保存时下载所选源的整域名拦截规则，放行名单优先。带条件和页面元素隐藏规则不会导入。\n• 外链唤醒拦截：阻止网页自动拉起第三方 App（如淘宝、知乎、抖音等），可在设置中添加允许唤醒的协议名。\n• 阅读模式 / 网页调试 / 媒体嗅探：启用后可从工具菜单分别打开。阅读模式提取正文。网页调试提供 Console 命令行、元素点选与源代码、网络请求和存储编辑。媒体嗅探可按图片、视频和音频筛选资源，支持缩略图预览与音频试听。</string>
     <string name="help_faq_motion_dark_question">三档物理动效档位与深色石墨灰模式有什么区别？</string>
     <string name="help_faq_motion_dark_answer">• 动效速度预设提供「迅捷」、「均衡」、「舒缓」三档弹簧物理参数（分别调整 Spring 刚度与 ExpoOut 时长缩放），可在「设置 -> 外观与主页」点击「测试动效」实时体验回弹手感；若系统关闭了动画缩放，应用会自动切换为即时切换。\n• 深色模式采用柔和石墨灰背景（#181A1F）与分层液态玻璃卡片，避免纯黑高对比刺眼，并同步启用 WebView 算法暗化适配网页内容。</string>
     <string name="help_faq_github_updates_question">如何通过 GitHub 网页源自动检查与安装应用更新？</string>

@@ -45,22 +45,10 @@ class DevToolsAndMediaSnifferTest {
     }
 
     @Test
-    fun visiblePanelsGatesTabsByEnabledPlugins() {
-        assertEquals(emptyList(), DevToolsPanel.visiblePanels(devToolsEnabled = false, mediaEnabled = false))
-        assertEquals(listOf(DevToolsPanel.Media), DevToolsPanel.visiblePanels(devToolsEnabled = false, mediaEnabled = true))
+    fun devToolsOnlyOffersWebDebuggingPanels() {
         assertEquals(
             listOf(DevToolsPanel.Console, DevToolsPanel.Elements, DevToolsPanel.Network, DevToolsPanel.Storage),
-            DevToolsPanel.visiblePanels(devToolsEnabled = true, mediaEnabled = false),
-        )
-        assertEquals(
-            listOf(
-                DevToolsPanel.Console,
-                DevToolsPanel.Elements,
-                DevToolsPanel.Network,
-                DevToolsPanel.Storage,
-                DevToolsPanel.Media,
-            ),
-            DevToolsPanel.visiblePanels(devToolsEnabled = true, mediaEnabled = true),
+            DevToolsPanel.entries,
         )
     }
 }
