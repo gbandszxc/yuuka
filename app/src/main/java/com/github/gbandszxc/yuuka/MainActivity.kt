@@ -127,6 +127,11 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    override fun onStop() {
+        app.saveSessionAsync()
+        super.onStop()
+    }
+
     private fun handleNotification(intent: Intent): Boolean {
         if (intent.action == SOURCE_TAB) {
             app.notifications.openSource(intent.identifier)
@@ -574,7 +579,7 @@ private fun YuukaRootHost(
                     onGoHome = {
                         val url = app.repository.settings.value.homeUrl
                         app.tabManager.activeTab?.let { tab ->
-                            if (url.isEmpty()) app.tabManager.goHome(tab.id, addToBackStack = true) else app.tabManager.navigate(tab.id, url)
+                            if (url.isEmpty()) app.tabManager.goHome(tab.id) else app.tabManager.navigate(tab.id, url)
                         }
                     },
                     onToggleIncognito = app.tabManager::toggleIncognito,

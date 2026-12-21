@@ -16,9 +16,12 @@ import com.github.gbandszxc.yuuka.data.sync.SyncedWallpaper
 import com.github.gbandszxc.yuuka.data.sync.UserProfileSyncPayload
 import com.github.gbandszxc.yuuka.data.sync.WebDavSyncSnapshot
 import java.io.File
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -39,7 +42,20 @@ class BackupArchiveTest {
     )
     private val active = BackupAccount(
         account, setOf(BackupPart.Profile, BackupPart.Home, BackupPart.Tabs, BackupPart.Bookmarks), data,
-        tabs = listOf(SessionTabEntity("t", 0, "Work", "https://example.org/", "Page", false, null, true)),
+        tabs = listOf(
+            SessionTabEntity(
+                id = "t",
+                position = 0,
+                groupName = "Work",
+                url = "https://example.org/b",
+                title = "B",
+                desktop = false,
+                openerId = null,
+                selected = true,
+                historyJson = """[{"u":""},{"u":"https://example.org/a","t":"A"},{"u":""},{"u":"https://example.org/b","t":"B"}]""",
+                historyIndex = 3,
+            ),
+        ),
     )
     private val deleted = BackupAccount(account.copy(id = "acc_old", deletedAt = 14), emptySet(), WebDavSyncSnapshot())
     private val bundle = BackupBundle(99, "Device", listOf(active, deleted))
@@ -90,5 +106,46 @@ class BackupArchiveTest {
             zip.write(payload)
         }
         assertFailsWith<BackupPasswordException> { BackupArchive.read(file, "password") }
+    }
+
+    @Test
+    fun backupRejectsInvalidUrlsInsideTabHistoryJson() {
+        BackupArchive.write(file, bundle, null)
+        val entries = ZipFile(file).use { zip ->
+            zip.entries().asSequence().associate { it.name to zip.getInputStream(it).use { stream -> stream.readBytes() } }
+        }.toMutableMap()
+        val tabsPath = "accounts/acc_work/tabs.json"
+        val badTabs = JSONArray().put(
+            JSONObject()
+                .put("id", "t")
+                .put("position", 0)
+                .put("group", "Work")
+                .put("url", "https://example.org/b")
+                .put("title", "B")
+                .put("desktop", false)
+                .put("opener", JSONObject.NULL)
+                .put("selected", true)
+                .put("historyJson", """[{"u":"javascript:alert(1)"},{"u":"https://example.org/b","t":"B"}]""")
+                .put("historyIndex", 1),
+        ).toString().encodeToByteArray()
+        entries[tabsPath] = badTabs
+        val manifest = JSONObject(entries.getValue("manifest.json").decodeToString())
+        val digest = java.util.Base64.getEncoder().encodeToString(
+            java.security.MessageDigest.getInstance("SHA-256").digest(badTabs),
+        )
+        manifest.getJSONObject("sha256").put(tabsPath, digest)
+        entries["manifest.json"] = manifest.toString().encodeToByteArray()
+        ZipOutputStream(file.outputStream()).use { zip ->
+            entries.forEach { (name, bytes) ->
+                val entry = ZipEntry(name).apply {
+                    crc = CRC32().apply { update(bytes) }.value
+                    size = bytes.size.toLong()
+                }
+                zip.putNextEntry(entry)
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+        assertFailsWith<IllegalArgumentException> { BackupArchive.read(file, null) }
     }
 }

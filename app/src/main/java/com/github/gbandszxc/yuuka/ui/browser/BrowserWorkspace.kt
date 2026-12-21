@@ -681,17 +681,11 @@ private fun PhoneTopAddressBar(
 
 private fun BrowserWorkspaceState.hasBackTarget(): Boolean {
     val tab = activeTab ?: return false
-    return if (tab.isHome) {
-        tab.hasHomeBackTarget
-    } else {
-        tab.canGoBack || tab.hasOpener(tabs) || tab.url.isNotBlank()
-    }
+    return tab.canGoBack || tab.hasOpener(tabs)
 }
 
-private fun BrowserWorkspaceState.hasForwardTarget(): Boolean {
-    val tab = activeTab ?: return false
-    return tab.canGoForward || tab.hasHomeForwardTarget
-}
+private fun BrowserWorkspaceState.hasForwardTarget(): Boolean =
+    activeTab?.canGoForward == true
 
 @Composable
 internal fun PhoneBottomDock(

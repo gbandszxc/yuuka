@@ -1,5 +1,6 @@
 package com.github.gbandszxc.yuuka.data.sync
 
+import com.github.gbandszxc.yuuka.browser.TabHistory
 import com.github.gbandszxc.yuuka.data.crypto.SealedVault
 import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.data.db.SessionTabEntity
@@ -315,10 +316,7 @@ object BackupArchive {
             result.put(JSONObject().put("id", tab.id).put("position", tab.position).put("group", tab.groupName)
                 .put("url", tab.url).put("title", tab.title).put("desktop", tab.desktop)
                 .put("opener", tab.openerId ?: JSONObject.NULL).put("selected", tab.selected)
-                .put("homeEntryUrl", tab.homeEntryUrl).put("homeEntryTitle", tab.homeEntryTitle)
-                .put("homeEntryCanGoBack", tab.homeEntryCanGoBack)
-                .put("homeEntryCanGoForward", tab.homeEntryCanGoForward)
-                .put("homeBackTarget", tab.homeBackTarget).put("homeForwardTarget", tab.homeForwardTarget))
+                .put("historyJson", tab.historyJson).put("historyIndex", tab.historyIndex))
         }
         return result.toString()
     }
@@ -335,6 +333,9 @@ object BackupArchive {
                 val address = requireNotNull(url.toHttpUrlOrNull())
                 require(address.username.isEmpty() && address.password.isEmpty())
             }
+            val historyJson = item.optString("historyJson")
+            val historyIndex = item.optInt("historyIndex", 0)
+            TabHistory.validateBackupJson(historyJson, historyIndex, url)
             SessionTabEntity(
                 id = id,
                 position = item.getInt("position"),
@@ -344,12 +345,8 @@ object BackupArchive {
                 desktop = item.getBoolean("desktop"),
                 openerId = if (item.isNull("opener")) null else item.getString("opener"),
                 selected = item.getBoolean("selected"),
-                homeEntryUrl = item.optString("homeEntryUrl"),
-                homeEntryTitle = item.optString("homeEntryTitle"),
-                homeEntryCanGoBack = item.optBoolean("homeEntryCanGoBack"),
-                homeEntryCanGoForward = item.optBoolean("homeEntryCanGoForward"),
-                homeBackTarget = item.optBoolean("homeBackTarget"),
-                homeForwardTarget = item.optBoolean("homeForwardTarget"),
+                historyJson = historyJson,
+                historyIndex = historyIndex,
             )
         }
     }

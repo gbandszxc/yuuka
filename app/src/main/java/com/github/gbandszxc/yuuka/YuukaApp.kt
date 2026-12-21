@@ -574,7 +574,7 @@ class YuukaApp : Application() {
             combine(
                 tabManager.tabs.map { list ->
                     list.filterNot { it.isIncognito }.map { tab ->
-                        listOf(tab.id, tab.url, tab.title, tab.isHome, tab.group.name, tab.isDesktopUa, tab.openerTabId)
+                        listOf(tab.id, tab.history, tab.group.name, tab.isDesktopUa, tab.openerTabId)
                     }
                 }.distinctUntilChanged(),
                 tabManager.activeTabId,
@@ -674,6 +674,19 @@ class YuukaApp : Application() {
 
     private suspend fun flushSession() {
         if (tabManager.tabs.value.isNotEmpty()) saveSession(tabManager.activeAccountId, tabManager.regularSession())
+    }
+
+    fun saveSessionAsync() {
+        if (!::tabManager.isInitialized || tabManager.tabs.value.isEmpty()) return
+        val account = tabManager.activeAccountId
+        appScope.launch {
+            if (repository.settings.value.startupMode != StartupMode.Restore) return@launch
+            val snapshot = withContext(Dispatchers.Main.immediate) {
+                if (tabManager.activeAccountId != account || tabManager.tabs.value.isEmpty()) null
+                else tabManager.regularSession()
+            } ?: return@launch
+            saveSession(account, snapshot)
+        }
     }
 
     suspend fun clearDownloadHistory(account: String) {

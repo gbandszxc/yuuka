@@ -23,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
         WebDavConfigEntity::class,
         UserProfileEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class YuukaDatabase : RoomDatabase() {
@@ -86,6 +86,26 @@ abstract class YuukaDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE session_tabs_new (
+                        id TEXT NOT NULL PRIMARY KEY, position INTEGER NOT NULL, groupName TEXT NOT NULL,
+                        url TEXT NOT NULL, title TEXT NOT NULL, desktop INTEGER NOT NULL,
+                        openerId TEXT, selected INTEGER NOT NULL,
+                        historyJson TEXT NOT NULL, historyIndex INTEGER NOT NULL
+                    )""",
+                )
+                db.execSQL(
+                    """INSERT INTO session_tabs_new (
+                        id, position, groupName, url, title, desktop, openerId, selected, historyJson, historyIndex
+                    ) SELECT id, position, groupName, url, title, desktop, openerId, selected, '', 0 FROM session_tabs""",
+                )
+                db.execSQL("DROP TABLE session_tabs")
+                db.execSQL("ALTER TABLE session_tabs_new RENAME TO session_tabs")
+            }
+        }
+
         fun forAccount(context: Context, accountId: String): YuukaDatabase {
             require(AccountIds.isValid(accountId)) { "Invalid accountId: $accountId" }
             instances[accountId]?.let { return it }
@@ -96,7 +116,7 @@ abstract class YuukaDatabase : RoomDatabase() {
                         YuukaDatabase::class.java,
                         databaseFileName(accountId),
                     )
-                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                         .fallbackToDestructiveMigration(false)
                         .build()
                 }

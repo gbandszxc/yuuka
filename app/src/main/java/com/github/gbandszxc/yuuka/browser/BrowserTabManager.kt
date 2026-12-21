@@ -75,29 +75,36 @@ class BrowserTabManager(
     private val maxLiveWebViews: Int = 3,
     initialAccountId: String = AccountIds.DEFAULT,
 ) {
+    private data class SavedWebViewState(
+        val bundle: Bundle,
+        val mirror: WebHistoryMirrorSnapshot,
+    )
+
     private data class PooledWebView(
         val tabId: String,
         val webView: WebView,
         val isIncognito: Boolean,
+        val mirror: WebHistoryMirror = WebHistoryMirror(),
         val scriptHandlers: MutableList<ScriptHandler> = mutableListOf(),
     ) {
-        fun saveState(): Bundle? {
+        fun saveState(): SavedWebViewState? {
             if (isIncognito) return null
-            return Bundle().takeIf { webView.saveState(it) != null }
+            val bundle = Bundle().takeIf { webView.saveState(it) != null } ?: return null
+            return SavedWebViewState(bundle, mirror.snapshot())
         }
     }
 
     private data class ClosedTabEntry(
         val state: BrowserTabState,
         val index: Int,
-        val savedBundle: Bundle?,
+        val savedState: SavedWebViewState?,
     )
 
     private data class AccountTabSession(
         val tabs: List<BrowserTabState>,
         val activeTabId: String?,
         val lastRegularId: String?,
-        val savedBundles: HashMap<String, Bundle>,
+        val savedBundles: HashMap<String, SavedWebViewState>,
         val closedTabs: List<ClosedTabEntry>,
     )
 
@@ -172,8 +179,8 @@ class BrowserTabManager(
         private set
     private var lastRegularId: String? = null
     private val liveWebViews = LinkedHashMap<String, PooledWebView>(8, 0.75f, true)
-    private val savedWebViewBundles = object : LinkedHashMap<String, Bundle>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bundle>?): Boolean =
+    private val savedWebViewBundles = object : LinkedHashMap<String, SavedWebViewState>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SavedWebViewState>?): Boolean =
             size > MAX_SAVED_BUNDLES
     }
     private val closedTabStack = ArrayDeque<ClosedTabEntry>()
@@ -309,8 +316,15 @@ class BrowserTabManager(
             }
         }
         if (selection.clearHistory) {
+            savedWebViewBundles.clear()
             _tabs.update { current ->
-                current.map { it.copy(canGoBack = false, canGoForward = false) }
+                current.map { it.copy(history = it.history.clearHistory()) }
+            }
+            val tabsById = _tabs.value.associateBy { it.id }
+            liveWebViews.forEach { (tabId, pooled) ->
+                tabsById[tabId]?.let { tab ->
+                    pooled.mirror.onHistoryCleared(tab.history, pooled.webView.historySnapshot())
+                }
             }
         }
     }
@@ -342,20 +356,26 @@ class BrowserTabManager(
             }
         }
         val effectiveUrl = resolvedUrl?.takeUnless { isUserscriptInstallUrl(it) }
+        val history = if (effectiveUrl == null) {
+            TabHistory.Home
+        } else {
+            TabHistory.of(effectiveUrl, "", isHome = false)
+        }
         val newTab = BrowserTabState(
             id = tabId,
-            url = effectiveUrl.orEmpty(),
+            url = history.url,
             title = "",
-            isHome = effectiveUrl == null,
+            isHome = history.isHome,
             group = TabGroup(isIncognito, groupName.trim()),
-            isLoading = effectiveUrl != null,
+            isLoading = !history.isHome,
+            history = history,
             isDesktopUa = defaultDesktopUa,
         )
         _tabs.update { it + newTab }
         if (switchTo || _activeTabId.value == null) {
             selectTab(tabId)
-        } else if (effectiveUrl != null) {
-            getOrCreateWebView(tabId, isIncognito).onPause()
+        } else if (!history.isHome) {
+            getOrCreatePooledWebView(tabId, isIncognito).webView.onPause()
         }
         return tabId
     }
@@ -381,7 +401,7 @@ class BrowserTabManager(
     fun selectTab(tabId: String) {
         val targetTab = _tabs.value.firstOrNull { it.id == tabId } ?: return
         val previousId = _activeTabId.value
-        if (previousId == tabId && liveWebViews.containsKey(tabId)) {
+        if (previousId == tabId && ((targetTab.isHome && !targetTab.isPendingWindow) || liveWebViews.containsKey(tabId))) {
             return
         }
         if (previousId != null && previousId != tabId) {
@@ -394,12 +414,16 @@ class BrowserTabManager(
         passwords.dismiss()
         if (!targetTab.isIncognito) lastRegularId = tabId
         _activeTabId.value = tabId
-        if (targetTab.isHome && targetTab.url.isBlank() && !liveWebViews.containsKey(tabId)) {
+        if (targetTab.isHome && !targetTab.isPendingWindow) {
             return
         }
-        val webView = getOrCreateWebView(tabId, targetTab.isIncognito)
+        val pooled = getOrCreatePooledWebView(tabId, targetTab.isIncognito, autoLoadCurrent = false)
+        val webView = pooled.webView
         webView.onResume()
         callbacks.onAttachWebViewToTab(tabId, webView)
+        if (!targetTab.isPendingWindow && !pooled.mirror.hasPendingNavigation) {
+            executeWebNavigation(tabId, targetTab, targetTab.history, pooled, fromHome = true)
+        }
     }
 
     fun submitAddress(input: String) {
@@ -420,13 +444,19 @@ class BrowserTabManager(
             callbacks.onUserscriptInstallUrlDetected(targetUrl)
             return
         }
+        val oldIndex = tab.history.currentIndex
+        val (nextHistory, dropped) = if (tab.isPendingWindow) {
+            TabHistory.of(targetUrl, "", isHome = false) to 0
+        } else {
+            tab.history.push(TabHistoryEntry(targetUrl, ""))
+        }
         updateTab(tabId) {
             it.copy(
                 url = targetUrl,
+                title = if (it.url == targetUrl) it.title else "",
                 isHome = false,
-                hasHomeBackTarget = false,
-                homeEntry = null,
-                hasHomeForwardTarget = false,
+                isPendingWindow = false,
+                history = nextHistory,
                 isLoading = true,
                 progress = 10,
                 blockedAdsCount = 0,
@@ -435,7 +465,10 @@ class BrowserTabManager(
         removeThumbnail(tabId)
         clearTabSniffedMedia(tabId)
         clearDevToolsNetwork(tabId)
-        val view = getOrCreateWebView(tabId, tab.isIncognito)
+        val pooled = getOrCreatePooledWebView(tabId, tab.isIncognito, autoLoadCurrent = false)
+        val view = pooled.webView
+        pooled.mirror.onHistoryMutated(oldIndex, dropped)
+        pooled.mirror.onAppLoadUrl(nextHistory.currentIndex, targetUrl)
         if (tabId == _activeTabId.value) {
             view.onResume()
             callbacks.onAttachWebViewToTab(tabId, view)
@@ -458,26 +491,30 @@ class BrowserTabManager(
         return createTab(url = url, isIncognito = isIncognito ?: false, switchTo = true)
     }
 
-    fun goHome(tabId: String, addToBackStack: Boolean = false) {
+    fun goHome(tabId: String) {
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
-        val homeEntry = tab.takeUnless { it.isHome }?.let {
-            HomeNavigationEntry(it.url, it.title, it.canGoBack, it.canGoForward, it.isDesktopUa)
+        if (tab.isHome && !tab.isPendingWindow) return
+        val oldIndex = tab.history.currentIndex
+        val (nextHistory, dropped) = if (tab.isPendingWindow) {
+            TabHistory.Home to 0
+        } else {
+            tab.history.pushHome()
         }
-        val view = liveWebViews[tabId]?.webView
+        val pooled = liveWebViews[tabId]
+        val view = pooled?.webView
         view?.stopLoading()
         view?.onPause()
         view?.visibility = View.INVISIBLE
+        pooled?.mirror?.onHistoryMutated(oldIndex, dropped)
+        pooled?.mirror?.onShowHome()
         updateTab(tabId) {
             it.copy(
-                canGoBack = false,
-                hasHomeBackTarget = addToBackStack && !tab.isHome,
-                homeEntry = if (addToBackStack && !tab.isHome) homeEntry else null,
-                canGoForward = false,
-                hasHomeForwardTarget = false,
                 url = "",
                 title = "",
                 favicon = null,
                 isHome = true,
+                isPendingWindow = false,
+                history = nextHistory,
                 isLoading = false,
                 progress = 0,
                 findMatchIndex = 0,
@@ -489,13 +526,15 @@ class BrowserTabManager(
 
     fun reload(tabId: String) {
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
-        if (tab.isHome && tab.url.isBlank()) return
-        val wv = getOrCreateWebView(tabId, tab.isIncognito)
+        if (tab.isHome) return
+        val pooled = getOrCreatePooledWebView(tabId, tab.isIncognito, autoLoadCurrent = false)
+        val wv = pooled.webView
         if (tabId == _activeTabId.value) {
             wv.onResume()
             callbacks.onAttachWebViewToTab(tabId, wv)
         }
         if ((wv.visibility == View.INVISIBLE || wv.url.isNullOrBlank()) && tab.url.isNotBlank()) {
+            pooled.mirror.onAppLoadUrl(tab.history.currentIndex, tab.url)
             wv.loadUrl(tab.url)
         } else {
             wv.reload()
@@ -503,30 +542,39 @@ class BrowserTabManager(
     }
 
     fun stopLoading(tabId: String) {
+        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
         val view = liveWebViews[tabId]?.webView
-        if (view?.visibility == View.INVISIBLE) return goHome(tabId)
+        if (view?.visibility == View.INVISIBLE && !tab.isHome) {
+            if (tab.canGoBack) {
+                goBack(tabId)
+                return
+            }
+            view.stopLoading()
+            updateTab(tabId) {
+                it.copy(
+                    url = it.history.url,
+                    title = it.history.title,
+                    isLoading = false,
+                )
+            }
+            if (!tab.history.isHome) view.visibility = View.VISIBLE
+            return
+        }
         view?.stopLoading()
-        updateTab(tabId) { it.copy(isLoading = false) }
+        updateTab(tabId) {
+            it.copy(
+                url = it.history.url,
+                title = it.history.title,
+                isLoading = false,
+            )
+        }
     }
 
     fun goBack(tabId: String): Boolean {
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return false
-        if (tab.isHome) {
-            return if (tab.hasHomeBackTarget) restoreHomePage(tabId) else false
-        }
-        val wv = liveWebViews[tabId]?.webView
-        if (wv == null) {
-            if (showRootHome(tabId)) return true
-            goHome(tabId)
-            return true
-        }
-        if (wv.visibility == View.INVISIBLE) {
-            if (showRootHome(tabId)) return true
-            goHome(tabId)
-            return true
-        }
-        if (wv.canGoBack()) {
-            wv.goBack()
+        val previous = tab.history.goBack()
+        if (previous != null) {
+            applyHistoryTransition(tabId, tab, previous)
             return true
         }
         val opener = tab.openerTabId
@@ -534,36 +582,32 @@ class BrowserTabManager(
             selectTab(opener)
             return true
         }
-        if (showRootHome(tabId)) return true
-        goHome(tabId)
-        return true
+        return false
     }
 
     fun goForward(tabId: String): Boolean {
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return false
-        if (tab.isHome && tab.hasHomeForwardTarget && tab.homeEntry != null) {
-            return restoreHomePage(tabId)
-        }
-        val wv = liveWebViews[tabId]?.webView
-        if (wv?.canGoForward() == true) {
-            wv.goForward()
-            return true
-        }
-        if (!tab.isHome && tab.hasHomeForwardTarget && tab.homeEntry != null) {
-            val view = wv
+        val next = tab.history.goForward() ?: return false
+        applyHistoryTransition(tabId, tab, next)
+        return true
+    }
+
+    private fun applyHistoryTransition(tabId: String, previousTab: BrowserTabState, nextHistory: TabHistory) {
+        if (nextHistory.isHome) {
+            val pooled = liveWebViews[tabId]
+            val view = pooled?.webView
             view?.stopLoading()
             view?.onPause()
             view?.visibility = View.INVISIBLE
+            pooled?.mirror?.onShowHome()
             updateTab(tabId) {
                 it.copy(
-                    canGoBack = false,
-                    hasHomeBackTarget = true,
-                    canGoForward = false,
-                    hasHomeForwardTarget = false,
                     url = "",
                     title = "",
                     favicon = null,
                     isHome = true,
+                    isPendingWindow = false,
+                    history = nextHistory,
                     isLoading = false,
                     progress = 0,
                     findMatchIndex = 0,
@@ -571,60 +615,78 @@ class BrowserTabManager(
                 )
             }
             removeThumbnail(tabId)
-            return true
+            return
         }
-        return false
-    }
-
-    private fun restoreHomePage(tabId: String): Boolean {
-        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return false
-        val previous = tab.homeEntry ?: return false
-        val restored = tab.copy(
-            url = previous.url,
-            title = previous.title,
-            isDesktopUa = previous.isDesktopUa,
-            canGoBack = previous.canGoBack,
-            canGoForward = previous.canGoForward,
-            isHome = false,
-            hasHomeBackTarget = false,
-            hasHomeForwardTarget = true,
-            isLoading = false,
-            progress = 100,
-        )
-        updateTab(tabId) { restored }
-        removeThumbnail(tabId)
-        val view = getOrCreateWebView(tabId, tab.isIncognito)
-        view.onResume()
-        view.visibility = View.VISIBLE
-        if (tabId == _activeTabId.value) callbacks.onAttachWebViewToTab(tabId, view)
-        return true
-    }
-
-    private fun showRootHome(tabId: String): Boolean {
-        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return false
-        if (!tab.hasHomeForwardTarget || tab.homeEntry == null) return false
-        val view = liveWebViews[tabId]?.webView
-        view?.stopLoading()
-        view?.onPause()
-        view?.visibility = View.INVISIBLE
+        val pooled = getOrCreatePooledWebView(tabId, previousTab.isIncognito, autoLoadCurrent = false)
+        if (pooled.mirror.hasPendingNavigation) {
+            pooled.webView.stopLoading()
+        }
         updateTab(tabId) {
             it.copy(
-                canGoBack = false,
-                hasHomeBackTarget = false,
-                canGoForward = false,
-                hasHomeForwardTarget = true,
-                url = "",
-                title = "",
+                url = nextHistory.url,
+                title = nextHistory.title,
                 favicon = null,
-                isHome = true,
-                isLoading = false,
-                progress = 0,
+                isHome = false,
+                isPendingWindow = false,
+                history = nextHistory,
                 findMatchIndex = 0,
                 findMatchCount = 0,
             )
         }
         removeThumbnail(tabId)
-        return true
+        clearTabSniffedMedia(tabId)
+        clearDevToolsNetwork(tabId)
+        if (tabId == _activeTabId.value) {
+            pooled.webView.onResume()
+            callbacks.onAttachWebViewToTab(tabId, pooled.webView)
+        }
+        executeWebNavigation(tabId, previousTab, nextHistory, pooled, fromHome = previousTab.isHome)
+    }
+
+    private fun executeWebNavigation(
+        tabId: String,
+        tab: BrowserTabState,
+        targetHistory: TabHistory,
+        pooled: PooledWebView,
+        fromHome: Boolean,
+    ) {
+        val view = pooled.webView
+        applySite(tabId, view, targetHistory.url)
+        applyUserAgent(view.settings, tab.isDesktopUa)
+        when (val action = pooled.mirror.planNavigationTo(targetHistory.currentIndex, targetHistory.current, view.historySnapshot())) {
+            WebNavigationAction.ShowHome -> {
+                view.stopLoading()
+                view.onPause()
+                view.visibility = View.INVISIBLE
+            }
+            WebNavigationAction.RevealCurrent -> {
+                updateTab(tabId) { it.copy(isLoading = false, progress = 100) }
+                view.visibility = View.VISIBLE
+            }
+            is WebNavigationAction.GoBackOrForward -> {
+                if (view.canGoBackOrForward(action.delta)) {
+                    updateTab(tabId) { it.copy(isLoading = true, progress = 10) }
+                    view.visibility = if (fromHome) View.INVISIBLE else View.VISIBLE
+                    view.goBackOrForward(action.delta)
+                } else {
+                    pooled.mirror.onAppLoadUrl(targetHistory.currentIndex, targetHistory.url)
+                    updateTab(tabId) { it.copy(isLoading = true, progress = 10) }
+                    if (!view.url.isNullOrBlank() && view.url != "about:blank") {
+                        view.stopLoading()
+                        view.visibility = View.INVISIBLE
+                    }
+                    view.loadUrl(targetHistory.url)
+                }
+            }
+            is WebNavigationAction.LoadUrl -> {
+                updateTab(tabId) { it.copy(isLoading = true, progress = 10) }
+                if (!view.url.isNullOrBlank() && view.url != "about:blank") {
+                    view.stopLoading()
+                    view.visibility = View.INVISIBLE
+                }
+                view.loadUrl(action.url)
+            }
+        }
     }
 
     fun toggleDesktopUa(tabId: String) {
@@ -676,7 +738,7 @@ class BrowserTabManager(
     private fun releaseTab(targetTab: BrowserTabState, index: Int) {
         val tabId = targetTab.id
         val pooled = liveWebViews.remove(tabId)
-        val bundle = pooled?.saveState() ?: savedWebViewBundles.remove(tabId)
+        val savedState = pooled?.saveState() ?: savedWebViewBundles.remove(tabId)
         if (pooled != null) {
             if (_activeTabId.value == tabId) {
                 callbacks.onDetachWebViewFromTab(tabId, pooled.webView)
@@ -688,12 +750,12 @@ class BrowserTabManager(
             if (closedTabStack.size >= MAX_CLOSED_STACK) {
                 closedTabStack.removeFirst()
             }
-            val keepBundle = bundle.takeIf { closedTabStack.size < MAX_CLOSED_BUNDLES }
-            closedTabStack.addLast(ClosedTabEntry(targetTab.copy(favicon = null), index, keepBundle))
+            val keepState = savedState.takeIf { closedTabStack.size < MAX_CLOSED_BUNDLES }
+            closedTabStack.addLast(ClosedTabEntry(targetTab.copy(favicon = null), index, keepState))
             if (closedTabStack.size > MAX_CLOSED_BUNDLES) {
                 val trimIdx = closedTabStack.size - MAX_CLOSED_BUNDLES - 1
-                if (trimIdx >= 0 && closedTabStack[trimIdx].savedBundle != null) {
-                    closedTabStack[trimIdx] = closedTabStack[trimIdx].copy(savedBundle = null)
+                if (trimIdx >= 0 && closedTabStack[trimIdx].savedState != null) {
+                    closedTabStack[trimIdx] = closedTabStack[trimIdx].copy(savedState = null)
                 }
             }
             _canReopenClosedTab.value = true
@@ -704,8 +766,8 @@ class BrowserTabManager(
         val entry = closedTabStack.removeLastOrNull() ?: return null
         _canReopenClosedTab.value = closedTabStack.isNotEmpty()
         val restored = entry.state.copy(isLoading = false, progress = 0)
-        if (entry.savedBundle != null) {
-            savedWebViewBundles[restored.id] = entry.savedBundle
+        if (entry.savedState != null) {
+            savedWebViewBundles[restored.id] = entry.savedState
         }
         _tabs.update { current ->
             val mutable = current.toMutableList()
@@ -1027,23 +1089,35 @@ class BrowserTabManager(
         }
     }
 
-    private fun getOrCreateWebView(tabId: String, isIncognito: Boolean): WebView {
-        liveWebViews[tabId]?.let { return it.webView }
+    private fun getOrCreatePooledWebView(
+        tabId: String,
+        isIncognito: Boolean,
+        autoLoadCurrent: Boolean = true,
+    ): PooledWebView {
+        liveWebViews[tabId]?.let { return it }
         val webView = createConfiguredWebView(tabId, isIncognito)
         val pooled = PooledWebView(tabId = tabId, webView = webView, isIncognito = isIncognito)
         liveWebViews[tabId] = pooled
         syncDocumentStartScripts(pooled)
         evictLruIfNeeded(keepTabId = tabId)
 
-        val savedBundle = savedWebViewBundles.remove(tabId)
+        val savedState = savedWebViewBundles.remove(tabId)
         val tab = _tabs.value.firstOrNull { it.id == tabId }
         applySite(tabId, webView, tab?.url.orEmpty())
-        if (savedBundle != null) {
-            webView.restoreState(savedBundle)
-        } else if (tab != null && !tab.isHome && tab.url.isNotBlank()) {
+        if (savedState != null) {
+            webView.restoreState(savedState.bundle)
+            pooled.mirror.restore(savedState.mirror, webView.historySnapshot())
+        } else if (autoLoadCurrent && tab != null && !tab.isHome && tab.url.isNotBlank()) {
+            pooled.mirror.onAppLoadUrl(tab.history.currentIndex, tab.url)
             webView.loadUrl(tab.url)
         }
-        return webView
+        return pooled
+    }
+
+    private fun WebView.historySnapshot(): WebBackForwardSnapshot {
+        val list = copyBackForwardList()
+        val urls = List(list.size) { index -> list.getItemAtIndex(index)?.url.orEmpty() }
+        return WebBackForwardSnapshot(urls, list.currentIndex)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -1247,32 +1321,60 @@ class BrowserTabManager(
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            val pooled = liveWebViews[tabId] ?: return
+            if (pooled.webView !== view) return
+            val existing = _tabs.value.firstOrNull { it.id == tabId } ?: return
+            if (existing.isHome && !existing.isPendingWindow) return
+            val result = pooled.mirror.onWebHistoryCommitted(
+                tabHistory = existing.history,
+                snapshot = view.historySnapshot(),
+                committedUrl = url.orEmpty(),
+                title = "",
+                allowPendingHome = existing.isPendingWindow,
+            )
+            val committed = result.history
+            if (result.revealIfHidden && !committed.isHome && view.visibility == View.INVISIBLE) {
+                view.visibility = View.VISIBLE
+            }
             updateTab(tabId) {
-                if (it.isHome) it else it.copy(
-                    url = url?.takeIf(String::isNotBlank) ?: it.url,
-                    canGoBack = view.canGoBack(),
-                    canGoForward = view.canGoForward(),
+                if (it.isHome && !it.isPendingWindow) it else it.copy(
+                    url = committed.url.ifBlank { it.url },
+                    title = if (committed.isHome) "" else committed.title,
+                    isHome = committed.isHome,
+                    isPendingWindow = if (committed.isHome) it.isPendingWindow else false,
+                    history = committed,
                 )
             }
         }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-            val existingTab = _tabs.value.firstOrNull { it.id == tabId }
-            if (existingTab?.isHome == true) return
+            val pooled = liveWebViews[tabId] ?: return
+            if (pooled.webView !== view) return
+            val existingTab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+            if (existingTab.isHome && !existingTab.isPendingWindow) return
+            pooled.mirror.onPageStarted()
             passwords.prompt.value?.let {
                 if (it.tab == tabId && it.proposed == null) passwords.dismiss()
             }
             val currentUrl = url.orEmpty()
+            val isRealPage = currentUrl.isNotBlank() && currentUrl != "about:blank"
             applySite(tabId, view, currentUrl)
             val scaledFavicon = favicon?.let(::downsampleFavicon)
-            if (existingTab != null && currentUrl != existingTab.url) removeThumbnail(tabId)
+            if (currentUrl != existingTab.url) removeThumbnail(tabId)
             updateTab(tabId) {
+                if (it.isHome && !it.isPendingWindow) return@updateTab it
+                val nextHistory = if (it.isPendingWindow && isRealPage) {
+                    TabHistory.of(currentUrl, "", isHome = false)
+                } else {
+                    it.history
+                }
                 it.copy(
                     url = currentUrl.ifBlank { it.url },
+                    isHome = if (it.isPendingWindow && isRealPage) false else it.isHome,
+                    isPendingWindow = if (it.isPendingWindow && isRealPage) false else it.isPendingWindow,
+                    history = nextHistory,
                     isLoading = true,
                     progress = 10,
-                    canGoBack = view.canGoBack(),
-                    canGoForward = view.canGoForward(),
                     blockedAdsCount = 0,
                     findMatchIndex = 0,
                     findMatchCount = 0,
@@ -1290,29 +1392,50 @@ class BrowserTabManager(
         }
 
         override fun onPageCommitVisible(view: WebView, url: String?) {
+            val pooled = liveWebViews[tabId] ?: return
+            if (pooled.webView !== view) return
+            val existing = _tabs.value.firstOrNull { it.id == tabId } ?: return
+            if (existing.isHome) return
             if (view.visibility == View.INVISIBLE) {
                 view.visibility = View.VISIBLE
             }
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
+            val pooled = liveWebViews[tabId] ?: return
+            if (pooled.webView !== view) return
+            val existing = _tabs.value.firstOrNull { it.id == tabId } ?: return
+            if (existing.isHome && !existing.isPendingWindow) return
             val finishedUrl = url ?: view.url.orEmpty()
-            if (_tabs.value.firstOrNull { it.id == tabId }?.isHome == true) return
             val finishedTitle = view.title.orEmpty()
             val isRealPage = finishedUrl.isNotBlank() && finishedUrl != "about:blank"
-            val tab = _tabs.value.firstOrNull { it.id == tabId }
+            val result = if (isRealPage) {
+                pooled.mirror.onWebHistoryCommitted(
+                    tabHistory = existing.history,
+                    snapshot = view.historySnapshot(),
+                    committedUrl = finishedUrl,
+                    title = finishedTitle,
+                    allowPendingHome = existing.isPendingWindow,
+                )
+            } else {
+                WebCommitResult(existing.history, revealIfHidden = false)
+            }
+            val committed = result.history
+            if (isRealPage && !committed.isHome && view.visibility == View.INVISIBLE) {
+                view.visibility = View.VISIBLE
+            }
             updateTab(tabId) {
-                it.copy(
-                    url = finishedUrl.ifBlank { it.url },
-                    title = finishedTitle.ifBlank { it.title },
+                if (it.isHome && !it.isPendingWindow) it else it.copy(
+                    url = committed.url.ifBlank { finishedUrl.ifBlank { it.url } },
+                    title = if (isRealPage) committed.title.ifBlank { finishedTitle.ifBlank { it.title } } else it.title,
                     isHome = if (isRealPage) false else it.isHome,
+                    isPendingWindow = if (isRealPage) false else it.isPendingWindow,
+                    history = committed,
                     isLoading = false,
                     progress = 100,
-                    canGoBack = view.canGoBack(),
-                    canGoForward = view.canGoForward(),
                 )
             }
-            if (isRealPage && tab?.isIncognito == false) {
+            if (isRealPage && !existing.isIncognito) {
                 if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                     passwords.configure(view)
                 }
@@ -1327,22 +1450,32 @@ class BrowserTabManager(
 
     private fun createWebChromeClient(tabId: String): WebChromeClient = object : WebChromeClient() {
         override fun onProgressChanged(view: WebView, newProgress: Int) {
+            if (liveWebViews[tabId]?.webView !== view) return
             updateTab(tabId) {
                 if (it.isHome) it else it.copy(
                     progress = newProgress,
                     isLoading = newProgress < 100,
-                    canGoBack = view.canGoBack(),
-                    canGoForward = view.canGoForward(),
                 )
             }
         }
 
         override fun onReceivedTitle(view: WebView, title: String?) {
+            if (liveWebViews[tabId]?.webView !== view) return
             val cleanTitle = title.orEmpty()
             val currentUrl = view.url.orEmpty()
-            val tab = _tabs.value.firstOrNull { it.id == tabId }
-            updateTab(tabId) { it.copy(title = cleanTitle) }
-            if (tab?.isIncognito == false &&
+            val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+            if (tab.isHome) return
+            updateTab(tabId) {
+                if (it.isHome) it else {
+                    val nextHistory = if (currentUrl.isBlank() || currentUrl == it.history.url) {
+                        it.history.updateCurrentTitle(cleanTitle)
+                    } else {
+                        it.history
+                    }
+                    it.copy(title = cleanTitle, history = nextHistory)
+                }
+            }
+            if (!tab.isIncognito &&
                 currentUrl.isNotBlank() &&
                 currentUrl != "about:blank" &&
                 cleanTitle.isNotBlank()
@@ -1352,10 +1485,11 @@ class BrowserTabManager(
         }
 
         override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
-            if (icon != null) {
-                val scaled = downsampleFavicon(icon)
-                updateTab(tabId) { it.copy(favicon = scaled) }
-            }
+            if (liveWebViews[tabId]?.webView !== view) return
+            val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+            if (tab.isHome || icon == null) return
+            val scaled = downsampleFavicon(icon)
+            updateTab(tabId) { if (it.isHome) it else it.copy(favicon = scaled) }
         }
 
         override fun onCreateWindow(
@@ -1372,8 +1506,10 @@ class BrowserTabManager(
                 groupName = parentTab.group.name,
                 switchTo = true,
             )
-            updateTab(newTabId) { it.copy(isHome = false, isLoading = true, openerTabId = tabId) }
-            val newWebView = getOrCreateWebView(newTabId, parentTab.isIncognito)
+            updateTab(newTabId) { it.copy(isHome = false, isPendingWindow = true, isLoading = true, openerTabId = tabId) }
+            val pooled = getOrCreatePooledWebView(newTabId, parentTab.isIncognito, autoLoadCurrent = false)
+            pooled.mirror.onAppLoadUrl(0, "")
+            val newWebView = pooled.webView
             if (newTabId == _activeTabId.value) {
                 newWebView.onResume()
                 callbacks.onAttachWebViewToTab(newTabId, newWebView)

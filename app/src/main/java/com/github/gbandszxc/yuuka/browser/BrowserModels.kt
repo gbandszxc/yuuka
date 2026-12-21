@@ -8,17 +8,8 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import com.github.gbandszxc.yuuka.data.repository.SiteSettings
 import com.github.gbandszxc.yuuka.data.db.SessionTabEntity
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 data class TabGroup(val isIncognito: Boolean, val name: String = "")
-
-data class HomeNavigationEntry(
-    val url: String,
-    val title: String,
-    val canGoBack: Boolean,
-    val canGoForward: Boolean,
-    val isDesktopUa: Boolean,
-)
 
 data class BrowserTabState(
     val id: String,
@@ -29,12 +20,9 @@ data class BrowserTabState(
     val privateSites: Map<String, SiteSettings> = emptyMap(),
     val progress: Int = 0,
     val isLoading: Boolean = false,
-    val canGoBack: Boolean = false,
-    val hasHomeBackTarget: Boolean = false,
-    val homeEntry: HomeNavigationEntry? = null,
+    val history: TabHistory = TabHistory.of(url, title, isHome),
+    val isPendingWindow: Boolean = false,
     val openerTabId: String? = null,
-    val canGoForward: Boolean = false,
-    val hasHomeForwardTarget: Boolean = false,
     val isDesktopUa: Boolean = false,
     val favicon: Bitmap? = null,
     val blockedAdsCount: Int = 0,
@@ -43,6 +31,8 @@ data class BrowserTabState(
     val findMatchCount: Int = 0,
 ) {
     val isIncognito get() = group.isIncognito
+    val canGoBack get() = history.canGoBack
+    val canGoForward get() = history.canGoForward
 
     fun hasOpener(tabs: List<BrowserTabState>) =
         openerTabId != null && tabs.any { it.id == openerTabId && it.group == group }
@@ -53,35 +43,40 @@ internal fun List<BrowserTabState>.regularSession(selectedId: String?): List<Ses
     val ids = regular.mapTo(mutableSetOf()) { it.id }
     val selected = selectedId?.takeIf { it in ids } ?: regular.lastOrNull()?.id
     return regular.mapIndexed { index, tab ->
-        val url = if (tab.isHome) "" else tab.url.sessionUrl()
+        val effectiveCurrent = if (tab.isHome) TabHistoryEntry.Home else TabHistoryEntry(tab.url, tab.title)
+        val synced = if (!tab.isLoading && tab.history.current != effectiveCurrent) {
+            tab.history.replaceCurrent(effectiveCurrent)
+        } else {
+            tab.history
+        }
+        val history = synced.sanitized()
+        val url = history.url
         SessionTabEntity(
-            id = tab.id, position = index, groupName = tab.group.name,
-            url = url, title = if (url.isEmpty()) "" else tab.title.take(1024),
-            desktop = tab.isDesktopUa, openerId = tab.openerTabId?.takeIf { it in ids },
+            id = tab.id,
+            position = index,
+            groupName = tab.group.name,
+            url = url,
+            title = if (url.isEmpty()) "" else history.title,
+            desktop = tab.isDesktopUa,
+            openerId = tab.openerTabId?.takeIf { it in ids },
             selected = tab.id == selected,
-            homeEntryUrl = tab.homeEntry?.url.orEmpty(),
-            homeEntryTitle = tab.homeEntry?.title.orEmpty(),
-            homeEntryCanGoBack = tab.homeEntry?.canGoBack == true,
-            homeEntryCanGoForward = tab.homeEntry?.canGoForward == true,
-            homeBackTarget = tab.hasHomeBackTarget,
-            homeForwardTarget = tab.hasHomeForwardTarget,
+            historyJson = history.encodeJson(),
+            historyIndex = history.currentIndex,
         )
     }
 }
 
-private fun String.sessionUrl() = toHttpUrlOrNull()
-    ?.takeIf { it.username.isEmpty() && it.password.isEmpty() }?.toString().orEmpty()
-
 internal fun SessionTabEntity.restoreTab(): BrowserTabState {
-    val address = url.sessionUrl()
+    val history = TabHistory.decodeJson(historyJson, historyIndex, url, title)
     return BrowserTabState(
-        id = id, group = TabGroup(false, groupName), isDesktopUa = desktop, openerTabId = openerId,
-        isHome = address.isEmpty(), url = address, title = if (address.isEmpty()) "" else title,
-        hasHomeBackTarget = homeBackTarget,
-        hasHomeForwardTarget = homeForwardTarget,
-        homeEntry = homeEntryUrl.sessionUrl().takeIf(String::isNotBlank)?.let {
-            HomeNavigationEntry(it, homeEntryTitle, homeEntryCanGoBack, homeEntryCanGoForward, desktop)
-        },
+        id = id,
+        group = TabGroup(false, groupName),
+        isDesktopUa = desktop,
+        openerTabId = openerId,
+        isHome = history.isHome,
+        url = history.url,
+        title = if (history.isHome) "" else history.title,
+        history = history,
     )
 }
 
