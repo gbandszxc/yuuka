@@ -6,10 +6,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -43,7 +45,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,7 +58,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -192,11 +192,14 @@ fun HomePage(
             } else if (isIncognito) 40.dp else 0.dp
             val compactVertical = maxHeight - top - bottom < neededBottomHeight + brandHeight
             val scroll = if (compactVertical || !state.isCompactWidth) rememberScrollState() else null
-            val openSearch by rememberUpdatedState(onOpenOmnibox)
-            val gesture = if (previewImage == null && state.settings.homeSwipeToSearch) {
-                Modifier.swipeDownToSearch(state.activeTab?.id, scroll) { openSearch("") }
-            } else Modifier
-            Box(Modifier.fillMaxSize().then(gesture)) {
+            val pull = if (previewImage == null && state.settings.homeSwipeToSearch) {
+                remember(state.activeTab?.id, scroll) { Animatable(0f) }
+            } else null
+            Box(
+                Modifier.fillMaxSize()
+                    .cancelLongPressOnDrag()
+                    .swipeDownToSearch(scroll, pull) { onOpenOmnibox("") },
+            ) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -214,6 +217,9 @@ fun HomePage(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(start = horizontal, end = horizontal, top = top, bottom = bottom)
+                        .then(if (pull == null) Modifier else Modifier.graphicsLayer {
+                            translationY = SearchPullDistance.toPx() * pull.value
+                        })
                         .then(if (scroll != null) Modifier.verticalScroll(scroll) else Modifier),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -275,6 +281,9 @@ fun HomePage(
                 }
             }
 
+            if (pull != null) {
+                HomeSearchIndicator(top) { pull.value }
+            }
             if (state.isCompactWidth) {
                 val accountSyncLabel = stringResource(R.string.common_account_sync)
                 Box(
@@ -332,37 +341,10 @@ fun HomePage(
     )
 }
 
-private fun Modifier.swipeDownToSearch(
-    tabId: String?,
-    scroll: ScrollState?,
-    onSearch: () -> Unit,
-) = pointerInput(tabId, scroll) {
-    val threshold = 56.dp.toPx()
+private fun Modifier.cancelLongPressOnDrag() = pointerInput(Unit) {
     awaitEachGesture {
-        val down = awaitFirstDown(pass = PointerEventPass.Initial)
-        if (scroll?.canScrollBackward == true || scroll?.isScrollInProgress == true) return@awaitEachGesture
-        var pulling = false
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            val change = event.changes.singleOrNull() ?: break
-            if (change.id != down.id || change.isConsumed) break
-            val delta = change.position - down.position
-            val downward = delta.y > delta.x.absoluteValue * 1.5f
-            if (!pulling) {
-                if (change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) break
-                if (delta.getDistance() <= viewConfiguration.touchSlop) {
-                    if (!change.pressed) break
-                    continue
-                }
-                if (!downward) break
-                pulling = true
-            }
-            change.consume()
-            if (!change.pressed) {
-                if (downward && delta.y >= threshold) onSearch()
-                break
-            }
-        }
+        val down = awaitFirstDown(requireUnconsumed = false)
+        awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
     }
 }
 
