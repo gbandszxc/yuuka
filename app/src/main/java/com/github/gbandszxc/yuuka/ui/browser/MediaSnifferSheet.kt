@@ -886,27 +886,31 @@ private fun MediaPreviewDialog(
                 )
             }
 
+            val previewBounds = Modifier
+                .weight(1f, fill = false)
+                .fillMaxWidth()
+                .heightIn(min = 180.dp, max = 360.dp)
+                .clip(YuukaShapes.control)
             if (item.kind == SniffedMediaKind.Image) {
                 var loading by remember(item.url) { mutableStateOf(true) }
-                val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = item.url) {
+                val bitmap = produceState<ImageBitmap?>(initialValue = null, key1 = item.url) {
                     value = MediaThumbnailLoader.loadFullImage(item.url, headers)
                     loading = false
-                }
+                }.value
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 180.dp, max = 360.dp)
-                        .clip(YuukaShapes.control)
-                        .background(colors.surfaceSunken),
+                    modifier = previewBounds.background(colors.surfaceSunken),
                     contentAlignment = Alignment.Center,
                 ) {
+                    if (bitmap == null && item.width > 0 && item.height > 0) {
+                        Spacer(Modifier.aspectRatio(item.width.toFloat() / item.height))
+                    }
                     when {
                         loading -> CircularProgressIndicator(color = colors.accent)
                         bitmap != null -> Image(
-                            bitmap = bitmap!!,
+                            bitmap = bitmap,
                             contentDescription = null,
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                            modifier = Modifier.aspectRatio(bitmap.width.toFloat() / bitmap.height),
                         )
                         else -> Text(
                             text = stringResource(R.string.devtools_media_preview_error),
@@ -925,11 +929,7 @@ private fun MediaPreviewDialog(
                     }
                 }
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .clip(YuukaShapes.control)
-                        .background(Color.Black),
+                    modifier = previewBounds.background(Color.Black),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (failed) {
@@ -954,7 +954,7 @@ private fun MediaPreviewDialog(
                                     setVideoURI(Uri.parse(item.url), headers.toHeaderMap())
                                 }
                             },
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.aspectRatio(16f / 9f),
                         )
                     }
                 }
@@ -963,24 +963,23 @@ private fun MediaPreviewDialog(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                GlassButton(
-                    text = stringResource(R.string.common_copy_link),
+                GlassCircleButton(
+                    icon = YuukaIcons.Copy,
+                    contentDescription = stringResource(R.string.common_copy_link),
                     onClick = onCopy,
-                    tone = GlassButtonTone.Tonal,
-                    modifier = Modifier.weight(1f),
                 )
-                GlassButton(
-                    text = stringResource(R.string.devtools_open_in_tab),
+                GlassCircleButton(
+                    icon = YuukaIcons.ExternalLink,
+                    contentDescription = stringResource(R.string.devtools_open_in_tab),
                     onClick = onOpenInTab,
-                    tone = GlassButtonTone.Tonal,
-                    modifier = Modifier.weight(1f),
                 )
                 GlassButton(
                     text = stringResource(R.string.devtools_download_action),
                     onClick = onDownload,
-                    tone = GlassButtonTone.Primary,
-                    modifier = Modifier.weight(1f),
+                    leadingIcon = YuukaIcons.Download,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 )
             }
         }
