@@ -193,7 +193,7 @@ fun HomePage(
             val compactVertical = maxHeight - top - bottom < neededBottomHeight + brandHeight
             val scroll = if (compactVertical || !state.isCompactWidth) rememberScrollState() else null
             val openSearch by rememberUpdatedState(onOpenOmnibox)
-            val gesture = if (previewImage == null) {
+            val gesture = if (previewImage == null && state.settings.homeSwipeToSearch) {
                 Modifier.swipeDownToSearch(state.activeTab?.id, scroll) { openSearch("") }
             } else Modifier
             Box(Modifier.fillMaxSize().then(gesture)) {

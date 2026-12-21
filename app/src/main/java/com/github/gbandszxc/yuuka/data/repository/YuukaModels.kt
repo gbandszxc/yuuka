@@ -258,6 +258,7 @@ data class BrowserSettings(
     val blockThirdPartyCookies: Boolean = false,
     val homeStyle: HomeStyle = HomeStyle(),
     val homeShowLogo: Boolean = true,
+    val homeSwipeToSearch: Boolean = true,
     val homeGridColumns: Int = 5,
     val homeGridRows: Int = 3,
     val tabListMode: Boolean = false,

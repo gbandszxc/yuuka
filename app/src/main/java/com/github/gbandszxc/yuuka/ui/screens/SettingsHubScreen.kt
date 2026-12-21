@@ -318,7 +318,19 @@ private fun SettingsCategoryBody(
                     onOpenUrl = hostActions.onOpenUrl,
                     onShowToast = onShowToast,
                 )
-                SettingsCategory.General -> DownloadSettingsCard(settings.downloads, hostActions)
+                SettingsCategory.General -> {
+                    GlassCard {
+                        SettingSwitchRow(
+                            icon = YuukaIcons.Search,
+                            title = stringResource(R.string.settings_home_swipe_to_search),
+                            checked = settings.homeSwipeToSearch,
+                            onCheckedChange = { enabled ->
+                                scope.launch { onUpdateSettings { it.copy(homeSwipeToSearch = enabled) } }
+                            },
+                        )
+                    }
+                    DownloadSettingsCard(settings.downloads, hostActions)
+                }
                 SettingsCategory.Appearance -> {
                     AppearanceMotionCard(
                         settings = settings,
