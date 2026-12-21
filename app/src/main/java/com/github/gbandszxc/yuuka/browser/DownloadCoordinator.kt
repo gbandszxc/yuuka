@@ -198,7 +198,7 @@ class DownloadCoordinator(
                 totalBytes = 0L,
                 downloadedBytes = 0L,
                 status = DownloadStatus.Failed,
-                errorMessage = context.getString(R.string.download_error_save_blob),
+                errorMessage = downloadError(err, R.string.download_error_save_blob),
                 createdAtMs = now,
                 updatedAtMs = System.currentTimeMillis(),
             )
@@ -256,12 +256,13 @@ class DownloadCoordinator(
             .partition { Uri.parse(it.contentUri.orEmpty()).authority == MediaStore.AUTHORITY }
         val missing = mutableSetOf<String>()
         for (record in documents) {
+            currentCoroutineContext().ensureActive()
             val uri = record.contentUri?.let(Uri::parse)
-            if (uri == null || runCatching {
-                    context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
-                        ?.use { !it.moveToFirst() }
-                }.getOrNull() == true
-            ) missing.add(record.id)
+            val removed = uri == null || runCatching {
+                context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { !it.moveToFirst() }
+            }.getOrNull() == true
+            if (removed) missing.add(record.id)
         }
         if (media.isEmpty()) return@withContext missing
         val available = mutableSetOf<Long>()
@@ -427,14 +428,16 @@ class DownloadCoordinator(
                     updatedAtMs = System.currentTimeMillis(),
                 )
                 withContext(NonCancellable) { upsertRecord(completed) }
+                record = completed
                 onProgress?.invoke(saved.sizeBytes, completed.totalBytes)
                 Result.success(completed)
             }
         } catch (error: Throwable) {
+            if (record.status == DownloadStatus.Completed) return@withContext Result.success(record)
             val cancelled = error is CancellationException || !currentCoroutineContext().isActive
             val failed = record.copy(
                 status = if (cancelled) DownloadStatus.Cancelled else DownloadStatus.Failed,
-                errorMessage = if (cancelled) null else context.getString(R.string.download_error_failed),
+                errorMessage = if (cancelled) null else downloadError(error, R.string.download_error_failed),
                 updatedAtMs = System.currentTimeMillis(),
             )
             withContext(NonCancellable) { upsertRecord(failed) }
@@ -442,6 +445,9 @@ class DownloadCoordinator(
             Result.failure(error)
         }
     }
+
+    private fun downloadError(error: Throwable, fallback: Int): String =
+        context.getString(if (error is DownloadDirectoryUnavailable) R.string.download_directory_unavailable else fallback)
 
     private suspend fun handleDataUriDownload(
         incognito: Boolean,
@@ -470,7 +476,9 @@ class DownloadCoordinator(
                 totalBytes = 0L,
                 downloadedBytes = 0L,
                 status = DownloadStatus.Failed,
-                errorMessage = error.message,
+                errorMessage = downloadError(
+                    error, if (decoded == null) R.string.download_error_invalid_data_uri else R.string.download_error_save_blob,
+                ),
                 createdAtMs = createdAt,
                 updatedAtMs = System.currentTimeMillis(),
             )

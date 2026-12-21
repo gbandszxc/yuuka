@@ -53,18 +53,21 @@ internal fun DownloadSettingsCard(settings: DownloadSettings, actions: SettingsH
     val resolver = LocalContext.current.contentResolver
     val unavailable = stringResource(R.string.download_directory_unavailable)
     val tree = settings.directoryUri.takeIf { it.isNotBlank() }?.let(Uri::parse)
-    val path by produceState(MediaStoreSaver.YUUKA_RELATIVE_PATH, tree) {
-        value = when {
-            tree == null -> MediaStoreSaver.YUUKA_RELATIVE_PATH
-            tree.authority == "com.android.externalstorage.documents" ->
-                DocumentsContract.getTreeDocumentId(tree).removePrefix("primary:")
-            else -> withContext(Dispatchers.IO) {
-                runCatching {
-                    val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-                    resolver.query(parent, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
-                        ?.use { if (it.moveToFirst()) it.getString(0) else null }
-                }.getOrNull() ?: unavailable
+    val path = when {
+        tree == null -> MediaStoreSaver.YUUKA_RELATIVE_PATH
+        tree.authority == "com.android.externalstorage.documents" ->
+            DocumentsContract.getTreeDocumentId(tree).removePrefix("primary:")
+        else -> {
+            val directoryName by produceState(tree.authority.orEmpty(), tree, unavailable) {
+                value = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+                        resolver.query(parent, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+                            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                    }.getOrNull() ?: unavailable
+                }
             }
+            directoryName
         }
     }
 

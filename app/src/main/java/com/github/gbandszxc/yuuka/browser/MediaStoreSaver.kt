@@ -17,6 +17,8 @@ import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 
+internal class DownloadDirectoryUnavailable(cause: Exception) : IOException(cause)
+
 class MediaStoreSaver(
     private val context: Context,
 ) {
@@ -37,9 +39,15 @@ class MediaStoreSaver(
             }
             resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
         } else {
-            val tree = Uri.parse(directoryUri)
-            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-            DocumentsContract.createDocument(resolver, parent, mime, name)
+            try {
+                val tree = Uri.parse(directoryUri)
+                val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+                DocumentsContract.createDocument(resolver, parent, mime, name)
+                    ?: throw IOException("Cannot create document")
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                throw DownloadDirectoryUnavailable(error)
+            }
         } ?: throw IOException("Cannot create download")
 
         try {

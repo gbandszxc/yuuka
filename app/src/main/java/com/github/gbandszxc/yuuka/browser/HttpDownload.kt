@@ -5,6 +5,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.ProtocolException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import kotlinx.coroutines.CoroutineStart
@@ -36,25 +37,9 @@ internal class HttpDownload(private val client: OkHttpClient) {
                 if (!response.isSuccessful || (response.code == 206 && request.header("Range") == null)) {
                     throw IOException("HTTP ${response.code}")
                 }
-                val body = response.body ?: throw IOException("Empty response")
-                val size = body.contentLength()
-                val validator = if (parallel) response.rangeValidator() else null
-                save(response) { output ->
-                    val channel = (output as? FileOutputStream)?.channel
-                    val count = settings.segmentCount(size)
-                    if (validator == null || count < 2 || channel == null || !channel.seekable()) {
-                        body.byteStream().copySequentially(output, size, onProgress)
-                    } else {
-                        withConnections(count) { available ->
-                            if (available == 1) {
-                                body.byteStream().copySequentially(output, size, onProgress)
-                            } else {
-                                copyRanges(response, validator, size, available, channel, onProgress)
-                                size
-                            }
-                        }
-                    }
-                }
+                val size = response.body?.contentLength() ?: throw IOException("Empty response")
+                val count = if (parallel) settings.segmentCount(size) else 1
+                save(response) { output -> writeBody(response, output, size, count, onProgress) }
             }
             try {
                 attempt(settings.threads > 1)
@@ -65,7 +50,31 @@ internal class HttpDownload(private val client: OkHttpClient) {
         }
     }
 
-    private suspend fun <T> withConnections(limit: Int, block: suspend (Int) -> T): T {
+    private suspend fun writeBody(
+        response: Response,
+        output: OutputStream,
+        size: Long,
+        count: Int,
+        onProgress: (Long) -> Unit,
+    ): Long {
+        val channel = (output as? FileOutputStream)?.channel
+        val validator = response.rangeValidator()
+        if (count > 1 && validator != null && channel != null && channel.seekable()) {
+            withConnections(count) { available ->
+                if (available > 1) {
+                    try {
+                        copyRanges(response, validator, size, available, channel, onProgress)
+                    } catch (_: ProtocolException) {
+                        throw RangeRejected()
+                    }
+                    return size
+                }
+            }
+        }
+        return response.body!!.byteStream().copySequentially(output, size, onProgress)
+    }
+
+    private suspend inline fun <T> withConnections(limit: Int, block: (Int) -> T): T {
         var count = 1
         while (count < limit && connections.tryAcquire()) count++
         return try {
