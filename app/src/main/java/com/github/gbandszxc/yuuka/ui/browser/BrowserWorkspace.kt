@@ -681,7 +681,16 @@ private fun PhoneTopAddressBar(
 
 private fun BrowserWorkspaceState.hasBackTarget(): Boolean {
     val tab = activeTab ?: return false
-    return !tab.isHome && (tab.canGoBack || tab.hasOpener(tabs) || tab.url.isNotBlank())
+    return if (tab.isHome) {
+        tab.hasHomeBackTarget
+    } else {
+        tab.canGoBack || tab.hasOpener(tabs) || tab.url.isNotBlank()
+    }
+}
+
+private fun BrowserWorkspaceState.hasForwardTarget(): Boolean {
+    val tab = activeTab ?: return false
+    return tab.canGoForward || (!tab.isHome && tab.hasHomeForwardTarget)
 }
 
 @Composable
@@ -726,7 +735,7 @@ internal fun PhoneBottomDock(
         ) {
             val button = Modifier.weight(1f).fillMaxSize()
             DockIconButton(YuukaIcons.Back, stringResource(R.string.browser_back), state.hasBackTarget(), actions.onGoBack, 22.dp, button, iconTint)
-            DockIconButton(YuukaIcons.Forward, stringResource(R.string.browser_forward), tab?.canGoForward == true, actions.onGoForward, 22.dp, button, iconTint)
+            DockIconButton(YuukaIcons.Forward, stringResource(R.string.browser_forward), state.hasForwardTarget(), actions.onGoForward, 22.dp, button, iconTint)
             DockIconButton(
                 icon = YuukaIcons.Home,
                 contentDescription = stringResource(R.string.common_home),
@@ -798,7 +807,7 @@ private fun TabletTopChrome(
                     DockIconButton(
                         icon = YuukaIcons.Forward,
                         contentDescription = stringResource(R.string.browser_forward),
-                        enabled = activeTab?.canGoForward == true,
+                        enabled = state.hasForwardTarget(),
                         onClick = actions.onGoForward,
                     )
                     DockIconButton(
