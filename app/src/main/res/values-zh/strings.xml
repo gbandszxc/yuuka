@@ -50,7 +50,7 @@
     <string name="toast_added_to_home">已添加到主页</string>
     <string name="toast_home_icon_updated">已更新主页图标</string>
     <string name="exit_download_confirm_title">停止下载并退出？</string>
-    <string name="exit_download_confirm_body">退出会中断正在进行的下载。</string>
+    <string name="exit_download_confirm_body">普通下载将暂停，无痕下载将取消。</string>
     <string name="exit_download_confirm_action">停止并退出</string>
     <string name="toast_userscript_installed">已安装 %1$s</string>
 
@@ -481,7 +481,7 @@
     <string name="settings_download_directory">保存位置</string>
     <string name="download_directory_unavailable">目录不可用，请重新选择</string>
     <string name="help_faq_downloads_question">如何调整下载速度和保存位置？</string>
-    <string name="help_faq_downloads_answer">在「设置 → 通用 → 下载」调整。每个文件默认最多用 3 条连接，选 1 即为单线程。所有下载合计最多用 6 条连接。\n最小分段默认 2 MiB，文件越小，用到的连接越少。服务器不支持分段、无法确认文件版本或目录不支持随机写入时，会用单线程下载。\n点「保存位置」选择目录。点旁边的「恢复默认」可改回 Download/Yuuka。目录授权仅在本机生效。如目录已移动或失去权限，请重新选择后重试。更改只影响新任务和重试，不会移动已下载文件。</string>
+    <string name="help_faq_downloads_answer">在「设置 → 通用 → 下载」调整。每个文件默认最多用 3 条连接，选 1 即为单线程。所有下载合计最多用 6 条连接。\n最小分段默认 2 MiB，文件越小，用到的连接越少。服务器不支持分段、无法确认文件版本或目录不支持随机写入时，会用单线程下载。\n点「保存位置」选择目录。点旁边的「恢复默认」可改回 Download/Yuuka。目录授权仅在本机生效。如目录已移动或失去权限，请重新选择后重试。更改只影响新任务和重试，不会移动已下载文件。\n在下载列表点暂停或继续。普通下载中断或重启后可手动继续。续传沿用原目录，文件已更改、断点失效或服务器不支持续传时会从头下载。取消会删除未完成的文件。无痕任务不会保存到下次启动。</string>
     <string name="settings_category_appearance">外观与主页</string>
     <string name="settings_appearance_motion">外观与动效</string>
     <string name="settings_category_browsing">浏览与分组</string>
@@ -566,6 +566,11 @@
     <string name="history_clear_title">清空历史记录</string>
     <string name="history_clear_confirm">确定清空全部本地浏览历史记录？</string>
     <string name="toast_history_cleared">历史记录已清空</string>
+    <string name="download_pause">暂停下载</string>
+    <string name="download_resume">继续下载</string>
+    <string name="download_paused">已暂停</string>
+    <string name="download_interrupted">已中断</string>
+    <string name="download_paused_restart">已暂停 · 继续时重新下载</string>
     <string name="download_status_pending">等待中</string>
     <string name="download_status_running">%1$s · 下载中</string>
     <string name="download_status_completed">%1$s · 已完成</string>
@@ -577,7 +582,7 @@
     <string name="download_delete_record_title">删除下载记录？</string>
     <string name="download_delete_file_too">同时删除磁盘文件</string>
     <string name="download_clear_title">清空下载记录</string>
-    <string name="download_clear_confirm">确定清空所有下载记录（保留已保存文件）？</string>
+    <string name="download_clear_confirm">清空已结束的下载记录？保留已保存文件和未完成任务。</string>
     <string name="toast_no_app_for_file">未找到可打开此文件的应用</string>
     <string name="toast_download_retry_unsupported">该任务不支持重试</string>
     <string name="toast_download_records_cleared">已清空下载记录</string>

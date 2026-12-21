@@ -23,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
         WebDavConfigEntity::class,
         UserProfileEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class YuukaDatabase : RoomDatabase() {
@@ -106,6 +106,12 @@ abstract class YuukaDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN encryptedResumeData TEXT")
+            }
+        }
+
         fun forAccount(context: Context, accountId: String): YuukaDatabase {
             require(AccountIds.isValid(accountId)) { "Invalid accountId: $accountId" }
             instances[accountId]?.let { return it }
@@ -116,7 +122,7 @@ abstract class YuukaDatabase : RoomDatabase() {
                         YuukaDatabase::class.java,
                         databaseFileName(accountId),
                     )
-                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                         .fallbackToDestructiveMigration(false)
                         .build()
                 }

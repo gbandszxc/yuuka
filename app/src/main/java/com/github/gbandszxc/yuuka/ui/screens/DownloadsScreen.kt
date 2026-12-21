@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +65,7 @@ fun DownloadsScreen(
     downloads: List<DownloadRecord>,
     removedDownloadIds: suspend (List<DownloadRecord>) -> Set<String>,
     onOpenFile: (DownloadRecord) -> Boolean,
+    onPauseDownload: (String) -> Unit,
     onCancelDownload: (String) -> Unit,
     onRetryDownload: (String) -> Boolean,
     onDeleteDownload: (id: String, deleteFile: Boolean) -> Unit,
@@ -81,10 +83,10 @@ fun DownloadsScreen(
     var collapsed by rememberCollapsedSections()
 
     val activeDownloads = remember(downloads) {
-        downloads.filter { it.status == DownloadStatus.Running || it.status == DownloadStatus.Pending }
+        downloads.filter { it.isUnfinished }
     }
     val finishedDownloads = remember(downloads) {
-        downloads.filter { it.status != DownloadStatus.Running && it.status != DownloadStatus.Pending }
+        downloads.filterNot { it.isUnfinished }
     }
 
     val finishedSections = remember(finishedDownloads) {
@@ -126,7 +128,7 @@ fun DownloadsScreen(
             title = stringResource(R.string.common_downloads),
             onBack = onBack,
             actions = {
-                if (downloads.isNotEmpty()) {
+                if (finishedDownloads.isNotEmpty()) {
                     GlassCircleButton(
                         icon = YuukaIcons.Trash,
                         contentDescription = stringResource(R.string.common_clear),
@@ -173,6 +175,7 @@ fun DownloadsScreen(
                                 record = record,
                                 removed = record.id in removed,
                                 onOpen = { open(record) },
+                                onPause = { onPauseDownload(record.id) },
                                 onCancel = { onCancelDownload(record.id) },
                                 onRetry = {
                                     if (!onRetryDownload(record.id)) onShowToast(retryUnsupportedMessage)
@@ -267,12 +270,13 @@ private fun DownloadListRow(
     record: DownloadRecord,
     removed: Boolean,
     onOpen: () -> Unit,
+    onPause: () -> Unit,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
-    val isActive = record.status == DownloadStatus.Running || record.status == DownloadStatus.Pending
+    val isActive = record.isActive
     val fileIcon = resolveFileTypeIcon(record.filename, record.mimeType)
     val iconTint = when {
         removed -> colors.textMuted
@@ -294,6 +298,13 @@ private fun DownloadListRow(
             "${formatBytes(record.downloadedBytes)} / ${formatBytes(record.totalBytes)} · ${(record.progress * 100).toInt()}%"
         } else {
             stringResource(R.string.download_status_running, formatBytes(record.downloadedBytes))
+        }
+        DownloadStatus.Paused -> when {
+            record.ranges == null -> stringResource(R.string.download_paused_restart)
+            else -> {
+                val label = stringResource(if (record.errorMessage == null) R.string.download_paused else R.string.download_interrupted)
+                "$label · ${formatBytes(record.downloadedBytes)} · ${(record.progress * 100).toInt()}%"
+            }
         }
         DownloadStatus.Completed -> if (removed) {
             stringResource(R.string.download_status_removed)
@@ -350,61 +361,34 @@ private fun DownloadListRow(
                 )
             }
             Spacer(Modifier.width(YuukaSpacing.xs))
-            when (record.status) {
-                DownloadStatus.Pending, DownloadStatus.Running -> {
-                    Icon(
-                        imageVector = YuukaIcons.Close,
-                        contentDescription = stringResource(R.string.common_cancel),
-                        tint = colors.danger,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(YuukaShapes.pill)
-                            .clickable(onClick = onCancel)
-                            .padding(7.dp),
-                    )
+            @Composable
+            fun Action(icon: ImageVector, label: Int, color: Color, onClick: () -> Unit) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = stringResource(label),
+                    tint = color,
+                    modifier = Modifier.size(48.dp).clip(YuukaShapes.pill)
+                        .clickable(onClick = onClick).padding(14.dp),
+                )
+            }
+            if (record.isUnfinished) {
+                if (record.status == DownloadStatus.Paused) {
+                    Action(YuukaIcons.MediaPlay, R.string.download_resume, colors.accent, onRetry)
+                } else if (record.canPause) {
+                    Action(YuukaIcons.Pause, R.string.download_pause, colors.accent, onPause)
                 }
-                DownloadStatus.Failed, DownloadStatus.Cancelled -> {
-                    if (!record.url.startsWith("blob://")) {
-                        Icon(
-                            imageVector = YuukaIcons.Refresh,
-                            contentDescription = stringResource(R.string.common_retry),
-                            tint = colors.accent,
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(YuukaShapes.pill)
-                                .clickable(onClick = onRetry)
-                                .padding(7.dp),
-                        )
-                    }
-                    Icon(
-                        imageVector = YuukaIcons.Trash,
-                        contentDescription = stringResource(R.string.common_delete),
-                        tint = colors.textMuted,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(YuukaShapes.pill)
-                            .clickable(onClick = onDelete)
-                            .padding(7.dp),
-                    )
+                Action(YuukaIcons.Close, R.string.common_cancel, colors.danger, onCancel)
+            } else {
+                if (record.status != DownloadStatus.Completed && !record.url.startsWith("blob://")) {
+                    Action(YuukaIcons.Refresh, R.string.common_retry, colors.accent, onRetry)
                 }
-                DownloadStatus.Completed -> {
-                    Icon(
-                        imageVector = YuukaIcons.Trash,
-                        contentDescription = stringResource(R.string.common_delete),
-                        tint = colors.textMuted,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(YuukaShapes.pill)
-                            .clickable(onClick = onDelete)
-                            .padding(7.dp),
-                    )
-                }
+                Action(YuukaIcons.Trash, R.string.common_delete, colors.textMuted, onDelete)
             }
         }
 
-        if (isActive) {
+        if (isActive || record.status == DownloadStatus.Paused && record.ranges != null) {
             Spacer(Modifier.height(YuukaSpacing.sm))
-            val fraction = if (record.totalBytes > 0L) record.progress.coerceIn(0.05f, 1f) else 0.35f
+            val fraction = if (record.totalBytes > 0L) record.progress else 0.35f
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -418,7 +402,7 @@ private fun DownloadListRow(
                         .fillMaxWidth(fraction)
                         .height(3.dp)
                         .clip(YuukaShapes.pill)
-                        .background(colors.accent),
+                        .background(if (isActive) colors.accent else colors.textMuted),
                 )
             }
         }

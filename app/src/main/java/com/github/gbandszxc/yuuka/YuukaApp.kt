@@ -19,6 +19,8 @@ import com.github.gbandszxc.yuuka.browser.BrowserTabManager
 import com.github.gbandszxc.yuuka.browser.DownloadCoordinator
 import com.github.gbandszxc.yuuka.browser.DownloadPersistenceSink
 import com.github.gbandszxc.yuuka.browser.DownloadRecord
+import com.github.gbandszxc.yuuka.browser.DownloadRanges
+import com.github.gbandszxc.yuuka.data.crypto.SecretCrypto
 import com.github.gbandszxc.yuuka.browser.DownloadStatus
 import com.github.gbandszxc.yuuka.browser.UserscriptWebViewBridge
 import com.github.gbandszxc.yuuka.browser.WebJsDialogRequest
@@ -696,8 +698,11 @@ class YuukaApp : Application() {
     }
 
     suspend fun prepareExit() {
-        val cancellations = downloadCoordinator.downloads.value.filter { it.isActive }
-            .mapNotNull { downloadCoordinator.cancelDownload(it.id) }
+        val cancellations = downloadCoordinator.downloads.value.filter { it.isUnfinished }
+            .mapNotNull {
+                if (it.incognito) downloadCoordinator.cancelDownload(it.id)
+                else downloadCoordinator.pauseDownload(it.id)
+            }
         withTimeoutOrNull(1000) { cancellations.joinAll() }
         withTimeoutOrNull(2000) { appScope.coroutineContext[Job]?.cancelAndJoin() }
         flushSession()
@@ -923,22 +928,57 @@ private fun DownloadRecord.toEntity(): DownloadEntity = DownloadEntity(
     contentUri = contentUri,
     errorMessage = errorMessage,
     createdAt = createdAtMs,
+    encryptedResumeData = if (isUnfinished) encryptResumeData() else null,
 )
 
-private fun DownloadEntity.toRecord(account: String): DownloadRecord = DownloadRecord(
-    accountId = account,
-    id = id,
-    url = url,
-    filename = fileName,
-    mimeType = mimeType,
-    totalBytes = totalBytes,
-    downloadedBytes = downloadedBytes,
-    status = DownloadStatus.entries.firstOrNull { it.name == status } ?: DownloadStatus.Failed,
-    contentUri = contentUri,
-    errorMessage = errorMessage,
-    createdAtMs = createdAt,
-    updatedAtMs = createdAt,
+private fun DownloadRecord.encryptResumeData(): String = SecretCrypto.downloads.encrypt(
+    JSONObject().apply {
+        put("id", id)
+        put("account", accountId)
+        put("url", url)
+        put("headers", headersJson)
+        put("cookies", cookies)
+        put("userAgent", userAgent)
+        put("referer", referer)
+        ranges?.let {
+            put("target", it.url)
+            put("validator", it.validator)
+            put("written", JSONArray(it.written))
+        }
+    }.toString(),
 )
+
+private fun DownloadEntity.toRecord(account: String): DownloadRecord {
+    val data = encryptedResumeData?.let { encrypted ->
+        runCatching { JSONObject(SecretCrypto.downloads.decrypt(encrypted)) }.getOrNull()
+            ?.takeIf { it.optString("id") == id && it.optString("account") == account && it.optString("url") == url }
+    }
+    val ranges = data?.optJSONArray("written")?.let { written ->
+        runCatching {
+            DownloadRanges(data.getString("target"), data.getString("validator"), totalBytes,
+                List(written.length()) { written.getLong(it) })
+        }.getOrNull()
+    }
+    return DownloadRecord(
+        accountId = account,
+        id = id,
+        url = url,
+        filename = fileName,
+        mimeType = mimeType,
+        totalBytes = totalBytes,
+        downloadedBytes = ranges?.downloaded ?: downloadedBytes,
+        status = DownloadStatus.entries.firstOrNull { it.name == status } ?: DownloadStatus.Failed,
+        contentUri = contentUri,
+        errorMessage = errorMessage,
+        createdAtMs = createdAt,
+        updatedAtMs = createdAt,
+        userAgent = data?.optString("userAgent").orEmpty(),
+        cookies = data?.optString("cookies").orEmpty(),
+        referer = data?.optString("referer").orEmpty(),
+        headersJson = data?.optString("headers", "{}") ?: "{}",
+        ranges = ranges,
+    )
+}
 
 private fun parseJsonArrayStrings(raw: String): List<String> = runCatching {
     val arr = JSONArray(raw)

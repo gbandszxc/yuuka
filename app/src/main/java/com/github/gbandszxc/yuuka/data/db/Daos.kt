@@ -344,10 +344,10 @@ interface DownloadDao {
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun deleteById(id: String)
 
-    @Query("SELECT * FROM downloads WHERE status NOT IN ('Pending', 'Running')")
+    @Query("SELECT * FROM downloads WHERE status NOT IN ('Pending', 'Running', 'Paused')")
     suspend fun getFinished(): List<DownloadEntity>
 
-    @Query("DELETE FROM downloads WHERE id IN (:ids) AND status NOT IN ('Pending', 'Running')")
+    @Query("DELETE FROM downloads WHERE id IN (:ids) AND status NOT IN ('Pending', 'Running', 'Paused')")
     suspend fun deleteFinished(ids: List<String>)
 }
 

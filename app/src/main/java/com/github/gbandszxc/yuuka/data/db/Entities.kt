@@ -168,6 +168,7 @@ data class DownloadEntity(
     val contentUri: String?,
     val errorMessage: String?,
     val createdAt: Long,
+    val encryptedResumeData: String? = null,
 )
 
 @Entity(tableName = "plugin_states")

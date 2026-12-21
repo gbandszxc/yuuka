@@ -153,6 +153,7 @@ data class WebJsDialogRequest(
 enum class DownloadStatus {
     Pending,
     Running,
+    Paused,
     Completed,
     Failed,
     Cancelled,
@@ -176,9 +177,14 @@ data class DownloadRecord(
     val headersJson: String = "{}",
     val incognito: Boolean = false,
     val accountId: String = "",
+    val ranges: DownloadRanges? = null,
 ) {
     val isActive: Boolean
         get() = status == DownloadStatus.Pending || status == DownloadStatus.Running
+
+    val isUnfinished: Boolean get() = isActive || status == DownloadStatus.Paused
+
+    val canPause: Boolean get() = isActive && (url.startsWith("https://", true) || url.startsWith("http://", true))
 
     val progress: Float
         get() = when {

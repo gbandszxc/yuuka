@@ -41,7 +41,7 @@ class DownloadService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        active().forEach { app.downloadCoordinator.cancelDownload(it.id) }
+        active().forEach { app.downloadCoordinator.pauseDownload(it.id) }
         finish()
     }
 

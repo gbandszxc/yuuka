@@ -723,7 +723,7 @@ private fun YuukaRootHost(
                     onDismissJsDialog = { app.dismissJsDialog() },
                     onExitFullscreenVideo = { app.exitFullscreenVideo() },
                     onExitApp = {
-                        val active = app.downloadCoordinator.downloads.value.any { it.isActive }
+                        val active = app.downloadCoordinator.downloads.value.any { it.isActive || it.incognito && it.isUnfinished }
                         if (active) confirmExit = true else onExitApp()
                     },
                     onCaptureThumbnail = { app.tabManager.captureActiveThumbnail() },
@@ -852,6 +852,7 @@ private fun YuukaRootHost(
                         onOpenFile = { record ->
                             app.downloadCoordinator.openDownloadedFile(context, record)
                         },
+                        onPauseDownload = { app.downloadCoordinator.pauseDownload(it) },
                         onCancelDownload = { id ->
                             app.downloadCoordinator.cancelDownload(id)
                         },

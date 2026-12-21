@@ -26,6 +26,8 @@ class MediaStoreSaver(
         filename: String,
         mimeType: String?,
         directoryUri: String,
+        onCreated: (Uri) -> Unit = {},
+        keepPartial: () -> Boolean = { false },
         write: suspend (OutputStream) -> Long,
     ): Result<SavedMediaFile> = runCatching {
         val (name, mime) = resolveFilenameAndMime(filename, mimeType)
@@ -51,19 +53,41 @@ class MediaStoreSaver(
         } ?: throw IOException("Cannot create download")
 
         try {
+            onCreated(uri)
             val size = resolver.openOutputStream(uri)?.use { output -> write(output) }
                 ?: throw IOException("Cannot open download")
-            currentCoroutineContext().ensureActive()
-            if (directoryUri.isBlank()) {
-                val publish = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-                if (resolver.update(uri, publish, null, null) != 1) throw IOException("Cannot publish download")
-            }
-            SavedMediaFile(uri, queryDisplayName(uri) ?: name, size, mime)
+            finish(uri, name, size, mime)
         } catch (error: Throwable) {
-            runCatching { delete(uri) }
+            if (error is RangeRejected || !keepPartial()) runCatching { delete(uri) }
             throw error
         }
     }.onFailure { if (it is CancellationException) throw it }
+
+    suspend fun resume(
+        uri: Uri,
+        filename: String,
+        mimeType: String,
+        write: suspend (OutputStream) -> Long,
+    ): SavedMediaFile {
+        val output = try {
+            context.contentResolver.openOutputStream(uri, "rw") ?: throw RangeRejected()
+        } catch (_: java.io.FileNotFoundException) {
+            throw RangeRejected()
+        } catch (_: SecurityException) {
+            throw RangeRejected()
+        }
+        val size = output.use { write(it) }
+        return finish(uri, filename, size, mimeType)
+    }
+
+    private suspend fun finish(uri: Uri, name: String, size: Long, mime: String): SavedMediaFile {
+        currentCoroutineContext().ensureActive()
+        if (uri.authority == MediaStore.AUTHORITY) {
+            val publish = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            if (context.contentResolver.update(uri, publish, null, null) != 1) throw IOException("Cannot publish download")
+        }
+        return SavedMediaFile(uri, queryDisplayName(uri) ?: name, size, mime)
+    }
 
     fun delete(uri: Uri) {
         if (DocumentsContract.isDocumentUri(context, uri)) {

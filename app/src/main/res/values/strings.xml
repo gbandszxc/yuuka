@@ -50,7 +50,7 @@
     <string name="toast_added_to_home">Added to home screen</string>
     <string name="toast_home_icon_updated">Home icon updated</string>
     <string name="exit_download_confirm_title">Stop downloads and exit?</string>
-    <string name="exit_download_confirm_body">Exiting will interrupt active downloads.</string>
+    <string name="exit_download_confirm_body">Regular downloads will pause. Private downloads will be cancelled.</string>
     <string name="exit_download_confirm_action">Stop &amp; Exit</string>
     <string name="toast_userscript_installed">Installed %1$s</string>
 
@@ -487,7 +487,7 @@
     <string name="settings_download_directory">Save to</string>
     <string name="download_directory_unavailable">Folder unavailable. Choose another folder.</string>
     <string name="help_faq_downloads_question">How do I change download speed and location?</string>
-    <string name="help_faq_downloads_answer">Go to Settings → General → Downloads. Each file uses up to 3 connections by default. Choose 1 for single-threaded downloads. All downloads share a limit of 6 connections.\nThe minimum segment size defaults to 2 MiB. Smaller files use fewer connections. Yuuka uses one connection if the server lacks range support or a version identifier, or if the folder requires sequential writes.\nTap Save to and choose a folder, or tap Reset beside it to use Download/Yuuka. Folder access is local to this device. If the folder moves or access expires, select it again and retry. Changes apply to new downloads and retries. Existing files stay where they are.</string>
+    <string name="help_faq_downloads_answer">Go to Settings → General → Downloads. Each file uses up to 3 connections by default. Choose 1 for single-threaded downloads. All downloads share a limit of 6 connections.\nThe minimum segment size defaults to 2 MiB. Smaller files use fewer connections. Yuuka uses one connection if the server lacks range support or a version identifier, or if the folder requires sequential writes.\nTap Save to and choose a folder, or tap Reset beside it to use Download/Yuuka. Folder access is local to this device. If the folder moves or access expires, select it again and retry. Changes apply to new downloads and retries. Existing files stay where they are.\nPause or resume from Downloads. You can resume regular downloads after an interruption or restart. Resuming keeps the original folder. If the file changed, the partial file is missing or the server cannot resume, the download starts over. Cancelling removes the partial file. Private tasks do not survive a restart.</string>
     <string name="settings_category_appearance">Appearance &amp; Home</string>
     <string name="settings_appearance_motion">Appearance &amp; Motion</string>
     <string name="settings_category_browsing">Browsing &amp; Groups</string>
@@ -575,6 +575,11 @@
     <string name="history_clear_title">Clear history</string>
     <string name="history_clear_confirm">Clear all browsing history stored on this device?</string>
     <string name="toast_history_cleared">Browsing history cleared</string>
+    <string name="download_pause">Pause download</string>
+    <string name="download_resume">Resume download</string>
+    <string name="download_paused">Paused</string>
+    <string name="download_interrupted">Interrupted</string>
+    <string name="download_paused_restart">Paused · Resumes from start</string>
     <string name="download_status_pending">Waiting</string>
     <string name="download_status_running">%1$s · Downloading</string>
     <string name="download_status_completed">%1$s · Completed</string>
@@ -586,7 +591,7 @@
     <string name="download_delete_record_title">Delete download record?</string>
     <string name="download_delete_file_too">Delete the file from storage too</string>
     <string name="download_clear_title">Clear download history</string>
-    <string name="download_clear_confirm">Clear all download records? Saved files will be kept.</string>
+    <string name="download_clear_confirm">Clear finished download records? Saved files and unfinished tasks will be kept.</string>
     <string name="toast_no_app_for_file">No app can open this file</string>
     <string name="toast_download_retry_unsupported">This download can\'t be retried</string>
     <string name="toast_download_records_cleared">Download history cleared</string>

@@ -21,6 +21,7 @@ internal const val DOWNLOADS = "downloads"
 private const val RESULT = 2
 private const val SOURCE_ID = 3
 private const val CANCEL = "cancel"
+private const val PAUSE = "pause"
 private const val RETRY = "retry"
 
 internal class DownloadBatch {
@@ -247,7 +248,10 @@ class YuukaNotifications(private val app: YuukaApp) {
         if (android.os.Build.VERSION.SDK_INT >= 36 && known) {
             builder.setStyle(Notification.ProgressStyle().setProgress(percent))
         }
-        active.singleOrNull()?.let { builder.addAction(action(CANCEL, android.R.string.cancel, it.id)) }
+        active.singleOrNull()?.let {
+            if (it.canPause) builder.addAction(action(PAUSE, R.string.download_pause, it.id))
+            builder.addAction(action(CANCEL, android.R.string.cancel, it.id))
+        }
         return builder.build()
     }
 }
@@ -257,6 +261,7 @@ class DownloadAction : BroadcastReceiver() {
         val app = context.applicationContext as YuukaApp
         when (intent.action) {
             CANCEL -> intent.identifier?.let { app.downloadCoordinator.cancelDownload(it) }
+            PAUSE -> intent.identifier?.let { app.downloadCoordinator.pauseDownload(it) }
             RETRY -> app.notifications.retry(intent.identifier)
             else -> app.notifications.clearDownloads()
         }
