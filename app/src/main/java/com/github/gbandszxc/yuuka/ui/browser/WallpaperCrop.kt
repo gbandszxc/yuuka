@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.github.gbandszxc.yuuka.R
+import com.github.gbandszxc.yuuka.ui.decodeScaledBitmap
 import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
 import com.github.gbandszxc.yuuka.data.repository.HomeTextColor
 import com.github.gbandszxc.yuuka.data.repository.WallpaperEdit
@@ -87,14 +88,7 @@ internal suspend fun decodeHomeImage(
     maxEdge: Int = 1440,
     source: () -> ImageDecoder.Source,
 ): Bitmap? = withContext(Dispatchers.IO) {
-    runCatching {
-        ImageDecoder.decodeBitmap(source()) { decoder, info, _ ->
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            val (w, h) = info.size.width to info.size.height
-            val scale = minOf(1f, maxEdge.toFloat() / maxOf(w, h))
-            decoder.setTargetSize((w * scale).roundToInt().coerceAtLeast(1), (h * scale).roundToInt().coerceAtLeast(1))
-        }
-    }.getOrNull()
+    runCatching { decodeScaledBitmap(source(), maxEdge) }.getOrNull()
 }
 
 internal fun HomeTextColor.onCanvas(default: Color): Color = when (this) {

@@ -85,6 +85,7 @@ import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
 import com.github.gbandszxc.yuuka.ui.components.GroupedListRow
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
+import com.github.gbandszxc.yuuka.ui.decodeScaledBitmap
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
@@ -208,7 +209,7 @@ internal object MediaThumbnailLoader {
                 } else {
                     return@withContext null
                 }
-                decodeDownsampled(bytes, maxEdge)
+                decodeScaledBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), maxEdge).asImageBitmap()
             }.getOrNull()
         }
     }
@@ -236,23 +237,6 @@ internal object MediaThumbnailLoader {
                 }
             }
         }
-    }
-
-    private fun decodeDownsampled(bytes: ByteArray, maxEdge: Int): ImageBitmap {
-        val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
-        return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            val w = info.size.width
-            val h = info.size.height
-            val longest = maxOf(w, h)
-            if (longest > maxEdge) {
-                val scale = maxEdge.toFloat() / longest
-                decoder.setTargetSize(
-                    (w * scale).toInt().coerceAtLeast(1),
-                    (h * scale).toInt().coerceAtLeast(1),
-                )
-            }
-        }.asImageBitmap()
     }
 
     private fun isDirectVideoUrl(url: String): Boolean {
