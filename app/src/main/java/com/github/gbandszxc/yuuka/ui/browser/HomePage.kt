@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -171,30 +173,14 @@ fun HomePage(
             )
         }
 
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .combinedClickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                    onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onOpenHomeCustomize()
-                    },
-                ),
-        )
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (previewInsets == null) Modifier.yuukaBrowserInsets() else Modifier.padding(previewInsets))
-                .padding(
-                    start = if (state.isCompactWidth) YuukaSpacing.lg else YuukaSpacing.xxxl,
-                    end = if (state.isCompactWidth) YuukaSpacing.lg else YuukaSpacing.xxxl,
-                    top = if (state.isCompactWidth) YuukaSpacing.md else state.tabletBarHeight + YuukaSpacing.sm,
-                    bottom = if (state.isCompactWidth) 66.dp else YuukaSpacing.xl,
-                ),
+                .then(if (previewInsets == null) Modifier.yuukaBrowserInsets() else Modifier.padding(previewInsets)),
         ) {
+            val horizontal = if (state.isCompactWidth) YuukaSpacing.lg else YuukaSpacing.xxxl
+            val top = if (state.isCompactWidth) YuukaSpacing.md else state.tabletBarHeight + YuukaSpacing.sm
+            val bottom = if (state.isCompactWidth) 66.dp else YuukaSpacing.xl
             val density = LocalDensity.current
             val labelHeight = with(density) { (style.labelSize + 3).sp.toDp() }
             val rowHeight = style.iconSize.dp + labelHeight + 16.dp
@@ -204,16 +190,35 @@ fun HomePage(
             val brandHeight = if (state.settings.homeShowLogo) {
                 style.logoSize.dp + YuukaSpacing.sm + with(density) { YuukaType.display.lineHeight.toDp() }
             } else if (isIncognito) 40.dp else 0.dp
-            val compactVertical = maxHeight < neededBottomHeight + brandHeight
-
-            val contentColumn: @Composable (useWeightedSpacer: Boolean) -> Unit = { useWeightedSpacer ->
+            val compactVertical = maxHeight - top - bottom < neededBottomHeight + brandHeight
+            val scroll = if (compactVertical || !state.isCompactWidth) rememberScrollState() else null
+            val openSearch by rememberUpdatedState(onOpenOmnibox)
+            val gesture = if (previewImage == null) {
+                Modifier.swipeDownToSearch(state.activeTab?.id, scroll) { openSearch("") }
+            } else Modifier
+            Box(Modifier.fillMaxSize().then(gesture)) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onOpenHomeCustomize()
+                            },
+                        ),
+                )
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (useWeightedSpacer) Modifier.fillMaxSize() else Modifier),
+                        .fillMaxSize()
+                        .padding(start = horizontal, end = horizontal, top = top, bottom = bottom)
+                        .then(if (scroll != null) Modifier.verticalScroll(scroll) else Modifier),
+                    verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (useWeightedSpacer) {
+                    if (scroll == null) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -270,24 +275,12 @@ fun HomePage(
                 }
             }
 
-            if (compactVertical || !state.isCompactWidth) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    contentColumn(false)
-                }
-            } else {
-                contentColumn(true)
-            }
-
             if (state.isCompactWidth) {
                 val accountSyncLabel = stringResource(R.string.common_account_sync)
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
+                        .padding(top = top, end = horizontal)
                         .clip(CircleShape)
                         .clickable(role = Role.Button, onClickLabel = accountSyncLabel) { actions.onOpenRoute(AppRoute.ProfileSync) },
                 ) {
@@ -337,6 +330,40 @@ fun HomePage(
             null
         },
     )
+}
+
+private fun Modifier.swipeDownToSearch(
+    tabId: String?,
+    scroll: ScrollState?,
+    onSearch: () -> Unit,
+) = pointerInput(tabId, scroll) {
+    val threshold = 56.dp.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(pass = PointerEventPass.Initial)
+        if (scroll?.canScrollBackward == true || scroll?.isScrollInProgress == true) return@awaitEachGesture
+        var pulling = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.singleOrNull() ?: break
+            if (change.id != down.id || change.isConsumed) break
+            val delta = change.position - down.position
+            val downward = delta.y > delta.x.absoluteValue * 1.5f
+            if (!pulling) {
+                if (change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) break
+                if (delta.getDistance() <= viewConfiguration.touchSlop) {
+                    if (!change.pressed) break
+                    continue
+                }
+                if (!downward) break
+                pulling = true
+            }
+            change.consume()
+            if (!change.pressed) {
+                if (downward && delta.y >= threshold) onSearch()
+                break
+            }
+        }
+    }
 }
 
 @Composable
