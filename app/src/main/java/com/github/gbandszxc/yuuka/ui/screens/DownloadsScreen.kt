@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -411,21 +410,6 @@ private fun DownloadListRow(
 ) {
     val colors = LocalYuukaColors.current
     val isActive = record.isActive
-    val fileIcon = remember(record.filename, record.mimeType, record.url) { record.fileCategory().icon }
-    val iconTint = when {
-        removed -> colors.textMuted
-        isActive -> colors.accent
-        record.status == DownloadStatus.Failed -> colors.danger
-        record.status == DownloadStatus.Completed -> colors.accent
-        else -> colors.textSecondary
-    }
-    val iconBg = when {
-        removed -> colors.surfaceElevated
-        isActive || record.status == DownloadStatus.Completed -> colors.accentSoft
-        record.status == DownloadStatus.Failed -> colors.dangerSoft
-        else -> colors.surfaceElevated
-    }
-
     val statusText = when (record.status) {
         DownloadStatus.Pending -> stringResource(R.string.download_status_pending)
         DownloadStatus.Running -> if (record.totalBytes > 0L) {
@@ -460,20 +444,7 @@ private fun DownloadListRow(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(iconBg),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = fileIcon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
+            DownloadFileIcon(record, removed)
             Spacer(Modifier.width(YuukaSpacing.md))
             Column(
                 modifier = Modifier.weight(1f),
@@ -553,18 +524,6 @@ private val DownloadCategory.label: Int
         DownloadCategory.Apps -> R.string.download_apps
         DownloadCategory.Archives -> R.string.download_archives
         DownloadCategory.Other -> R.string.download_other
-    }
-
-private val DownloadCategory.icon: ImageVector
-    get() = when (this) {
-        DownloadCategory.All -> YuukaIcons.Download
-        DownloadCategory.Images -> YuukaIcons.Image
-        DownloadCategory.Video -> YuukaIcons.Video
-        DownloadCategory.Audio -> YuukaIcons.Audio
-        DownloadCategory.Documents -> YuukaIcons.FileDoc
-        DownloadCategory.Apps -> YuukaIcons.TabGrid
-        DownloadCategory.Archives -> YuukaIcons.Archive
-        DownloadCategory.Other -> YuukaIcons.File
     }
 
 internal fun formatBytes(bytes: Long): String {
