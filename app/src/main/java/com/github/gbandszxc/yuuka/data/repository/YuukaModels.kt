@@ -226,7 +226,19 @@ data class HomeStyle(
 
 enum class StartupMode { Restore, Clear, Homepage }
 
+data class DownloadSettings(
+    val threads: Int = 3,
+    val minSegmentMiB: Int = 2,
+    val directoryUri: String = "",
+) {
+    companion object {
+        val threadRange = 1..6
+        val segmentSizes = listOf(1, 2, 4, 8, 16)
+    }
+}
+
 data class BrowserSettings(
+    val downloads: DownloadSettings = DownloadSettings(),
     val startupMode: StartupMode = StartupMode.Restore,
     val homeUrl: String = "",
     val scriptCheckInterval: ScriptCheckInterval = ScriptCheckInterval.Daily,

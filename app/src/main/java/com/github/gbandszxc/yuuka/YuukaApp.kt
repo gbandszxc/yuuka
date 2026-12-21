@@ -154,6 +154,7 @@ class YuukaApp : Application() {
             account = { repository.activeAccountId.value },
             onTransfer = notifications::transfer,
             persistenceSink = downloadSink,
+            settingsFor = { owner -> repository.getCurrentSettings(owner).downloads },
             scope = appScope,
         )
 

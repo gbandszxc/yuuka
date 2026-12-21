@@ -4,13 +4,15 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Base64
 import android.webkit.MimeTypeMap
 import kotlinx.coroutines.CancellationException
-import java.io.ByteArrayInputStream
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.IOException
-import java.io.InputStream
+import java.io.OutputStream
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
@@ -18,80 +20,70 @@ import java.util.Locale
 class MediaStoreSaver(
     private val context: Context,
 ) {
-    fun saveFromStream(
-        inputStream: InputStream,
+    suspend fun save(
         filename: String,
-        mimeType: String? = null,
-        onBytesWritten: ((Long) -> Unit)? = null,
-    ): Result<SavedMediaFile> {
-        val (resolvedName, resolvedMime) = resolveFilenameAndMime(filename, mimeType)
+        mimeType: String?,
+        directoryUri: String,
+        write: suspend (OutputStream) -> Long,
+    ): Result<SavedMediaFile> = runCatching {
+        val (name, mime) = resolveFilenameAndMime(filename, mimeType)
         val resolver = context.contentResolver
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, resolvedName)
-            put(MediaStore.MediaColumns.MIME_TYPE, resolvedMime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, YUUKA_RELATIVE_PATH)
-            // MediaStore requires IS_PENDING=1 during streaming so media scanners ignore incomplete files.
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-
-        val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: return Result.failure(IOException("Failed to create MediaStore download entry"))
-
-        var bytesWritten = 0L
-        try {
-            resolver.openOutputStream(itemUri)?.use { out ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                while (true) {
-                    val read = inputStream.read(buffer)
-                    if (read < 0) break
-                    if (read > 0) {
-                        out.write(buffer, 0, read)
-                        bytesWritten += read
-                        onBytesWritten?.invoke(bytesWritten)
-                    }
-                }
-                out.flush()
-            } ?: throw IOException("Unable to open MediaStore output stream")
-
-            val clearPending = ContentValues().apply {
-                put(MediaStore.MediaColumns.IS_PENDING, 0)
+        val uri = if (directoryUri.isBlank()) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, YUUKA_RELATIVE_PATH)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
-            resolver.update(itemUri, clearPending, null, null)
+            resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        } else {
+            val tree = Uri.parse(directoryUri)
+            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            DocumentsContract.createDocument(resolver, parent, mime, name)
+        } ?: throw IOException("Cannot create download")
 
-            val actualName = queryDisplayName(itemUri) ?: resolvedName
-            return Result.success(
-                SavedMediaFile(
-                    uri = itemUri,
-                    displayName = actualName,
-                    sizeBytes = bytesWritten,
-                    mimeType = resolvedMime,
-                ),
-            )
-        } catch (ce: CancellationException) {
-            runCatching { resolver.delete(itemUri, null, null) }
-            throw ce
-        } catch (t: Throwable) {
-            runCatching { resolver.delete(itemUri, null, null) }
-            return Result.failure(t)
+        try {
+            val size = resolver.openOutputStream(uri)?.use { output -> write(output) }
+                ?: throw IOException("Cannot open download")
+            currentCoroutineContext().ensureActive()
+            if (directoryUri.isBlank()) {
+                val publish = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                if (resolver.update(uri, publish, null, null) != 1) throw IOException("Cannot publish download")
+            }
+            SavedMediaFile(uri, queryDisplayName(uri) ?: name, size, mime)
+        } catch (error: Throwable) {
+            runCatching { delete(uri) }
+            throw error
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    fun delete(uri: Uri) {
+        if (DocumentsContract.isDocumentUri(context, uri)) {
+            DocumentsContract.deleteDocument(context.contentResolver, uri)
+        } else {
+            context.contentResolver.delete(uri, null, null)
         }
     }
 
-    fun saveBytes(
+    suspend fun saveBytes(
         bytes: ByteArray,
         filename: String,
-        mimeType: String? = null,
-    ): Result<SavedMediaFile> = ByteArrayInputStream(bytes).use { stream ->
-        saveFromStream(stream, filename, mimeType)
+        mimeType: String?,
+        directoryUri: String,
+    ): Result<SavedMediaFile> = save(filename, mimeType, directoryUri) { output ->
+        output.write(bytes)
+        bytes.size.toLong()
     }
 
-    fun saveBase64(
+    suspend fun saveBase64(
         base64Data: String,
         filename: String,
-        mimeType: String? = null,
+        mimeType: String?,
+        directoryUri: String,
     ): Result<SavedMediaFile> {
         val decoded = decodeBase64OrDataUri(base64Data, mimeType)
             ?: return Result.failure(IllegalArgumentException("Invalid base64 payload"))
-        return saveBytes(decoded.bytes, filename, decoded.mimeType)
+        return saveBytes(decoded.bytes, filename, decoded.mimeType, directoryUri)
     }
 
     private fun queryDisplayName(uri: Uri): String? = runCatching {
@@ -113,7 +105,6 @@ class MediaStoreSaver(
 
     companion object {
         val YUUKA_RELATIVE_PATH: String = "${Environment.DIRECTORY_DOWNLOADS}/Yuuka"
-        private const val DEFAULT_BUFFER_SIZE = 16 * 1024
         private val ILLEGAL_FILENAME_CHARS = Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]")
 
         private val EXTENSION_TO_MIME = mapOf(

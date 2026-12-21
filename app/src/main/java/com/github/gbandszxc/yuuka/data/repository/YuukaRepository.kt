@@ -1208,6 +1208,7 @@ class YuukaRepository(context: Context) {
             for (spec in SETTING_SPECS) put(spec.key, spec.write(settings))
             put(KEY_STARTUP_MODE, settings.startupMode.name)
             put(KEY_HOME_URL, settings.homeUrl)
+            put(KEY_DOWNLOAD_DIRECTORY, settings.downloads.directoryUri)
             for ((slot, wall) in settings.wallpapers) {
                 put(KEY_HOME_WALLPAPER_FILE + slot.suffix, wall.fileName.orEmpty())
                 put(KEY_HOME_WALLPAPER_UPDATED_AT + slot.suffix, wall.updatedAt.toString())
@@ -1233,6 +1234,7 @@ class YuukaRepository(context: Context) {
             map["$SETTING_TS_PREFIX$key"]?.toLongOrNull() ?: 0L
         } ?: 0L
         val base = defaults.copy(
+            downloads = defaults.downloads.copy(directoryUri = map[KEY_DOWNLOAD_DIRECTORY].orEmpty()),
             sites = entities.filter { it.key.startsWith(SITE_PREFIX) }
                 .associate { it.key.removePrefix(SITE_PREFIX) to SiteSettings.decode(it.value) },
             startupMode = enumOrDefault(map[KEY_STARTUP_MODE], StartupMode.Restore),
@@ -1376,12 +1378,17 @@ class YuukaRepository(context: Context) {
         private const val SITE_PREFIX = "local.site."
         private const val KEY_STARTUP_MODE = "local.startup_mode"
         private const val KEY_HOME_URL = "local.home_url"
+        private const val KEY_DOWNLOAD_DIRECTORY = "local.download_directory"
         private const val KEY_HOME_WALLPAPER_OPACITY = "settings.home_wallpaper_opacity"
         private const val KEY_LOCAL_WALLPAPER_FRAME = "local.wallpaper_frame"
         private const val KEY_HOME_WALLPAPER_FILE = "settings.home_wallpaper_file"
         private const val KEY_HOME_WALLPAPER_UPDATED_AT = "settings.home_wallpaper_updated_at"
 
         private val SETTING_SPECS = listOf(
+            intSpec("settings.download_threads", DownloadSettings.threadRange, { it.downloads.threads },
+                { s, v -> s.copy(downloads = s.downloads.copy(threads = v)) }),
+            intSpec("settings.download_segment_mib", 1..16, { it.downloads.minSegmentMiB },
+                { s, v -> if (v in DownloadSettings.segmentSizes) s.copy(downloads = s.downloads.copy(minSegmentMiB = v)) else s }),
             enumSpec("settings.app_language", { it.appLanguage }, { s, v -> s.copy(appLanguage = v) }),
             enumSpec("settings.theme_mode", { it.themeMode }, { s, v -> s.copy(themeMode = v) }),
             enumSpec("settings.motion_preset", { it.motionPreset }, { s, v -> s.copy(motionPreset = v) }),
