@@ -16,7 +16,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -30,6 +32,7 @@ internal class HttpDownload(private val client: OkHttpClient) {
         request: Request,
         settings: DownloadSettings,
         onProgress: (Long) -> Unit,
+        onRanges: suspend (DownloadRanges) -> Unit = {},
         save: suspend (Response, suspend (OutputStream) -> Long) -> T,
     ): T = withContext(Dispatchers.IO) {
         connections.withPermit {
@@ -39,10 +42,22 @@ internal class HttpDownload(private val client: OkHttpClient) {
                 }
                 val size = response.body?.contentLength() ?: throw IOException("Empty response")
                 val count = if (parallel) settings.segmentCount(size) else 1
-                save(response) { output -> writeBody(response, output, size, count, onProgress) }
+                save(response) { output ->
+                    val channel = (output as? FileOutputStream)?.channel
+                    val validator = response.rangeValidator()
+                    if (!parallel || size <= 0 || validator == null || channel == null || !channel.seekable()) {
+                        response.body!!.byteStream().copySequentially(output, size, onProgress)
+                    } else {
+                        withConnections(count) { available ->
+                            val initial = DownloadRanges(response.request.url.toString(), validator, size, List(available) { 0L })
+                            onRanges(initial)
+                            transfer(response.request, initial, channel, available, response, onRanges, onProgress)
+                        }
+                    }
+                }
             }
             try {
-                attempt(settings.threads > 1)
+                attempt(true)
             } catch (_: RangeRejected) {
                 currentCoroutineContext().ensureActive()
                 attempt(false)
@@ -50,28 +65,22 @@ internal class HttpDownload(private val client: OkHttpClient) {
         }
     }
 
-    private suspend fun writeBody(
-        response: Response,
+    suspend fun resume(
+        request: Request,
+        settings: DownloadSettings,
+        ranges: DownloadRanges,
         output: OutputStream,
-        size: Long,
-        count: Int,
+        onRanges: suspend (DownloadRanges) -> Unit,
         onProgress: (Long) -> Unit,
-    ): Long {
-        val channel = (output as? FileOutputStream)?.channel
-        val validator = response.rangeValidator()
-        if (count > 1 && validator != null && channel != null && channel.seekable()) {
-            withConnections(count) { available ->
-                if (available > 1) {
-                    try {
-                        copyRanges(response, validator, size, available, channel, onProgress)
-                    } catch (_: ProtocolException) {
-                        throw RangeRejected()
-                    }
-                    return size
-                }
+    ): Long = withContext(Dispatchers.IO) {
+        val channel = (output as? FileOutputStream)?.channel ?: throw RangeRejected()
+        if (!channel.seekable() || channel.size() !in ranges.fileExtent..ranges.size) throw RangeRejected()
+        val limit = minOf(settings.threads, ranges.written.size)
+        connections.withPermit {
+            withConnections(limit) { available ->
+                transfer(request, ranges, channel, available, null, onRanges, onProgress)
             }
         }
-        return response.body!!.byteStream().copySequentially(output, size, onProgress)
     }
 
     private suspend inline fun <T> withConnections(limit: Int, block: (Int) -> T): T {
@@ -105,55 +114,74 @@ internal class HttpDownload(private val client: OkHttpClient) {
         }
     }
 
-    private suspend fun copyRanges(
-        first: Response,
-        validator: String,
-        size: Long,
-        count: Int,
+    private suspend fun transfer(
+        request: Request,
+        initial: DownloadRanges,
         channel: FileChannel,
+        workers: Int,
+        first: Response?,
+        onRanges: suspend (DownloadRanges) -> Unit,
         onProgress: (Long) -> Unit,
-    ) = coroutineScope {
-        val step = size / count
-        var total = 0L
-        val progressLock = Any()
-        fun report(bytes: Int) = synchronized(progressLock) {
-            total += bytes
-            onProgress(total)
+    ): Long = coroutineScope {
+        var ranges = initial
+        val lock = Mutex()
+        suspend fun report(index: Int, bytes: Int) {
+            lock.withLock {
+                ranges = ranges.advance(index, bytes)
+                onRanges(ranges)
+                onProgress(ranges.downloaded)
+            }
         }
-        for (index in 1 until count) {
-            val start = index * step
-            val end = if (index == count - 1) size - 1 else start + step - 1
+        val remaining = initial.written.indices.filter { initial.next(it) < initial.limit(it) }
+        repeat(minOf(workers, remaining.size)) { worker ->
             launch {
-                val request = first.request.newBuilder()
-                    .header("Accept-Encoding", "identity")
-                    .header("Range", "bytes=$start-$end")
-                    .header("If-Range", validator)
-                    .build()
-                withResponse(request) { part ->
-                    val body = part.body ?: throw RangeRejected()
-                    if (part.code != 206 || part.request.url != first.request.url ||
-                        part.header("Content-Range") != "bytes $start-$end/$size" ||
-                        part.header("Content-Encoding")?.equals("identity", true) == false ||
-                        part.header("ETag")?.let { it != first.header("ETag") } == true ||
-                        part.header("Last-Modified")?.let { it != first.header("Last-Modified") } == true ||
-                        body.contentLength().let { it >= 0 && it != end - start + 1 }
-                    ) throw RangeRejected()
-                    val input = body.byteStream()
-                    input.copyRange(channel, start, end + 1, ::report)
-                    if (input.read() != -1) throw RangeRejected()
+                for (position in worker until remaining.size step workers) {
+                    val index = remaining[position]
+                    val start = initial.next(index)
+                    val limit = initial.limit(index)
+                    try {
+                        if (first != null && index == 0) {
+                            first.body!!.byteStream().use { input ->
+                                input.copyRange(channel, start, limit) { report(index, it) }
+                            }
+                        } else {
+                            val partRequest = request.newBuilder()
+                                .header("Accept-Encoding", "identity")
+                                .header("Range", "bytes=$start-${limit - 1}")
+                                .header("If-Range", initial.validator)
+                                .build()
+                            withResponse(partRequest) { part ->
+                                part.validateRange(initial, start, limit)
+                                val input = part.body!!.byteStream()
+                                input.copyRange(channel, start, limit) { report(index, it) }
+                                if (input.read() != -1) throw RangeRejected()
+                            }
+                        }
+                    } catch (_: ProtocolException) {
+                        throw RangeRejected()
+                    }
                 }
             }
         }
-        first.body!!.byteStream().use { it.copyRange(channel, 0, step, ::report) }
+        initial.size
     }
 
-    private class RangeRejected : IOException()
+    private fun Response.validateRange(ranges: DownloadRanges, start: Long, limit: Long) {
+        val length = body?.contentLength() ?: throw RangeRejected()
+        val validatorHeader = if (ranges.validator.startsWith('"')) "ETag" else "Last-Modified"
+        if (code != 206 || request.url.toString() != ranges.url ||
+            header("Content-Range") != "bytes $start-${limit - 1}/${ranges.size}" ||
+            header("Content-Encoding")?.equals("identity", true) == false ||
+            header(validatorHeader)?.let { it != ranges.validator } == true ||
+            (length >= 0 && length != limit - start)
+        ) throw RangeRejected()
+    }
 
     private suspend fun InputStream.copyRange(
         channel: FileChannel,
         start: Long,
         limit: Long,
-        report: (Int) -> Unit,
+        report: suspend (Int) -> Unit,
     ) {
         val buffer = ByteBuffer.allocate(BUFFER_SIZE)
         var offset = start

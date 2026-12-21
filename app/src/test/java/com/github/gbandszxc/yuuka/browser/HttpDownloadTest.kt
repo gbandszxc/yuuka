@@ -3,12 +3,14 @@ package com.github.gbandszxc.yuuka.browser
 import com.github.gbandszxc.yuuka.data.repository.DownloadSettings
 import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -94,6 +96,55 @@ class HttpDownloadTest {
         assertTrue(started.await(5, TimeUnit.SECONDS))
         withTimeout(3000) { job.cancelAndJoin() }
         verifyFile(download, settings)
+    }
+
+    @Test
+    fun interruptedSegmentsResumeOnlyMissingBytesWithFewerConnections() = runBlocking {
+        val file = File.createTempFile("resume", ".bin", File("../tmp").apply { mkdirs() })
+        try {
+            val requests = ConcurrentLinkedQueue<Request>()
+            val download = engine { requests.add(it); response(it) }
+            var saved: DownloadRanges? = null
+            assertFailsWith<IOException> {
+                download.execute(request, settings, {}, { ranges ->
+                    saved = ranges
+                    if (ranges.downloaded >= 500_000) throw IOException("Disconnected")
+                }) { _, write -> file.outputStream().use { write(it) } }
+            }
+            val checkpoint = requireNotNull(saved)
+            assertTrue(checkpoint.downloaded in 1L until bytes.size.toLong())
+            requests.clear()
+            RandomAccessFile(file, "rw").use { handle ->
+                java.io.FileOutputStream(handle.fd).use { output ->
+                    download.resume(request, settings.copy(threads = 1), checkpoint, output, { saved = it }, {})
+                }
+            }
+            assertEquals(checkpoint.written.indices.filter { checkpoint.next(it) < checkpoint.limit(it) }.map {
+                "bytes=${checkpoint.next(it)}-${checkpoint.limit(it) - 1}"
+            }, requests.map { it.header("Range") })
+            assertEquals(bytes.size.toLong(), saved?.downloaded)
+            assertContentEquals(bytes, file.readBytes())
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun changedValidatorRejectsResumeBeforeWriting() = runBlocking {
+        val file = File.createTempFile("resume", ".bin", File("../tmp").apply { mkdirs() })
+        try {
+            val initial = DownloadRanges(request.url.toString(), "\"old\"", bytes.size.toLong(), listOf(100L))
+            val prefix = bytes.copyOf(100)
+            file.outputStream().use { output ->
+                output.write(prefix)
+                assertFailsWith<RangeRejected> {
+                    engine(::response).resume(request, settings, initial, output, {}, {})
+                }
+            }
+            assertContentEquals(prefix, file.readBytes())
+        } finally {
+            file.delete()
+        }
     }
 
     private fun engine(respond: (Request) -> Response) =
