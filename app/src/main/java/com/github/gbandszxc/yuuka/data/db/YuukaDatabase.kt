@@ -23,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
         WebDavConfigEntity::class,
         UserProfileEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class YuukaDatabase : RoomDatabase() {
@@ -75,6 +75,17 @@ abstract class YuukaDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE session_tabs ADD COLUMN homeEntryUrl TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE session_tabs ADD COLUMN homeEntryTitle TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE session_tabs ADD COLUMN homeEntryCanGoBack INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE session_tabs ADD COLUMN homeEntryCanGoForward INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE session_tabs ADD COLUMN homeBackTarget INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE session_tabs ADD COLUMN homeForwardTarget INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun forAccount(context: Context, accountId: String): YuukaDatabase {
             require(AccountIds.isValid(accountId)) { "Invalid accountId: $accountId" }
             instances[accountId]?.let { return it }
@@ -85,7 +96,7 @@ abstract class YuukaDatabase : RoomDatabase() {
                         YuukaDatabase::class.java,
                         databaseFileName(accountId),
                     )
-                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                         .fallbackToDestructiveMigration(false)
                         .build()
                 }

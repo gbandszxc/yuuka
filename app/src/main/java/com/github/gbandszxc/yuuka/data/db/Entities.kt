@@ -15,6 +15,12 @@ data class SessionTabEntity(
     val desktop: Boolean,
     val openerId: String?,
     val selected: Boolean,
+    val homeEntryUrl: String = "",
+    val homeEntryTitle: String = "",
+    val homeEntryCanGoBack: Boolean = false,
+    val homeEntryCanGoForward: Boolean = false,
+    val homeBackTarget: Boolean = false,
+    val homeForwardTarget: Boolean = false,
 )
 
 @Entity(tableName = "settings")

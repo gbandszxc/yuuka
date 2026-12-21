@@ -12,6 +12,14 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 data class TabGroup(val isIncognito: Boolean, val name: String = "")
 
+data class HomeNavigationEntry(
+    val url: String,
+    val title: String,
+    val canGoBack: Boolean,
+    val canGoForward: Boolean,
+    val isDesktopUa: Boolean,
+)
+
 data class BrowserTabState(
     val id: String,
     val url: String = "",
@@ -23,6 +31,7 @@ data class BrowserTabState(
     val isLoading: Boolean = false,
     val canGoBack: Boolean = false,
     val hasHomeBackTarget: Boolean = false,
+    val homeEntry: HomeNavigationEntry? = null,
     val openerTabId: String? = null,
     val canGoForward: Boolean = false,
     val hasHomeForwardTarget: Boolean = false,
@@ -50,6 +59,12 @@ internal fun List<BrowserTabState>.regularSession(selectedId: String?): List<Ses
             url = url, title = if (url.isEmpty()) "" else tab.title.take(1024),
             desktop = tab.isDesktopUa, openerId = tab.openerTabId?.takeIf { it in ids },
             selected = tab.id == selected,
+            homeEntryUrl = tab.homeEntry?.url.orEmpty(),
+            homeEntryTitle = tab.homeEntry?.title.orEmpty(),
+            homeEntryCanGoBack = tab.homeEntry?.canGoBack == true,
+            homeEntryCanGoForward = tab.homeEntry?.canGoForward == true,
+            homeBackTarget = tab.hasHomeBackTarget,
+            homeForwardTarget = tab.hasHomeForwardTarget,
         )
     }
 }
@@ -62,6 +77,11 @@ internal fun SessionTabEntity.restoreTab(): BrowserTabState {
     return BrowserTabState(
         id = id, group = TabGroup(false, groupName), isDesktopUa = desktop, openerTabId = openerId,
         isHome = address.isEmpty(), url = address, title = if (address.isEmpty()) "" else title,
+        hasHomeBackTarget = homeBackTarget,
+        hasHomeForwardTarget = homeForwardTarget,
+        homeEntry = homeEntryUrl.sessionUrl().takeIf(String::isNotBlank)?.let {
+            HomeNavigationEntry(it, homeEntryTitle, homeEntryCanGoBack, homeEntryCanGoForward, desktop)
+        },
     )
 }
 

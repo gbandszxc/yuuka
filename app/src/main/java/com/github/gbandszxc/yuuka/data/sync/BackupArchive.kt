@@ -314,7 +314,11 @@ object BackupArchive {
         for (tab in tabs) {
             result.put(JSONObject().put("id", tab.id).put("position", tab.position).put("group", tab.groupName)
                 .put("url", tab.url).put("title", tab.title).put("desktop", tab.desktop)
-                .put("opener", tab.openerId ?: JSONObject.NULL).put("selected", tab.selected))
+                .put("opener", tab.openerId ?: JSONObject.NULL).put("selected", tab.selected)
+                .put("homeEntryUrl", tab.homeEntryUrl).put("homeEntryTitle", tab.homeEntryTitle)
+                .put("homeEntryCanGoBack", tab.homeEntryCanGoBack)
+                .put("homeEntryCanGoForward", tab.homeEntryCanGoForward)
+                .put("homeBackTarget", tab.homeBackTarget).put("homeForwardTarget", tab.homeForwardTarget))
         }
         return result.toString()
     }
@@ -332,9 +336,20 @@ object BackupArchive {
                 require(address.username.isEmpty() && address.password.isEmpty())
             }
             SessionTabEntity(
-                id, item.getInt("position"), item.getString("group"), url, item.getString("title"),
-                item.getBoolean("desktop"), if (item.isNull("opener")) null else item.getString("opener"),
-                item.getBoolean("selected"),
+                id = id,
+                position = item.getInt("position"),
+                groupName = item.getString("group"),
+                url = url,
+                title = item.getString("title"),
+                desktop = item.getBoolean("desktop"),
+                openerId = if (item.isNull("opener")) null else item.getString("opener"),
+                selected = item.getBoolean("selected"),
+                homeEntryUrl = item.optString("homeEntryUrl"),
+                homeEntryTitle = item.optString("homeEntryTitle"),
+                homeEntryCanGoBack = item.optBoolean("homeEntryCanGoBack"),
+                homeEntryCanGoForward = item.optBoolean("homeEntryCanGoForward"),
+                homeBackTarget = item.optBoolean("homeBackTarget"),
+                homeForwardTarget = item.optBoolean("homeForwardTarget"),
             )
         }
     }

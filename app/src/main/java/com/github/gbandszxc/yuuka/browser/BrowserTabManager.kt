@@ -91,7 +91,6 @@ class BrowserTabManager(
         val state: BrowserTabState,
         val index: Int,
         val savedBundle: Bundle?,
-        val homeEntry: BrowserTabState? = null,
     )
 
     private data class AccountTabSession(
@@ -100,7 +99,6 @@ class BrowserTabManager(
         val lastRegularId: String?,
         val savedBundles: HashMap<String, Bundle>,
         val closedTabs: List<ClosedTabEntry>,
-        val homeEntries: HashMap<String, BrowserTabState> = hashMapOf(),
     )
 
     private val thumbnailCache = object : android.util.LruCache<String, Bitmap>(6 * 1024 * 1024) {
@@ -179,7 +177,6 @@ class BrowserTabManager(
             size > MAX_SAVED_BUNDLES
     }
     private val closedTabStack = ArrayDeque<ClosedTabEntry>()
-    private val homeEntries = HashMap<String, BrowserTabState>()
     private val accountSessions = HashMap<String, AccountTabSession>()
 
     val passwords = PasswordBridge { id, view ->
@@ -428,13 +425,13 @@ class BrowserTabManager(
                 url = targetUrl,
                 isHome = false,
                 hasHomeBackTarget = false,
+                homeEntry = null,
                 hasHomeForwardTarget = false,
                 isLoading = true,
                 progress = 10,
                 blockedAdsCount = 0,
             )
         }
-        homeEntries.remove(tabId)
         removeThumbnail(tabId)
         clearTabSniffedMedia(tabId)
         clearDevToolsNetwork(tabId)
@@ -463,10 +460,8 @@ class BrowserTabManager(
 
     fun goHome(tabId: String, addToBackStack: Boolean = false) {
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
-        if (addToBackStack && !tab.isHome) {
-            homeEntries[tabId] = tab.copy(hasHomeBackTarget = false, hasHomeForwardTarget = false)
-        } else if (!addToBackStack) {
-            homeEntries.remove(tabId)
+        val homeEntry = tab.takeUnless { it.isHome }?.let {
+            HomeNavigationEntry(it.url, it.title, it.canGoBack, it.canGoForward, it.isDesktopUa)
         }
         val view = liveWebViews[tabId]?.webView
         view?.stopLoading()
@@ -476,6 +471,7 @@ class BrowserTabManager(
             it.copy(
                 canGoBack = false,
                 hasHomeBackTarget = addToBackStack && !tab.isHome,
+                homeEntry = if (addToBackStack && !tab.isHome) homeEntry else null,
                 canGoForward = false,
                 hasHomeForwardTarget = false,
                 url = "",
@@ -545,7 +541,7 @@ class BrowserTabManager(
 
     fun goForward(tabId: String): Boolean {
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return false
-        if (tab.isHome && tab.hasHomeForwardTarget && homeEntries.containsKey(tabId)) {
+        if (tab.isHome && tab.hasHomeForwardTarget && tab.homeEntry != null) {
             return restoreHomePage(tabId)
         }
         val wv = liveWebViews[tabId]?.webView
@@ -553,7 +549,7 @@ class BrowserTabManager(
             wv.goForward()
             return true
         }
-        if (!tab.isHome && tab.hasHomeForwardTarget && homeEntries.containsKey(tabId)) {
+        if (!tab.isHome && tab.hasHomeForwardTarget && tab.homeEntry != null) {
             val view = wv
             view?.stopLoading()
             view?.onPause()
@@ -582,8 +578,14 @@ class BrowserTabManager(
 
     private fun restoreHomePage(tabId: String): Boolean {
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return false
-        val previous = homeEntries[tabId] ?: return false
-        val restored = previous.copy(
+        val previous = tab.homeEntry ?: return false
+        val restored = tab.copy(
+            url = previous.url,
+            title = previous.title,
+            isDesktopUa = previous.isDesktopUa,
+            canGoBack = previous.canGoBack,
+            canGoForward = previous.canGoForward,
+            isHome = false,
             hasHomeBackTarget = false,
             hasHomeForwardTarget = true,
             isLoading = false,
@@ -600,7 +602,7 @@ class BrowserTabManager(
 
     private fun showRootHome(tabId: String): Boolean {
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return false
-        if (!tab.hasHomeForwardTarget || !homeEntries.containsKey(tabId)) return false
+        if (!tab.hasHomeForwardTarget || tab.homeEntry == null) return false
         val view = liveWebViews[tabId]?.webView
         view?.stopLoading()
         view?.onPause()
@@ -675,7 +677,6 @@ class BrowserTabManager(
         val tabId = targetTab.id
         val pooled = liveWebViews.remove(tabId)
         val bundle = pooled?.saveState() ?: savedWebViewBundles.remove(tabId)
-        val homeEntry = homeEntries.remove(tabId)
         if (pooled != null) {
             if (_activeTabId.value == tabId) {
                 callbacks.onDetachWebViewFromTab(tabId, pooled.webView)
@@ -688,7 +689,7 @@ class BrowserTabManager(
                 closedTabStack.removeFirst()
             }
             val keepBundle = bundle.takeIf { closedTabStack.size < MAX_CLOSED_BUNDLES }
-            closedTabStack.addLast(ClosedTabEntry(targetTab.copy(favicon = null), index, keepBundle, homeEntry))
+            closedTabStack.addLast(ClosedTabEntry(targetTab.copy(favicon = null), index, keepBundle))
             if (closedTabStack.size > MAX_CLOSED_BUNDLES) {
                 val trimIdx = closedTabStack.size - MAX_CLOSED_BUNDLES - 1
                 if (trimIdx >= 0 && closedTabStack[trimIdx].savedBundle != null) {
@@ -706,7 +707,6 @@ class BrowserTabManager(
         if (entry.savedBundle != null) {
             savedWebViewBundles[restored.id] = entry.savedBundle
         }
-        entry.homeEntry?.let { homeEntries[restored.id] = it }
         _tabs.update { current ->
             val mutable = current.toMutableList()
             val insertAt = entry.index.coerceIn(0, mutable.size)
@@ -899,7 +899,6 @@ class BrowserTabManager(
         }
         savedWebViewBundles.clear()
         closedTabStack.clear()
-        homeEntries.clear()
         thumbnailCache.evictAll()
         _thumbnailVersion.update { it + 1 }
         _canReopenClosedTab.value = false
@@ -951,13 +950,11 @@ class BrowserTabManager(
             lastRegularId = lastRegularId,
             savedBundles = HashMap(),
             closedTabs = emptyList(),
-            homeEntries = HashMap(homeEntries),
         )
         thumbnailCache.evictAll()
         _thumbnailVersion.update { it + 1 }
         savedWebViewBundles.clear()
         closedTabStack.clear()
-        homeEntries.clear()
 
         activeAccountId = safeAccountId
         passwords.update(PasswordState(safeAccountId))
@@ -966,7 +963,6 @@ class BrowserTabManager(
         if (targetSession != null && targetSession.tabs.isNotEmpty()) {
             savedWebViewBundles.putAll(targetSession.savedBundles)
             closedTabStack.addAll(targetSession.closedTabs)
-            homeEntries.putAll(targetSession.homeEntries)
             _canReopenClosedTab.value = closedTabStack.isNotEmpty()
             _tabs.value = targetSession.tabs
             _activeTabId.value = null

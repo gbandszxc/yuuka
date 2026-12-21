@@ -40,4 +40,31 @@ class TabGroupTest {
         assertFalse(child.copy(group = other.group).hasOpener(tabs))
         assertFalse(child.copy(group = personal.group).hasOpener(tabs))
     }
+
+    @Test
+    fun homeNavigationEntrySurvivesSessionRoundTrip() {
+        val entry = HomeNavigationEntry(
+            url = "https://example.org/post",
+            title = "Post",
+            canGoBack = true,
+            canGoForward = false,
+            isDesktopUa = true,
+        )
+        val home = BrowserTabState(
+            id = "home",
+            isDesktopUa = true,
+            hasHomeBackTarget = true,
+            homeEntry = entry,
+        )
+
+        val restored = listOf(home).regularSession(null).single().restoreTab()
+
+        assertEquals(entry.url, restored.homeEntry?.url)
+        assertEquals(entry.title, restored.homeEntry?.title)
+        assertEquals(entry.canGoBack, restored.homeEntry?.canGoBack)
+        assertEquals(entry.canGoForward, restored.homeEntry?.canGoForward)
+        assertEquals(entry.isDesktopUa, restored.homeEntry?.isDesktopUa)
+        assertTrue(restored.hasHomeBackTarget)
+        assertFalse(restored.hasHomeForwardTarget)
+    }
 }

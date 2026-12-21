@@ -44,7 +44,7 @@ class BrowserNavigationContractTest {
         ).firstOrNull(File::isFile)?.readText() ?: error("MainActivity.kt not found")
 
         assertTrue(home.contains("addToBackStack"))
-        assertTrue(home.contains("homeEntries[tabId]"))
+        assertTrue(home.contains("homeEntry"))
         assertTrue(back.contains("if (tab.isHome)"))
         assertTrue(back.contains("restoreHomePage(tabId)"))
         assertTrue(back.contains("showRootHome(tabId)"))
