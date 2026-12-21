@@ -254,10 +254,10 @@
     <string name="devtools_search_action">Search</string>
     <string name="devtools_open_in_tab">Open in new tab</string>
     <string name="devtools_rescan">Rescan</string>
-    <string name="devtools_media_all">All (%1$d)</string>
-    <string name="devtools_media_images">Images (%1$d)</string>
-    <string name="devtools_media_videos">Videos (%1$d)</string>
-    <string name="devtools_media_audio">Audio (%1$d)</string>
+    <string name="devtools_media_all">All</string>
+    <string name="devtools_media_images">Images</string>
+    <string name="devtools_media_videos">Videos</string>
+    <string name="devtools_media_audio">Audio</string>
     <string name="devtools_media_play">Play</string>
     <string name="devtools_media_pause">Pause</string>
     <string name="devtools_media_preview_error">Unable to play or preview this media</string>

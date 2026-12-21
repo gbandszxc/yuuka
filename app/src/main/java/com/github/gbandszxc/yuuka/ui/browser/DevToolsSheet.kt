@@ -8,14 +8,17 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -158,32 +161,36 @@ private fun DevToolsTabStrip(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalYuukaColors.current
-    Row(
+    BoxWithConstraints(
         modifier = modifier
             .clip(YuukaShapes.pill)
             .background(colors.surfaceSunken)
             .border(0.75.dp, colors.divider, YuukaShapes.pill)
-            .horizontalScroll(rememberScrollState())
             .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        DevToolsPanel.entries.forEach { panel ->
-            val isSelected = panel == selected
-            Box(
-                modifier = Modifier
-                    .clip(YuukaShapes.pill)
-                    .background(if (isSelected) colors.glassSelected else colors.surfaceSunken)
-                    .selectable(selected = isSelected, role = Role.Tab) { onSelect(panel) }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = stringResource(panel.labelRes),
-                    color = if (isSelected) colors.accent else colors.textSecondary,
-                    style = YuukaType.label,
-                    maxLines = 1,
-                )
+        val tabWidth = maxWidth / DevToolsPanel.entries.size
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DevToolsPanel.entries.forEach { panel ->
+                val isSelected = panel == selected
+                Box(
+                    modifier = Modifier
+                        .widthIn(min = tabWidth)
+                        .clip(YuukaShapes.pill)
+                        .background(if (isSelected) colors.glassSelected else colors.surfaceSunken)
+                        .selectable(selected = isSelected, role = Role.Tab) { onSelect(panel) }
+                        .padding(horizontal = YuukaSpacing.sm, vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(panel.labelRes),
+                        color = if (isSelected) colors.accent else colors.textSecondary,
+                        style = YuukaType.label,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

@@ -253,10 +253,10 @@
     <string name="devtools_search_action">搜索</string>
     <string name="devtools_open_in_tab">新标签页打开</string>
     <string name="devtools_rescan">重新扫描</string>
-    <string name="devtools_media_all">全部 (%1$d)</string>
-    <string name="devtools_media_images">图片 (%1$d)</string>
-    <string name="devtools_media_videos">视频 (%1$d)</string>
-    <string name="devtools_media_audio">音频 (%1$d)</string>
+    <string name="devtools_media_all">全部</string>
+    <string name="devtools_media_images">图片</string>
+    <string name="devtools_media_videos">视频</string>
+    <string name="devtools_media_audio">音频</string>
     <string name="devtools_media_play">播放</string>
     <string name="devtools_media_pause">暂停</string>
     <string name="devtools_media_preview_error">无法预览或播放该资源</string>

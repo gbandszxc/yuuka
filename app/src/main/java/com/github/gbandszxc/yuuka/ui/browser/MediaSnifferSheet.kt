@@ -10,13 +10,13 @@ import android.webkit.WebView
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +34,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -99,12 +100,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Request
 
-private enum class MediaCategoryFilter {
-    All,
-    Images,
-    Videos,
-    Audio,
+private enum class MediaCategoryFilter(@param:StringRes val labelRes: Int, val kind: SniffedMediaKind?) {
+    All(R.string.devtools_media_all, null),
+    Images(R.string.devtools_media_images, SniffedMediaKind.Image),
+    Videos(R.string.devtools_media_videos, SniffedMediaKind.Video),
+    Audio(R.string.devtools_media_audio, SniffedMediaKind.Audio),
 }
+
+private val MediaRowHeight = 100.dp
 
 internal enum class AudioPlayStatus {
     Idle,
@@ -430,21 +433,18 @@ private fun MediaSnifferContent(
     val colors = LocalYuukaColors.current
     val context = LocalContext.current
     val audioPlayer = rememberMediaAudioPlayer()
-    var category by remember { mutableStateOf(MediaCategoryFilter.All) }
+    var selectedCategory by remember(items.isEmpty()) { mutableStateOf(MediaCategoryFilter.All) }
     var previewItem by remember { mutableStateOf<SniffedMediaItem?>(null) }
     var confirmingClear by remember { mutableStateOf(false) }
 
-    val imageCount = remember(items) { items.count { it.kind == SniffedMediaKind.Image } }
-    val videoCount = remember(items) { items.count { it.kind == SniffedMediaKind.Video } }
-    val audioCount = remember(items) { items.count { it.kind == SniffedMediaKind.Audio } }
-    val filtered = remember(items, category) {
-        when (category) {
-            MediaCategoryFilter.All -> items
-            MediaCategoryFilter.Images -> items.filter { it.kind == SniffedMediaKind.Image }
-            MediaCategoryFilter.Videos -> items.filter { it.kind == SniffedMediaKind.Video }
-            MediaCategoryFilter.Audio -> items.filter { it.kind == SniffedMediaKind.Audio }
-        }.asReversed()
+    val categories = remember(items) {
+        val grouped = items.groupBy { it.kind }
+        MediaCategoryFilter.entries.associateWith { filter ->
+            filter.kind?.let { grouped[it].orEmpty() } ?: items
+        }.filterValues { it.isNotEmpty() }
     }
+    val category = selectedCategory.takeIf { it in categories } ?: MediaCategoryFilter.All
+    val filtered = categories[category].orEmpty().asReversed()
 
     if (confirmingClear) {
         DeleteConfirmDialog(
@@ -487,50 +487,21 @@ private fun MediaSnifferContent(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
         ) {
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                modifier = Modifier.weight(1f).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
             ) {
-                listOf(
-                    MediaCategoryFilter.All to stringResource(R.string.devtools_media_all, items.size),
-                    MediaCategoryFilter.Images to stringResource(R.string.devtools_media_images, imageCount),
-                    MediaCategoryFilter.Videos to stringResource(R.string.devtools_media_videos, videoCount),
-                    MediaCategoryFilter.Audio to stringResource(R.string.devtools_media_audio, audioCount),
-                ).forEach { (filter, label) ->
-                    val selected = category == filter
-                    Box(
-                        modifier = Modifier
-                            .clip(YuukaShapes.pill)
-                            .background(if (selected) colors.accentSoft else colors.surfaceElevated)
-                            .border(0.75.dp, if (selected) colors.accent else colors.divider, YuukaShapes.pill)
-                            .clickable(role = Role.Tab) { category = filter }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = label,
-                            color = if (selected) colors.accent else colors.textSecondary,
-                            style = YuukaType.caption,
-                            maxLines = 1,
-                        )
-                    }
+                categories.forEach { (filter, resources) ->
+                    MediaCategoryButton(
+                        label = stringResource(filter.labelRes),
+                        count = resources.size,
+                        selected = category == filter,
+                        onClick = { selectedCategory = filter },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-            }
-            SmallRoundActionButton(
-                icon = YuukaIcons.Refresh,
-                contentDescription = stringResource(R.string.devtools_rescan),
-                onClick = onRescan,
-            )
-            if (items.isNotEmpty()) {
-                SmallRoundActionButton(
-                    icon = YuukaIcons.Trash,
-                    contentDescription = stringResource(R.string.common_clear),
-                    tint = colors.danger,
-                    onClick = { confirmingClear = true },
-                )
             }
             GlassCircleButton(
                 icon = YuukaIcons.Close,
@@ -540,13 +511,14 @@ private fun MediaSnifferContent(
             )
         }
 
-        if (filtered.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(220.dp),
-                contentAlignment = Alignment.Center,
-            ) {
+        Box(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .fillMaxWidth()
+                .height((MediaRowHeight * items.size).coerceIn(220.dp, 460.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (filtered.isEmpty()) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
@@ -563,42 +535,94 @@ private fun MediaSnifferContent(
                         style = YuukaType.bodyMedium,
                     )
                 }
+            } else {
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    itemsIndexed(filtered, key = { _, item -> item.url }) { index, media ->
+                        val headers = remember(media.url, media.referer, webView) {
+                            captureMediaHeaders(webView, media.url, media.referer)
+                        }
+                        SniffedMediaRow(
+                            index = index,
+                            count = filtered.size,
+                            item = media,
+                            headers = headers,
+                            audioPlayer = audioPlayer,
+                            onPreview = {
+                                if (media.kind == SniffedMediaKind.Audio) {
+                                    audioPlayer.toggle(media, headers)
+                                } else {
+                                    audioPlayer.stop()
+                                    previewItem = media
+                                }
+                            },
+                            onOpenInTab = { onOpenInTab(media.url) },
+                            onCopy = {
+                                copyToClipboard(context, media.url)
+                                onShowToast(context.getString(R.string.common_link_copied))
+                            },
+                            onDownload = { onDownload(media.url, media.title) },
+                        )
+                    }
+                }
             }
-            return
         }
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 460.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
         ) {
-            itemsIndexed(filtered, key = { _, item -> item.url }) { index, media ->
-                val headers = remember(media.url, media.referer, webView) {
-                    captureMediaHeaders(webView, media.url, media.referer)
-                }
-                SniffedMediaRow(
-                    index = index,
-                    count = filtered.size,
-                    item = media,
-                    headers = headers,
-                    audioPlayer = audioPlayer,
-                    onPreview = {
-                        if (media.kind == SniffedMediaKind.Audio) {
-                            audioPlayer.toggle(media, headers)
-                        } else {
-                            audioPlayer.stop()
-                            previewItem = media
-                        }
-                    },
-                    onOpenInTab = { onOpenInTab(media.url) },
-                    onCopy = {
-                        copyToClipboard(context, media.url)
-                        onShowToast(context.getString(R.string.common_link_copied))
-                    },
-                    onDownload = { onDownload(media.url, media.title) },
+            if (items.isNotEmpty()) {
+                GlassButton(
+                    text = stringResource(R.string.common_clear),
+                    leadingIcon = YuukaIcons.Trash,
+                    tone = GlassButtonTone.Danger,
+                    onClick = { confirmingClear = true },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 )
             }
+            GlassButton(
+                text = stringResource(R.string.devtools_rescan),
+                leadingIcon = YuukaIcons.Refresh,
+                onClick = onRescan,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            )
         }
+    }
+}
+
+@Composable
+private fun MediaCategoryButton(
+    label: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalYuukaColors.current
+    Column(
+        modifier = modifier
+            .clip(YuukaShapes.control)
+            .background(if (selected) colors.accentSoft else colors.surfaceElevated)
+            .border(0.75.dp, if (selected) colors.accent else colors.divider, YuukaShapes.control)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(vertical = YuukaSpacing.sm),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (selected) colors.accent else colors.textPrimary,
+            style = YuukaType.label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = count.toString(),
+            color = if (selected) colors.accent else colors.textSecondary,
+            style = YuukaType.caption,
+            maxLines = 1,
+        )
     }
 }
 
