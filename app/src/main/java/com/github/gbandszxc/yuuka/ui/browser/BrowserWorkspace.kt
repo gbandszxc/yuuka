@@ -690,7 +690,7 @@ private fun BrowserWorkspaceState.hasBackTarget(): Boolean {
 
 private fun BrowserWorkspaceState.hasForwardTarget(): Boolean {
     val tab = activeTab ?: return false
-    return tab.canGoForward || (!tab.isHome && tab.hasHomeForwardTarget)
+    return tab.canGoForward || tab.hasHomeForwardTarget
 }
 
 @Composable

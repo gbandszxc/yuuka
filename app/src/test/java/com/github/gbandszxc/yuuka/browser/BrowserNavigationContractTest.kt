@@ -46,8 +46,10 @@ class BrowserNavigationContractTest {
         assertTrue(home.contains("addToBackStack"))
         assertTrue(home.contains("homeEntries[tabId]"))
         assertTrue(back.contains("if (tab.isHome)"))
-        assertTrue(back.contains("homeEntries[tabId]"))
+        assertTrue(back.contains("restoreHomePage(tabId)"))
+        assertTrue(back.contains("showRootHome(tabId)"))
         assertTrue(forward.contains("hasHomeForwardTarget"))
+        assertTrue(forward.contains("restoreHomePage(tabId)"))
         assertTrue(activity.contains("goHome(tab.id, addToBackStack = true)"))
     }
 
@@ -68,6 +70,7 @@ class BrowserNavigationContractTest {
 
         assertTrue(source.contains("tab.hasHomeBackTarget"))
         assertTrue(source.contains("tab.hasHomeForwardTarget"))
+        assertTrue(source.contains("return tab.canGoForward || tab.hasHomeForwardTarget"))
         assertTrue(source.contains("state.hasForwardTarget()"))
     }
 

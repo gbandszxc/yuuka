@@ -516,27 +516,16 @@ class BrowserTabManager(
     fun goBack(tabId: String): Boolean {
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return false
         if (tab.isHome) {
-            val previous = homeEntries[tabId] ?: return false
-            val restored = previous.copy(
-                hasHomeBackTarget = false,
-                hasHomeForwardTarget = true,
-                isLoading = false,
-                progress = 100,
-            )
-            updateTab(tabId) { restored }
-            removeThumbnail(tabId)
-            val view = getOrCreateWebView(tabId, tab.isIncognito)
-            view.onResume()
-            view.visibility = View.VISIBLE
-            if (tabId == _activeTabId.value) callbacks.onAttachWebViewToTab(tabId, view)
-            return true
+            return if (tab.hasHomeBackTarget) restoreHomePage(tabId) else false
         }
         val wv = liveWebViews[tabId]?.webView
         if (wv == null) {
+            if (showRootHome(tabId)) return true
             goHome(tabId)
             return true
         }
         if (wv.visibility == View.INVISIBLE) {
+            if (showRootHome(tabId)) return true
             goHome(tabId)
             return true
         }
@@ -549,12 +538,16 @@ class BrowserTabManager(
             selectTab(opener)
             return true
         }
+        if (showRootHome(tabId)) return true
         goHome(tabId)
         return true
     }
 
     fun goForward(tabId: String): Boolean {
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return false
+        if (tab.isHome && tab.hasHomeForwardTarget && homeEntries.containsKey(tabId)) {
+            return restoreHomePage(tabId)
+        }
         val wv = liveWebViews[tabId]?.webView
         if (wv?.canGoForward() == true) {
             wv.goForward()
@@ -585,6 +578,51 @@ class BrowserTabManager(
             return true
         }
         return false
+    }
+
+    private fun restoreHomePage(tabId: String): Boolean {
+        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return false
+        val previous = homeEntries[tabId] ?: return false
+        val restored = previous.copy(
+            hasHomeBackTarget = false,
+            hasHomeForwardTarget = true,
+            isLoading = false,
+            progress = 100,
+        )
+        updateTab(tabId) { restored }
+        removeThumbnail(tabId)
+        val view = getOrCreateWebView(tabId, tab.isIncognito)
+        view.onResume()
+        view.visibility = View.VISIBLE
+        if (tabId == _activeTabId.value) callbacks.onAttachWebViewToTab(tabId, view)
+        return true
+    }
+
+    private fun showRootHome(tabId: String): Boolean {
+        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return false
+        if (!tab.hasHomeForwardTarget || !homeEntries.containsKey(tabId)) return false
+        val view = liveWebViews[tabId]?.webView
+        view?.stopLoading()
+        view?.onPause()
+        view?.visibility = View.INVISIBLE
+        updateTab(tabId) {
+            it.copy(
+                canGoBack = false,
+                hasHomeBackTarget = false,
+                canGoForward = false,
+                hasHomeForwardTarget = true,
+                url = "",
+                title = "",
+                favicon = null,
+                isHome = true,
+                isLoading = false,
+                progress = 0,
+                findMatchIndex = 0,
+                findMatchCount = 0,
+            )
+        }
+        removeThumbnail(tabId)
+        return true
     }
 
     fun toggleDesktopUa(tabId: String) {
