@@ -74,6 +74,7 @@ import com.github.gbandszxc.yuuka.browser.SniffedMediaKind
 import com.github.gbandszxc.yuuka.browser.pageCookies
 import com.github.gbandszxc.yuuka.data.net.SharedHttp
 import com.github.gbandszxc.yuuka.data.net.SharedHttp.readBodyBytesCapped
+import com.github.gbandszxc.yuuka.plugin.MediaSnifferPlugin
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
@@ -756,19 +757,19 @@ private fun SniffedMediaRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-                ) {
-                    ValueChip(
-                        text = shortMediaFormat(item),
-                        tint = colors.accentSoft,
-                        textColor = colors.accent,
-                    )
-                    if (item.width > 0 && item.height > 0) {
-                        ValueChip(text = "${item.width}×${item.height}")
-                    } else if (item.kind == SniffedMediaKind.Audio && item.durationSec > 0) {
-                        ValueChip(text = formatDuration(item.durationSec * 1000))
+                val format = remember(item.url, item.mimeType, item.kind) { shortMediaFormat(item) }
+                val details = when {
+                    item.width > 0 && item.height > 0 -> "${item.width}×${item.height}"
+                    item.kind == SniffedMediaKind.Audio && item.durationSec > 0 -> formatDuration(item.durationSec * 1000)
+                    else -> null
+                }
+                if (format != null || details != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                    ) {
+                        if (format != null) ValueChip(text = format, tint = colors.accentSoft, textColor = colors.accent)
+                        if (details != null) ValueChip(text = details)
                     }
                 }
                 Text(
@@ -877,7 +878,12 @@ private fun MediaPreviewDialog(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                ValueChip(text = shortMediaFormat(item), tint = colors.accentSoft, textColor = colors.accent)
+                GlassCircleButton(
+                    icon = YuukaIcons.Close,
+                    contentDescription = stringResource(R.string.common_close),
+                    onClick = onDismiss,
+                    size = 40.dp,
+                )
             }
 
             if (item.kind == SniffedMediaKind.Image) {
@@ -1007,14 +1013,12 @@ internal fun SmallRoundActionButton(
     }
 }
 
-private fun shortMediaFormat(item: SniffedMediaItem): String {
-    val ext = item.url.substringBefore('?').substringBefore('#')
-        .substringAfterLast('.', "")
-        .uppercase(Locale.US)
-        .takeIf { it.length in 2..4 }
-    if (ext != null) return if (ext == "M3U8") "HLS" else if (ext == "MPD") "DASH" else ext
-    return item.mimeType.substringAfter('/').substringBefore(';').uppercase(Locale.US).ifBlank { "MEDIA" }
-}
+private fun shortMediaFormat(item: SniffedMediaItem): String? =
+    when (val extension = MediaSnifferPlugin.mediaExtension(item.url, item.mimeType, item.kind)) {
+        "m3u8" -> "HLS"
+        "mpd" -> "DASH"
+        else -> extension?.uppercase(Locale.US)
+    }
 
 private fun formatDuration(ms: Int): String {
     val totalSec = (ms / 1000).coerceAtLeast(0)

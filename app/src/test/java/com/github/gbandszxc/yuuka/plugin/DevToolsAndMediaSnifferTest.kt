@@ -33,6 +33,19 @@ class DevToolsAndMediaSnifferTest {
     }
 
     @Test
+    fun mediaFormatRequiresAKnownExtensionOrConcreteMimeType() {
+        val image = SniffedMediaKind.Image
+        val url = "https://cdn.example.com/media/123"
+        assertEquals("jpg", MediaSnifferPlugin.mediaExtension("$url?format=jpg&name=small", "image/*", image))
+        assertEquals("png", MediaSnifferPlugin.mediaExtension("$url.PNG?size=400", "image/*", image))
+        assertEquals("webp", MediaSnifferPlugin.mediaExtension(url, "image/webp; quality=90", image))
+        assertEquals("png", MediaSnifferPlugin.mediaExtension("data:image/png;base64,AAAA", "image/*", image))
+        assertNull(MediaSnifferPlugin.mediaExtension("$url.php?format=auto", "image/*", image))
+        assertNull(MediaSnifferPlugin.mediaExtension(url, "audio/*", SniffedMediaKind.Audio))
+        assertNull(MediaSnifferPlugin.mediaExtension("$url?format=jpg", "video/*", SniffedMediaKind.Video))
+    }
+
+    @Test
     fun inferResourceTypeUsesExtensionAndAcceptFallback() {
         assertEquals("doc", DevToolsPlugin.inferResourceType("https://example.com/index", null, true))
         assertEquals("js", DevToolsPlugin.inferResourceType("https://example.com/main.mjs?v=1", null, false))

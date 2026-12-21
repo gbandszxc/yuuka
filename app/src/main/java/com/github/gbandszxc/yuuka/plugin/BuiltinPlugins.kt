@@ -3,6 +3,7 @@ package com.github.gbandszxc.yuuka.plugin
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import com.github.gbandszxc.yuuka.browser.SniffedMediaKind
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -875,6 +876,26 @@ class MediaSnifferPlugin(
         }
 
         fun inferMediaMimeType(url: String): String? = classifyMediaUrl(url)?.second
+
+        internal fun mediaExtension(url: String, mimeType: String, kind: SniffedMediaKind): String? {
+            val extensions = when (kind) {
+                SniffedMediaKind.Image -> IMAGE_EXTENSIONS
+                SniffedMediaKind.Video -> VIDEO_EXTENSIONS
+                SniffedMediaKind.Audio -> AUDIO_EXTENSIONS
+            }
+            val address = url.toHttpUrlOrNull()
+            val format = address?.queryParameter("format")?.lowercase(Locale.US)
+            if (format != null && format in extensions) return format
+            val suffix = address?.pathSegments?.lastOrNull()?.substringAfterLast('.', "")?.lowercase(Locale.US)
+            if (suffix != null && suffix in extensions) return suffix
+
+            val type = if (url.startsWith("data:", ignoreCase = true)) {
+                url.substringBefore(',').substringAfter(':')
+            } else {
+                mimeType
+            }.substringBefore(';').trim().lowercase(Locale.US)
+            return extensions.entries.firstOrNull { it.value == type }?.key
+        }
 
         val SCAN_MEDIA_JS: String = """
             (function() {
