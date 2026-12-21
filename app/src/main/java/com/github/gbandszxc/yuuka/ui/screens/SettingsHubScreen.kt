@@ -106,6 +106,7 @@ import kotlinx.coroutines.launch
 private val SettingsCategory.titleRes: Int
     get() = when (this) {
         SettingsCategory.ProfileSync -> R.string.common_account_sync
+        SettingsCategory.General -> R.string.settings_category_general
         SettingsCategory.Appearance -> R.string.settings_category_appearance
         SettingsCategory.Browsing -> R.string.settings_category_browsing
         SettingsCategory.Privacy -> R.string.settings_category_privacy
@@ -118,6 +119,7 @@ private val SettingsCategory.titleRes: Int
 private val SettingsCategory.icon: ImageVector
     get() = when (this) {
         SettingsCategory.ProfileSync -> YuukaIcons.Profile
+        SettingsCategory.General -> YuukaIcons.Sliders
         SettingsCategory.Appearance -> YuukaIcons.SunMoon
         SettingsCategory.Browsing -> YuukaIcons.Globe
         SettingsCategory.Privacy -> YuukaIcons.Shield
@@ -316,6 +318,7 @@ private fun SettingsCategoryBody(
                     onOpenUrl = hostActions.onOpenUrl,
                     onShowToast = onShowToast,
                 )
+                SettingsCategory.General -> DownloadSettingsCard(settings.downloads, hostActions)
                 SettingsCategory.Appearance -> {
                     AppearanceMotionCard(
                         settings = settings,
@@ -1165,6 +1168,8 @@ private fun SettingsIndex(
     }
 
     GlassCard {
+        CategoryRow(SettingsCategory.General)
+        Divider()
         CategoryRow(SettingsCategory.Appearance, themeLabel(settings.themeMode))
         Divider()
         CategoryRow(SettingsCategory.Browsing, searchEngineLabel(settings.searchEngine))

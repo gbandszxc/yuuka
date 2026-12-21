@@ -475,6 +475,13 @@
     <string name="home_item_search_font">搜索字号</string>
     <string name="home_item_label_font">图标字号</string>
     <string name="home_item_show_logo">显示</string>
+    <string name="settings_category_general">通用</string>
+    <string name="settings_download_threads">下载线程数</string>
+    <string name="settings_download_segment">最小分段大小</string>
+    <string name="settings_download_directory">保存位置</string>
+    <string name="download_directory_unavailable">目录不可用，请重新选择</string>
+    <string name="help_faq_downloads_question">如何调整下载速度和保存位置？</string>
+    <string name="help_faq_downloads_answer">在「设置 → 通用 → 下载」调整。每个文件默认最多用 3 条连接，选 1 即为单线程。所有下载合计最多用 6 条连接。\n最小分段默认 2 MiB，文件越小，用到的连接越少。服务器不支持分段、无法确认文件版本或目录不支持随机写入时，会用单线程下载。\n点「保存位置」选择目录。点旁边的「恢复默认」可改回 Download/Yuuka。目录授权仅在本机生效。如目录已移动或失去权限，请重新选择后重试。更改只影响新任务和重试，不会移动已下载文件。</string>
     <string name="settings_category_appearance">外观与主页</string>
     <string name="settings_appearance_motion">外观与动效</string>
     <string name="settings_category_browsing">浏览与分组</string>

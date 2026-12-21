@@ -27,6 +27,7 @@ import okhttp3.HttpUrl
 
 enum class SettingsCategory {
     ProfileSync,
+    General,
     Appearance,
     Browsing,
     Privacy,

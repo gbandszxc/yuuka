@@ -84,6 +84,12 @@ private val FAQ_ENTRIES = listOf(
         answerRes = R.string.help_faq_tab_groups_answer,
     ),
     FaqEntry(
+        id = "downloads",
+        category = FaqCategory.BookmarksPrivacy,
+        questionRes = R.string.help_faq_downloads_question,
+        answerRes = R.string.help_faq_downloads_answer,
+    ),
+    FaqEntry(
         id = "exit_app",
         category = FaqCategory.BookmarksPrivacy,
         questionRes = R.string.help_faq_exit_app_question,

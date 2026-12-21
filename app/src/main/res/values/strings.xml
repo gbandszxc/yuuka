@@ -481,6 +481,13 @@
     <string name="home_item_search_font">Search Text</string>
     <string name="home_item_label_font">Label Size</string>
     <string name="home_item_show_logo">Visible</string>
+    <string name="settings_category_general">General</string>
+    <string name="settings_download_threads">Download threads</string>
+    <string name="settings_download_segment">Minimum segment size</string>
+    <string name="settings_download_directory">Save to</string>
+    <string name="download_directory_unavailable">Folder unavailable. Choose another folder.</string>
+    <string name="help_faq_downloads_question">How do I change download speed and location?</string>
+    <string name="help_faq_downloads_answer">Go to Settings → General → Downloads. Each file uses up to 3 connections by default. Choose 1 for single-threaded downloads. All downloads share a limit of 6 connections.\nThe minimum segment size defaults to 2 MiB. Smaller files use fewer connections. Yuuka uses one connection if the server lacks range support or a version identifier, or if the folder requires sequential writes.\nTap Save to and choose a folder, or tap Reset beside it to use Download/Yuuka. Folder access is local to this device. If the folder moves or access expires, select it again and retry. Changes apply to new downloads and retries. Existing files stay where they are.</string>
     <string name="settings_category_appearance">Appearance &amp; Home</string>
     <string name="settings_appearance_motion">Appearance &amp; Motion</string>
     <string name="settings_category_browsing">Browsing &amp; Groups</string>
