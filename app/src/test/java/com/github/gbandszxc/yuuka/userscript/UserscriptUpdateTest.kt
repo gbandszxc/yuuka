@@ -46,6 +46,38 @@ class UserscriptUpdateTest {
         assertEquals(123L, store.current.installedAt)
     }
 
+    @Test
+    fun updateRejectsStaleSummaryAndEditsDuringDownload() = runBlocking {
+        val source = """
+            // ==UserScript==
+            // @name Test
+            // @version 1
+            // @downloadURL https://example.org/test.user.js
+            // ==/UserScript==
+            void 0;
+        """.trimIndent()
+        val metadata = requireNotNull(UserscriptMetadataParser.parse(source))
+        val original = InstalledUserscript(metadata.id, metadata, source, true, 123, 123)
+        val store = TestStore(original)
+        val edited = original.copy(sourceCode = source + "\nvoid 1;")
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            store.current = edited
+            Response.Builder().request(chain.request()).code(200).message("OK")
+                .protocol(Protocol.HTTP_1_1)
+                .body(source.replace("@version 1", "@version 2").toResponseBody()).build()
+        }.build()
+        val installer = UserscriptInstaller(store, client)
+        suspend fun assertStateChanged(summary: UserscriptSummary) {
+            val error = installer.applyUpdate(summary, "2").exceptionOrNull()
+            assertEquals(UserscriptError.StateChanged, (error as? UserscriptException)?.error)
+        }
+
+        assertStateChanged(original.toSummary().copy(updatedAt = 122))
+        assertEquals(original, store.current)
+        assertStateChanged(original.toSummary())
+        assertEquals(edited, store.current)
+    }
+
     private class TestStore(var current: InstalledUserscript) : UserscriptStore {
         override suspend fun getScript(scriptId: String) = current.takeIf { it.id == scriptId }
         override suspend fun saveScript(script: InstalledUserscript) { current = script }
