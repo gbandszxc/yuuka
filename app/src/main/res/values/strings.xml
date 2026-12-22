@@ -480,6 +480,7 @@
     <string name="home_item_label_font">Label Size</string>
     <string name="home_item_show_logo">Visible</string>
     <string name="settings_category_general">General</string>
+    <string name="settings_gestures">Gestures</string>
     <string name="settings_home_swipe_to_search">Swipe down to search on the homepage</string>
     <string name="settings_web_pull_to_refresh">Pull down to refresh webpages</string>
     <string name="settings_download_threads">Download threads</string>

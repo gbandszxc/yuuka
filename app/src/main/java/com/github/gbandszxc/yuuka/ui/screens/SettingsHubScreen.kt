@@ -320,6 +320,10 @@ private fun SettingsCategoryBody(
                 )
                 SettingsCategory.General -> {
                     GlassCard {
+                        CardHeading(
+                            stringResource(R.string.settings_gestures),
+                            Modifier.padding(start = YuukaSpacing.lg, top = YuukaSpacing.lg, bottom = YuukaSpacing.xs),
+                        )
                         SettingSwitchRow(
                             icon = YuukaIcons.Search,
                             title = stringResource(R.string.settings_home_swipe_to_search),
