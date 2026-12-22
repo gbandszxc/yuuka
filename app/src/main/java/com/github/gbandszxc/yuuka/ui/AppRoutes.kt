@@ -4,7 +4,8 @@ import android.view.View
 import android.webkit.WebView
 import androidx.annotation.StringRes
 import com.github.gbandszxc.yuuka.R
-import com.github.gbandszxc.yuuka.ai.DevToolsChatSessionState
+import com.github.gbandszxc.yuuka.ai.AiProviderProfile
+import com.github.gbandszxc.yuuka.ai.DevToolsTabAiState
 import com.github.gbandszxc.yuuka.ai.JsApprovalDecision
 import com.github.gbandszxc.yuuka.ai.JsApprovalMode
 import com.github.gbandszxc.yuuka.browser.BrowserTabState
@@ -89,7 +90,8 @@ data class BrowserWorkspaceState(
     val devToolsLogs: List<ConsoleLogEntry>,
     val devToolsNetwork: List<DevToolsNetworkEntry> = emptyList(),
     val aiConfigState: AiConfigState = AiConfigState(""),
-    val devToolsAiSession: DevToolsChatSessionState? = null,
+    val devToolsAiTabState: DevToolsTabAiState? = null,
+    val isRouteInteractive: Boolean = true,
     val pickedElement: PickedElementEvent? = null,
     val canReopenClosedTab: Boolean,
     val isCurrentPageBookmarked: Boolean,
@@ -149,9 +151,13 @@ class BrowserWorkspaceActions(
     val onRespondAiJsApproval: (toolCallId: String, decision: JsApprovalDecision) -> Unit = { _, _ -> },
     val onSetAiJsApprovalMode: (JsApprovalMode) -> Unit = {},
     val onSelectAiProfile: (String) -> Unit = {},
+    val onSelectAiModel: (profileId: String, model: String) -> Unit = { _, _ -> },
+    val onFetchAiModels: suspend (AiProviderProfile) -> Result<List<String>> = { Result.success(emptyList()) },
     val onAttachAiElement: (label: String, selector: String) -> Unit = { _, _ -> },
     val onClearAiAttachedElement: () -> Unit = {},
-    val onClearAiSession: () -> Unit = {},
+    val onNewAiSession: () -> Unit = {},
+    val onSelectAiSession: (String) -> Unit = {},
+    val onDeleteAiSession: (String) -> Unit = {},
     val onDownloadMedia: (url: String, title: String) -> Unit,
     val onShareUrl: (title: String, url: String) -> Unit,
     val onDismissLinkContext: () -> Unit,

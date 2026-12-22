@@ -12,6 +12,7 @@ import com.composables.icons.lucide.Bell
 import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.Bookmark
 import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.CircleQuestionMark
@@ -145,6 +146,7 @@ object YuukaIcons {
     val Share: ImageVector get() = Lucide.Share
     val Trash: ImageVector get() = Lucide.Trash2
     val Check: ImageVector get() = Lucide.Check
+    val ChevronDown: ImageVector get() = Lucide.ChevronDown
     val ChevronRight: ImageVector get() = Lucide.ChevronRight
     val MediaPlay: ImageVector get() = Lucide.Play
     val Pause: ImageVector get() = Lucide.Pause

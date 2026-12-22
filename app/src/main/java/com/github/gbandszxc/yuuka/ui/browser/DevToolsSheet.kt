@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
@@ -58,11 +60,11 @@ fun DevToolsSheet(
     val colors = LocalYuukaColors.current
     val visible = panel != null
     val compact = state.isCompactWidth
-    BackHandler(enabled = visible, onBack = onDismiss)
+    BackHandler(enabled = visible && state.isRouteInteractive, onBack = onDismiss)
 
     GlassAnchoredSheet(
         visible = visible,
-        onDismiss = onDismiss,
+        onDismiss = { if (state.isRouteInteractive) onDismiss() },
         origin = TransformOrigin(0.5f, 0.96f),
         alignment = Alignment.BottomCenter,
         modifier = Modifier.browserToolSheetBounds(compact).heightIn(
@@ -80,8 +82,11 @@ fun DevToolsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(YuukaSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+                .padding(
+                    horizontal = if (compact) 12.dp else YuukaSpacing.lg,
+                    vertical = if (compact) 12.dp else YuukaSpacing.lg,
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else YuukaSpacing.md),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -118,8 +123,9 @@ fun DevToolsSheet(
                 when (selectedPanel) {
                     DevToolsPanel.Ai -> DevToolsAiPanel(
                         aiConfigState = state.aiConfigState,
-                        session = state.devToolsAiSession,
+                        tabState = state.devToolsAiTabState,
                         tabId = state.activeTab.id,
+                        pageHost = extractDisplayHost(state.activeTab.url),
                         pickedElementJson = pickedElementJson,
                         onClearPickedElementJson = onClearPickedElementJson,
                         onAttachElement = actions.onAttachAiElement,
@@ -129,11 +135,15 @@ fun DevToolsSheet(
                         onCancelRun = actions.onCancelAiRun,
                         onRespondApproval = actions.onRespondAiJsApproval,
                         onSetApprovalMode = actions.onSetAiJsApprovalMode,
-                        onSelectProfile = actions.onSelectAiProfile,
-                        onClearSession = actions.onClearAiSession,
-                        onOpenAiModels = {
+                        onSelectModel = actions.onSelectAiModel,
+                        onFetchModels = actions.onFetchAiModels,
+                        onNewSession = actions.onNewAiSession,
+                        onSelectSession = actions.onSelectAiSession,
+                        onDeleteSession = actions.onDeleteAiSession,
+                        onOpenAiModels = { actions.onOpenRoute(AppRoute.AiModels) },
+                        onOpenUrl = { url ->
                             onDismiss()
-                            actions.onOpenRoute(AppRoute.AiModels)
+                            actions.onCreateTab(url, state.activeTab.isIncognito)
                         },
                         onShowToast = actions.onShowToast,
                         modifier = Modifier.weight(1f, fill = false),
@@ -191,27 +201,31 @@ private fun DevToolsTabStrip(
             .border(0.75.dp, colors.divider, YuukaShapes.pill)
             .padding(3.dp),
     ) {
-        val tabWidth = maxOf(62.dp, maxWidth / DevToolsPanel.entries.size)
         Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .widthIn(min = maxWidth)
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DevToolsPanel.entries.forEach { panel ->
                 val isSelected = panel == selected
                 Box(
                     modifier = Modifier
-                        .widthIn(min = tabWidth)
+                        .defaultMinSize(minWidth = 34.dp)
                         .clip(YuukaShapes.pill)
                         .background(if (isSelected) colors.glassSelected else colors.surfaceSunken)
                         .selectable(selected = isSelected, role = Role.Tab) { onSelect(panel) }
-                        .padding(horizontal = YuukaSpacing.sm, vertical = 7.dp),
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = stringResource(panel.labelRes),
                         color = if (isSelected) colors.accent else colors.textSecondary,
-                        style = YuukaType.label,
+                        style = YuukaType.label.copy(fontSize = 12.5.sp),
                         maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }

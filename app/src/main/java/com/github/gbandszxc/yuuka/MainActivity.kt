@@ -381,7 +381,7 @@ private fun YuukaRootHost(
     val devToolsLogs by app.tabManager.devtoolsLogs.collectAsStateWithLifecycle()
     val devToolsNetworkByTab by app.tabManager.devtoolsNetworkByTab.collectAsStateWithLifecycle()
     val aiConfigState by app.repository.aiConfigs.states.collectAsStateWithLifecycle()
-    val aiSessions by app.devToolsAgentController.sessions.collectAsStateWithLifecycle()
+    val aiTabStates by app.devToolsAgentController.tabStates.collectAsStateWithLifecycle()
     val pickedElement by app.tabManager.pickedElement.collectAsStateWithLifecycle()
     val canReopenClosedTab by app.tabManager.canReopenClosedTab.collectAsStateWithLifecycle()
     val pendingLinkContext by app.pendingLinkContext.collectAsStateWithLifecycle()
@@ -564,7 +564,8 @@ private fun YuukaRootHost(
                 devToolsLogs = devToolsLogs,
                 devToolsNetwork = devToolsNetwork,
                 aiConfigState = aiConfigState,
-                devToolsAiSession = activeTab?.id?.let { aiSessions[it] },
+                devToolsAiTabState = activeTab?.id?.let { aiTabStates[it] },
+                isRouteInteractive = !navigator.canPop,
                 pickedElement = pickedElement,
                 canReopenClosedTab = canReopenClosedTab,
                 isCurrentPageBookmarked = pageBookmark != null,
@@ -733,6 +734,15 @@ private fun YuukaRootHost(
                     onSelectAiProfile = { profileId ->
                         scope.launch { app.repository.aiConfigs.selectActive(activeAccount.id, profileId) }
                     },
+                    onSelectAiModel = { profileId, model ->
+                        scope.launch {
+                            val result = app.repository.aiConfigs.updateModel(activeAccount.id, profileId, model, selectActive = true)
+                            if (!result.success && result.message.isNotBlank()) app.showToast(result.message)
+                        }
+                    },
+                    onFetchAiModels = { profile ->
+                        app.aiLlmClient.fetchModels(profile)
+                    },
                     onAttachAiElement = { label, selector ->
                         app.tabManager.activeTab?.id?.let {
                             app.devToolsAgentController.attachPickedElement(it, label, selector)
@@ -743,9 +753,19 @@ private fun YuukaRootHost(
                             app.devToolsAgentController.clearAttachedElement(it)
                         }
                     },
-                    onClearAiSession = {
+                    onNewAiSession = {
                         app.tabManager.activeTab?.id?.let {
-                            app.devToolsAgentController.clearSession(it)
+                            app.devToolsAgentController.startNewSession(it)
+                        }
+                    },
+                    onSelectAiSession = { sessionId ->
+                        app.tabManager.activeTab?.id?.let {
+                            app.devToolsAgentController.selectSession(it, sessionId)
+                        }
+                    },
+                    onDeleteAiSession = { sessionId ->
+                        app.tabManager.activeTab?.id?.let {
+                            app.devToolsAgentController.deleteSession(it, sessionId)
                         }
                     },
                     onDownloadMedia = { url, title ->
