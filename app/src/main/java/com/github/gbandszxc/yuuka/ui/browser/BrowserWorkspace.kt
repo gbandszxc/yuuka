@@ -156,6 +156,7 @@ fun BrowserWorkspace(
     val devToolsProgress = remember { Animatable(0f) }
     val mediaSnifferProgress = remember { Animatable(0f) }
     var elementPickerActive by remember { mutableStateOf(false) }
+    var pickerReturnPanel by remember { mutableStateOf(DevToolsPanel.Elements) }
     var pickedElementJson by remember { mutableStateOf<String?>(null) }
     var clearDataVisible by remember { mutableStateOf(false) }
 
@@ -180,7 +181,7 @@ fun BrowserWorkspace(
             elementPickerActive = false
             pickedElementJson = picked.payloadJson
             actions.onConsumePickedElement()
-            activeTool = BrowserTool.DevTools(DevToolsPanel.Elements)
+            activeTool = BrowserTool.DevTools(pickerReturnPanel)
         }
     }
 
@@ -468,7 +469,8 @@ fun BrowserWorkspace(
             progress = devToolsProgress,
             pickedElementJson = pickedElementJson,
             onClearPickedElementJson = { pickedElementJson = null },
-            onStartElementPicker = {
+            onStartElementPickerFor = { targetPanel ->
+                pickerReturnPanel = targetPanel
                 activeTool = null
                 elementPickerActive = true
                 actions.onStartElementPicker()

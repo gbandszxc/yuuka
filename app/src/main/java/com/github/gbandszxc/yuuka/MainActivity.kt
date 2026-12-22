@@ -68,6 +68,7 @@ import com.github.gbandszxc.yuuka.ui.browser.isExternalContentUri
 import com.github.gbandszxc.yuuka.ui.components.GlassToastPill
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.rememberAppUpdateChecker
+import com.github.gbandszxc.yuuka.ui.screens.AiModelsScreen
 import com.github.gbandszxc.yuuka.ui.screens.BookmarkEditor
 import com.github.gbandszxc.yuuka.ui.screens.BookmarksScreen
 import com.github.gbandszxc.yuuka.ui.screens.DownloadsScreen
@@ -379,6 +380,8 @@ private fun YuukaRootHost(
     val thumbnailVersion by app.tabManager.thumbnailVersion.collectAsStateWithLifecycle()
     val devToolsLogs by app.tabManager.devtoolsLogs.collectAsStateWithLifecycle()
     val devToolsNetworkByTab by app.tabManager.devtoolsNetworkByTab.collectAsStateWithLifecycle()
+    val aiConfigState by app.repository.aiConfigs.states.collectAsStateWithLifecycle()
+    val aiSessions by app.devToolsAgentController.sessions.collectAsStateWithLifecycle()
     val pickedElement by app.tabManager.pickedElement.collectAsStateWithLifecycle()
     val canReopenClosedTab by app.tabManager.canReopenClosedTab.collectAsStateWithLifecycle()
     val pendingLinkContext by app.pendingLinkContext.collectAsStateWithLifecycle()
@@ -560,6 +563,8 @@ private fun YuukaRootHost(
                 sniffedMedia = sniffedMedia,
                 devToolsLogs = devToolsLogs,
                 devToolsNetwork = devToolsNetwork,
+                aiConfigState = aiConfigState,
+                devToolsAiSession = activeTab?.id?.let { aiSessions[it] },
                 pickedElement = pickedElement,
                 canReopenClosedTab = canReopenClosedTab,
                 isCurrentPageBookmarked = pageBookmark != null,
@@ -709,6 +714,40 @@ private fun YuukaRootHost(
                         app.tabManager.activeTab?.id?.let { app.tabManager.stopElementPicker(it) }
                     },
                     onConsumePickedElement = { app.tabManager.consumePickedElement() },
+                    onSendAiMessage = { text ->
+                        app.tabManager.activeTab?.id?.let { app.devToolsAgentController.sendMessage(it, text) }
+                    },
+                    onCancelAiRun = {
+                        app.tabManager.activeTab?.id?.let { app.devToolsAgentController.cancelRun(it) }
+                    },
+                    onRespondAiJsApproval = { toolCallId, decision ->
+                        app.tabManager.activeTab?.id?.let {
+                            app.devToolsAgentController.respondToApproval(it, toolCallId, decision)
+                        }
+                    },
+                    onSetAiJsApprovalMode = { mode ->
+                        app.tabManager.activeTab?.id?.let {
+                            app.devToolsAgentController.setApprovalMode(it, mode)
+                        }
+                    },
+                    onSelectAiProfile = { profileId ->
+                        scope.launch { app.repository.aiConfigs.selectActive(activeAccount.id, profileId) }
+                    },
+                    onAttachAiElement = { label, selector ->
+                        app.tabManager.activeTab?.id?.let {
+                            app.devToolsAgentController.attachPickedElement(it, label, selector)
+                        }
+                    },
+                    onClearAiAttachedElement = {
+                        app.tabManager.activeTab?.id?.let {
+                            app.devToolsAgentController.clearAttachedElement(it)
+                        }
+                    },
+                    onClearAiSession = {
+                        app.tabManager.activeTab?.id?.let {
+                            app.devToolsAgentController.clearSession(it)
+                        }
+                    },
                     onDownloadMedia = { url, title ->
                         app.notifications.requestPermission?.invoke()
                         app.downloadCoordinator.enqueueDownload(
@@ -760,6 +799,7 @@ private fun YuukaRootHost(
                     webViewDiagnostics = webViewDiagnostics,
                     scriptUpdates = pendingUpdates.size,
                     enabledPluginsCount = pluginStates.values.count { it.enabled },
+                    aiModelBadge = aiConfigState.activeProfile?.let { it.name.ifBlank { it.model } },
                     backups = app.repository.backups,
                     notificationSettings = {
                         val access by app.repository.notificationAccess.collectAsStateWithLifecycle()
@@ -904,6 +944,18 @@ private fun YuukaRootHost(
                         onShowToast = { app.showToast(it) },
                         onBack = { navigator.popIfTop(entry.id) },
                         onOpenAdBlock = { navigator.push(AppRoute.AdBlock, RouteTransitionStyle.Settings) },
+                    )
+
+                    AppRoute.AiModels -> AiModelsScreen(
+                        state = aiConfigState,
+                        aiConfigs = app.repository.aiConfigs,
+                        llmClient = app.aiLlmClient,
+                        webDavConfigured = webDavSummary != null,
+                        onOpenSyncSettings = {
+                            navigator.push(AppRoute.ProfileSync, RouteTransitionStyle.Settings)
+                        },
+                        onShowToast = { app.showToast(it) },
+                        onBack = { navigator.popIfTop(entry.id) },
                     )
 
                     AppRoute.Settings -> SettingsHubScreen(

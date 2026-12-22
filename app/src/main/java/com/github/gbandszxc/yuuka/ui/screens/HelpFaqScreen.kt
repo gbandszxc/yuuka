@@ -150,6 +150,12 @@ private val FAQ_ENTRIES = listOf(
         answerRes = R.string.help_faq_webdav_custom_answer,
     ),
     FaqEntry(
+        id = "ai_sync",
+        category = FaqCategory.WebDav,
+        questionRes = R.string.help_faq_ai_sync_question,
+        answerRes = R.string.help_faq_ai_sync_answer,
+    ),
+    FaqEntry(
         id = "home_editor",
         category = FaqCategory.BookmarksPrivacy,
         questionRes = R.string.help_faq_home_editor_question,
@@ -196,6 +202,12 @@ private val FAQ_ENTRIES = listOf(
         category = FaqCategory.ExtensionsMotion,
         questionRes = R.string.help_faq_extensions_question,
         answerRes = R.string.help_faq_extensions_answer,
+    ),
+    FaqEntry(
+        id = "ai_devtools",
+        category = FaqCategory.ExtensionsMotion,
+        questionRes = R.string.help_faq_ai_devtools_question,
+        answerRes = R.string.help_faq_ai_devtools_answer,
     ),
     FaqEntry(
         id = "motion_and_dark",

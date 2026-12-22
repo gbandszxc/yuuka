@@ -397,7 +397,12 @@ private fun SettingsCategoryBody(
                         scope.launch { onUpdateSettings { it.copy(blockThirdPartyCookies = enabled) } }
                     },
                 )
-                SettingsCategory.Extensions -> ExtensionsCard(hostState.scriptUpdates, hostState.enabledPluginsCount, onOpenRoute)
+                SettingsCategory.Extensions -> ExtensionsCard(
+                    hostState.scriptUpdates,
+                    hostState.enabledPluginsCount,
+                    hostState.aiModelBadge,
+                    onOpenRoute,
+                )
                 SettingsCategory.Library -> LibraryCard(onOpenRoute) { showClearDataDialog = true }
             }
         }
@@ -986,6 +991,7 @@ private fun PrivacySettingsCard(
 private fun ExtensionsCard(
     scriptUpdates: Int,
     enabledPluginsCount: Int,
+    aiModelBadge: String?,
     onOpenRoute: (AppRoute) -> Unit,
 ) {
     val colors = LocalYuukaColors.current
@@ -1002,6 +1008,13 @@ private fun ExtensionsCard(
             title = stringResource(R.string.settings_plugin_center),
             valueBadge = stringResource(R.string.settings_plugins_enabled_count, enabledPluginsCount),
             onClick = { onOpenRoute(AppRoute.Plugins) },
+        )
+        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+        SettingActionRow(
+            icon = YuukaIcons.Ai,
+            title = stringResource(R.string.ai_models_title),
+            valueBadge = aiModelBadge ?: stringResource(R.string.ai_models_not_configured),
+            onClick = { onOpenRoute(AppRoute.AiModels) },
         )
     }
 }

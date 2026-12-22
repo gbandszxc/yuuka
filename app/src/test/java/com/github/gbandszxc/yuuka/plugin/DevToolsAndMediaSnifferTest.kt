@@ -60,7 +60,13 @@ class DevToolsAndMediaSnifferTest {
     @Test
     fun devToolsOnlyOffersWebDebuggingPanels() {
         assertEquals(
-            listOf(DevToolsPanel.Console, DevToolsPanel.Elements, DevToolsPanel.Network, DevToolsPanel.Storage),
+            listOf(
+                DevToolsPanel.Ai,
+                DevToolsPanel.Console,
+                DevToolsPanel.Elements,
+                DevToolsPanel.Network,
+                DevToolsPanel.Storage,
+            ),
             DevToolsPanel.entries,
         )
     }

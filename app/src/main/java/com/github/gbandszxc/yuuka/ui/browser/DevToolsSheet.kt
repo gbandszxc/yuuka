@@ -31,6 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.R
+import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.DevToolsPanel
@@ -49,7 +50,7 @@ fun DevToolsSheet(
     progress: Animatable<Float, AnimationVector1D>,
     pickedElementJson: String?,
     onClearPickedElementJson: () -> Unit,
-    onStartElementPicker: () -> Unit,
+    onStartElementPickerFor: (DevToolsPanel) -> Unit,
     state: BrowserWorkspaceState,
     actions: BrowserWorkspaceActions,
     onDismiss: () -> Unit,
@@ -115,6 +116,28 @@ fun DevToolsSheet(
                 }
             } else {
                 when (selectedPanel) {
+                    DevToolsPanel.Ai -> DevToolsAiPanel(
+                        aiConfigState = state.aiConfigState,
+                        session = state.devToolsAiSession,
+                        tabId = state.activeTab.id,
+                        pickedElementJson = pickedElementJson,
+                        onClearPickedElementJson = onClearPickedElementJson,
+                        onAttachElement = actions.onAttachAiElement,
+                        onClearAttachedElement = actions.onClearAiAttachedElement,
+                        onStartElementPicker = { onStartElementPickerFor(DevToolsPanel.Ai) },
+                        onSendMessage = actions.onSendAiMessage,
+                        onCancelRun = actions.onCancelAiRun,
+                        onRespondApproval = actions.onRespondAiJsApproval,
+                        onSetApprovalMode = actions.onSetAiJsApprovalMode,
+                        onSelectProfile = actions.onSelectAiProfile,
+                        onClearSession = actions.onClearAiSession,
+                        onOpenAiModels = {
+                            onDismiss()
+                            actions.onOpenRoute(AppRoute.AiModels)
+                        },
+                        onShowToast = actions.onShowToast,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                     DevToolsPanel.Console -> ConsoleTabContent(
                         logs = state.devToolsLogs,
                         activeTabId = state.activeTab.id,
@@ -126,7 +149,7 @@ fun DevToolsSheet(
                     DevToolsPanel.Elements -> ElementsTabContent(
                         pickedElementJson = pickedElementJson,
                         onClearPickedElementJson = onClearPickedElementJson,
-                        onStartElementPicker = onStartElementPicker,
+                        onStartElementPicker = { onStartElementPickerFor(DevToolsPanel.Elements) },
                         onEvaluate = actions.onEvaluateJavascript,
                         onShowToast = actions.onShowToast,
                         modifier = Modifier.weight(1f, fill = false),
@@ -168,7 +191,7 @@ private fun DevToolsTabStrip(
             .border(0.75.dp, colors.divider, YuukaShapes.pill)
             .padding(3.dp),
     ) {
-        val tabWidth = maxWidth / DevToolsPanel.entries.size
+        val tabWidth = maxOf(62.dp, maxWidth / DevToolsPanel.entries.size)
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
             verticalAlignment = Alignment.CenterVertically,

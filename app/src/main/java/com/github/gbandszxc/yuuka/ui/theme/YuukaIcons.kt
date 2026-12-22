@@ -167,6 +167,7 @@ object YuukaIcons {
     val SunDim: ImageVector get() = Lucide.SunDim
     val SunMoon: ImageVector get() = Lucide.SunMoon
     val MotionWave: ImageVector get() = Lucide.Sparkles
+    val Ai: ImageVector get() = Lucide.Sparkles
     val Expand: ImageVector get() = Lucide.Expand
     val Shrink: ImageVector get() = Lucide.Shrink
     val PanelBottomClose: ImageVector get() = Lucide.PanelBottomClose

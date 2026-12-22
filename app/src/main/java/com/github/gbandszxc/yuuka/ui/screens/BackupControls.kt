@@ -435,7 +435,7 @@ private fun BackupPart.title() = when (this) {
     BackupPart.History -> R.string.common_history
     BackupPart.Tabs -> R.string.tabs_normal_desc
     BackupPart.Vault -> R.string.backup_vault
-    BackupPart.AiVault -> R.string.backup_vault
+    BackupPart.AiVault -> R.string.backup_ai_vault
 }
 
 @Composable

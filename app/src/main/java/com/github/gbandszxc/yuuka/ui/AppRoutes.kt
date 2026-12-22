@@ -4,6 +4,9 @@ import android.view.View
 import android.webkit.WebView
 import androidx.annotation.StringRes
 import com.github.gbandszxc.yuuka.R
+import com.github.gbandszxc.yuuka.ai.DevToolsChatSessionState
+import com.github.gbandszxc.yuuka.ai.JsApprovalDecision
+import com.github.gbandszxc.yuuka.ai.JsApprovalMode
 import com.github.gbandszxc.yuuka.browser.BrowserTabState
 import com.github.gbandszxc.yuuka.browser.DevToolsNetworkEntry
 import com.github.gbandszxc.yuuka.browser.PickedElementEvent
@@ -14,6 +17,7 @@ import com.github.gbandszxc.yuuka.browser.WebLinkContextTarget
 import com.github.gbandszxc.yuuka.data.db.BookmarkEntity
 import com.github.gbandszxc.yuuka.data.db.HistoryEntity
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
+import com.github.gbandszxc.yuuka.data.repository.AiConfigState
 import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
 import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
@@ -38,11 +42,12 @@ enum class SettingsCategory {
 }
 
 sealed interface BrowserTool {
-    data class DevTools(val panel: DevToolsPanel = DevToolsPanel.Console) : BrowserTool
+    data class DevTools(val panel: DevToolsPanel = DevToolsPanel.Ai) : BrowserTool
     data object MediaSniffer : BrowserTool
 }
 
 enum class DevToolsPanel(@param:StringRes val labelRes: Int) {
+    Ai(R.string.devtools_tab_ai),
     Console(R.string.devtools_tab_console),
     Elements(R.string.devtools_tab_elements),
     Network(R.string.devtools_tab_network),
@@ -57,6 +62,7 @@ sealed interface AppRoute {
     data object Userscripts : AppRoute
     data object Plugins : AppRoute
     data object AdBlock : AppRoute
+    data object AiModels : AppRoute
     data object Settings : AppRoute
     data class SettingsDetail(val category: SettingsCategory) : AppRoute
     data object OpenSourceCredits : AppRoute
@@ -82,6 +88,8 @@ data class BrowserWorkspaceState(
     val sniffedMedia: List<SniffedMediaItem>,
     val devToolsLogs: List<ConsoleLogEntry>,
     val devToolsNetwork: List<DevToolsNetworkEntry> = emptyList(),
+    val aiConfigState: AiConfigState = AiConfigState(""),
+    val devToolsAiSession: DevToolsChatSessionState? = null,
     val pickedElement: PickedElementEvent? = null,
     val canReopenClosedTab: Boolean,
     val isCurrentPageBookmarked: Boolean,
@@ -136,6 +144,14 @@ class BrowserWorkspaceActions(
     val onStartElementPicker: () -> Unit,
     val onStopElementPicker: () -> Unit,
     val onConsumePickedElement: () -> Unit,
+    val onSendAiMessage: (String) -> Unit = {},
+    val onCancelAiRun: () -> Unit = {},
+    val onRespondAiJsApproval: (toolCallId: String, decision: JsApprovalDecision) -> Unit = { _, _ -> },
+    val onSetAiJsApprovalMode: (JsApprovalMode) -> Unit = {},
+    val onSelectAiProfile: (String) -> Unit = {},
+    val onAttachAiElement: (label: String, selector: String) -> Unit = { _, _ -> },
+    val onClearAiAttachedElement: () -> Unit = {},
+    val onClearAiSession: () -> Unit = {},
     val onDownloadMedia: (url: String, title: String) -> Unit,
     val onShareUrl: (title: String, url: String) -> Unit,
     val onDismissLinkContext: () -> Unit,

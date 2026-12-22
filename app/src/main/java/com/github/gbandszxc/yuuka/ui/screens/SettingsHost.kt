@@ -23,6 +23,7 @@ data class SettingsHostState(
     val webViewDiagnostics: WebViewDiagnostics,
     val scriptUpdates: Int,
     val enabledPluginsCount: Int,
+    val aiModelBadge: String? = null,
     val backups: BackupManager,
     val notificationSettings: @Composable () -> Unit,
 )
