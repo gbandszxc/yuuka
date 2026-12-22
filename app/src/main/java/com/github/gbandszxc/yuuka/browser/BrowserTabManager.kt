@@ -1396,6 +1396,9 @@ class BrowserTabManager(
             if (pooled.webView !== view) return
             val existing = _tabs.value.firstOrNull { it.id == tabId } ?: return
             if (existing.isHome) return
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                view.evaluateJavascript(PAGE_GESTURES, null)
+            }
             if (view.visibility == View.INVISIBLE) {
                 view.visibility = View.VISIBLE
             }
@@ -2016,10 +2019,21 @@ class BrowserTabManager(
 
         private val PAGE_GESTURES = """
             (() => {
-                if (window !== top) return;
+                if (window !== top || window.__yuukaCanRefresh) return;
                 let down, menu, button;
                 let start, move, end, blocked;
                 const observe = { capture: true, passive: true };
+                const ownsPull = node => {
+                    if (!(node instanceof Element)) return false;
+                    if (node.scrollTop > 0 || node.matches('video, canvas, textarea, [contenteditable="true"]')) return true;
+                    const style = getComputedStyle(node);
+                    if (/^(none|pan-x)$/.test(style.touchAction)) return true;
+                    const root = node === document.scrollingElement || node === document.documentElement ||
+                        node === document.body;
+                    const scrollable = /^(auto|scroll)$/.test(style.overflowY) && node.scrollHeight > node.clientHeight;
+                    if ((root || scrollable) && /^(none|contain)$/.test(style.overscrollBehaviorY)) return true;
+                    return !root && scrollable && node.clientHeight < window.innerHeight;
+                };
                 window.addEventListener('touchstart', event => {
                     start = event;
                     move = end = null;
@@ -2028,27 +2042,23 @@ class BrowserTabManager(
                 }, observe);
                 window.addEventListener('touchmove', event => {
                     if (blocked || !start) return;
-                    if (!move) {
-                        blocked = event.composedPath().some(node => {
-                            if (!(node instanceof Element)) return false;
-                            const style = getComputedStyle(node);
-                            return node.scrollTop > 0 || style.overscrollBehaviorY !== 'auto' ||
-                                /^(none|pan-x)$/.test(style.touchAction) ||
-                                (node !== document.scrollingElement && node.scrollHeight > node.clientHeight &&
-                                    /^(auto|scroll)$/.test(style.overflowY)) ||
-                                node.matches('video, canvas, textarea, [contenteditable="true"]');
-                        });
-                    }
+                    if (!move) blocked = event.composedPath().some(ownsPull);
                     blocked ||= move?.defaultPrevented;
                     move = event;
                 }, observe);
                 window.addEventListener('touchend', event => { end = event; }, observe);
                 window.addEventListener('touchcancel', () => { blocked = true; }, observe);
-                window.__yuukaCanRefresh = () => !!(move && !blocked && !window.scrollY &&
-                    !down?.defaultPrevented && !start.defaultPrevented && !move.defaultPrevented &&
-                    !end?.defaultPrevented && (!end || performance.now() - end.timeStamp < 250));
+                window.__yuukaCanRefresh = released => {
+                    if (!start || (!released && end)) return null;
+                    if (blocked || window.scrollY > 0 || down?.defaultPrevented || start.defaultPrevented ||
+                        move?.defaultPrevented || end?.defaultPrevented) return false;
+                    if (released && !end) return null;
+                    if (end) return !!move && performance.now() - end.timeStamp < 250;
+                    return move ? true : null;
+                };
                 window.addEventListener('pointerdown', event => {
                     down = event;
+                    start = move = end = null;
                     menu = null;
                     button = event.composedPath().some(node =>
                         node.matches?.('button, [role="button"], input[type="button"], input[type="submit"]'));

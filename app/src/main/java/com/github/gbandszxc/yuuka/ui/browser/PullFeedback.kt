@@ -147,7 +147,8 @@ internal fun BoxScope.PullIndicator(
                 .size(40.dp)
                 .graphicsLayer {
                     val progress = pull.progress
-                    translationY = pull.distance.toPx() * progress - size.height
+                    val space = pull.distance.toPx() * progress - size.height
+                    translationY = minOf(space, space / 2f)
                     alpha = (progress * 2f).coerceIn(0f, 1f)
                     scaleX = 0.8f + 0.2f * progress.coerceAtMost(1f)
                     scaleY = scaleX
