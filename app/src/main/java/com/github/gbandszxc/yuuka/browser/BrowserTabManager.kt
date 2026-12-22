@@ -2031,11 +2031,15 @@ class BrowserTabManager(
             (() => {
                 if (window !== top || window.__yuukaCanRefresh) return;
                 let down, menu, button;
-                let start, moveTime, end, pull;
+                let start, startTop, moveTime, end, pull;
                 const observe = { capture: true, passive: true };
+                const contentMoved = () => start.target.getBoundingClientRect().top > startTop + 1;
+                const refreshContainer = /(?:^|[-_\s])pull[-_]?(?:(?:to|down)[-_]?)?refresh(?:$|[-_\s])/i;
                 const ownsPull = node => {
                     if (!(node instanceof Element)) return false;
                     if (node.scrollTop > 0 || node.matches('video, canvas, textarea, [contenteditable="true"]')) return true;
+                    if (refreshContainer.test(node.localName) || refreshContainer.test(node.className) ||
+                        refreshContainer.test(node.id)) return true;
                     const style = getComputedStyle(node);
                     if (/^(none|pan-x)$/.test(style.touchAction)) return true;
                     const root = node === document.scrollingElement || node === document.documentElement ||
@@ -2047,7 +2051,7 @@ class BrowserTabManager(
                 const onMove = event => {
                     if (pull === 'blocked' || !start) return;
                     if (event.defaultPrevented || start.defaultPrevented || down?.defaultPrevented ||
-                        event.touches.length !== 1 || !window.__yuukaRefreshEnabled) {
+                        event.touches.length !== 1 || !window.__yuukaRefreshEnabled || contentMoved()) {
                         pull = 'blocked';
                         return;
                     }
@@ -2058,7 +2062,12 @@ class BrowserTabManager(
                             pull = 'blocked';
                             return;
                         }
-                        pull = 'dragging';
+                        // Sites may translate their feed in the next frame without cancelling touchmove.
+                        pull = 'checking';
+                        const origin = start;
+                        requestAnimationFrame(() => {
+                            if (start === origin && pull === 'checking') pull = contentMoved() ? 'blocked' : 'dragging';
+                        });
                     }
                     moveTime = event.timeStamp;
                     if (event.cancelable) event.preventDefault();
@@ -2066,11 +2075,16 @@ class BrowserTabManager(
                 window.addEventListener('touchstart', event => {
                     start = event;
                     end = null;
-                    pull = !window.__yuukaRefreshEnabled || !event.isTrusted || event.touches.length !== 1 ||
-                        window.scrollY > 0 || /(^|[.])(x|twitter)[.]com$/.test(location.hostname) ? 'blocked' : 'pending';
-                    if (pull === 'pending') window.addEventListener('touchmove', onMove, { passive: false });
+                    pull = 'blocked';
+                    if (!window.__yuukaRefreshEnabled || !event.isTrusted || event.touches.length !== 1 ||
+                        !(event.target instanceof Element) || window.scrollY > 0 ||
+                        /(^|[.])(x|twitter)[.]com$/.test(location.hostname)) return;
+                    pull = 'pending';
+                    startTop = event.target.getBoundingClientRect().top;
+                    window.addEventListener('touchmove', onMove, { passive: false });
                 }, observe);
                 window.addEventListener('touchend', event => {
+                    if (start && (pull === 'checking' || pull === 'dragging') && contentMoved()) pull = 'blocked';
                     end = event;
                     window.removeEventListener('touchmove', onMove);
                 }, observe);
@@ -2082,7 +2096,11 @@ class BrowserTabManager(
                     if (!start || (!released && end)) return null;
                     if (pull === 'blocked' || window.scrollY > 0 || down?.defaultPrevented ||
                         start.defaultPrevented || end?.defaultPrevented) return false;
-                    if (released && !end) return null;
+                    if (pull === 'checking' || (released && !end)) return null;
+                    if (pull === 'dragging' && contentMoved()) {
+                        pull = 'blocked';
+                        return false;
+                    }
                     if (released) {
                         start = end = null;
                         return pull === 'dragging';

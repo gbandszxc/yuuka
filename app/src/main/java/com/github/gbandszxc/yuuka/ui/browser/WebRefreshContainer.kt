@@ -14,9 +14,15 @@ internal class WebRefreshContainer(context: Context) : FrameLayout(context) {
             field = value
         }
 
+    private enum class Phase { WaitingForPage, Following, Rechecking }
+
     private class Pull(val view: WebView, val gesture: PullGesture, val startTime: Long) {
         val url = view.url
         val scripted = view.settings.javaScriptEnabled
+        var phase = Phase.WaitingForPage
+        var fraction = 0f
+        var elapsed = 0L
+        var thresholdTime: Long? = null
     }
 
     private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
@@ -66,21 +72,42 @@ internal class WebRefreshContainer(context: Context) : FrameLayout(context) {
         if (gesture.ended) reset()
         if (fraction == null) return super.dispatchTouchEvent(event)
 
-        if (current.scripted) {
-            super.dispatchTouchEvent(event)
-        } else if (!wasDragging) {
-            val cancel = MotionEvent.obtain(event)
-            cancel.action = MotionEvent.ACTION_CANCEL
-            super.dispatchTouchEvent(cancel)
-            cancel.recycle()
-        }
-        if (!wasDragging && fraction < 1f) checkPage(current, released = false, elapsed)
-        feedback.drag(fraction) {
-            checkPage(current, released = false, elapsed) {
-                if (feedback.progress >= 1f) feedback.vibrate()
+        if (!current.scripted) {
+            if (!wasDragging) {
+                val cancel = MotionEvent.obtain(event)
+                cancel.action = MotionEvent.ACTION_CANCEL
+                super.dispatchTouchEvent(cancel)
+                cancel.recycle()
             }
+            feedback.drag(fraction)
+            return true
         }
+
+        super.dispatchTouchEvent(event)
+        current.fraction = fraction
+        current.elapsed = elapsed
+        if (current.phase != Phase.WaitingForPage) {
+            feedback.drag(fraction) { current.thresholdTime = elapsed }
+        }
+        if (!wasDragging || current.phase == Phase.Following) verifyDrag(current, feedback)
         return true
+    }
+
+    private fun verifyDrag(current: Pull, feedback: PullFeedback) {
+        val first = current.phase == Phase.WaitingForPage
+        val elapsed = current.elapsed
+        if (!first) current.phase = Phase.Rechecking
+        checkPage(current, released = false, elapsed) {
+            if (first) feedback.drag(current.fraction) { current.thresholdTime = current.elapsed }
+            current.thresholdTime?.let { threshold ->
+                if (threshold <= elapsed) {
+                    current.thresholdTime = null
+                    if (feedback.progress >= 1f) feedback.vibrate()
+                }
+            }
+            current.phase = Phase.Following
+            if (current.elapsed > elapsed) verifyDrag(current, feedback)
+        }
     }
 
     private fun Pull.isCurrent() =
@@ -91,7 +118,7 @@ internal class WebRefreshContainer(context: Context) : FrameLayout(context) {
         released: Boolean,
         elapsed: Long = 0,
         retries: Int = 5,
-        onAllowed: () -> Unit = {},
+        onAllowed: () -> Unit,
     ) {
         if (!current.scripted) {
             onAllowed()
@@ -101,14 +128,18 @@ internal class WebRefreshContainer(context: Context) : FrameLayout(context) {
         current.view.evaluateJavascript("window.__yuukaCanRefresh?.($released, $elapsed)") { result ->
             if (pull !== current || current.gesture.ended != released) return@evaluateJavascript
             when {
-                !current.isCurrent() || result == "false" -> reset()
+                !current.isCurrent() || result == "false" -> {
+                    pull = null
+                    feedback?.cancel()
+                }
                 result == "true" -> onAllowed()
                 retries > 0 -> current.view.postOnAnimation {
                     if (pull === current && current.gesture.ended == released) {
                         checkPage(current, released, elapsed, retries - 1, onAllowed)
                     }
                 }
-                released -> reset()
+                released || current.phase == Phase.WaitingForPage -> reset()
+                else -> current.phase = Phase.Following
             }
         }
     }

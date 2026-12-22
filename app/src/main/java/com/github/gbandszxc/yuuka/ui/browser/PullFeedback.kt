@@ -64,6 +64,11 @@ internal class PullFeedback(
         haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
     }
 
+    fun cancel() {
+        peak = 0f
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { animation.snapTo(0f) }
+    }
+
     fun release() {
         if (peak == 0f) return
         peak = 0f
