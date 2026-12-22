@@ -63,12 +63,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -251,10 +254,13 @@ fun BrowserWorkspace(
                     }
                 },
         ) {
-            var pullProgress by remember { mutableStateOf(0f) }
+            val refresh = if (!isHome && state.settings.webPullToRefresh && state.activeWebView != null) {
+                rememberPullFeedback(state.activeWebView, 100.dp)
+            } else null
             AndroidView(
-                factory = { context -> WebRefreshContainer(context) { pullProgress = it } },
+                factory = ::WebRefreshContainer,
                 update = { container ->
+                    container.feedback = refresh
                     val webView = state.activeWebView
                     if (webView == null) {
                         container.removeAllViews()
@@ -278,9 +284,16 @@ fun BrowserWorkspace(
                     .padding(
                         top = webTopClearance,
                         bottom = webBottomClearance,
-                    ),
+                    )
+                    .then(if (refresh == null) Modifier else Modifier.clipToBounds().drawWithContent {
+                        translate(top = refresh.distance.toPx() * refresh.progress) {
+                            this@drawWithContent.drawContent()
+                        }
+                    }),
             )
-            WebRefreshIndicator(webTopClearance) { pullProgress }
+            if (refresh != null) {
+                PullIndicator(refresh, YuukaIcons.Refresh, webTopClearance, Modifier.yuukaBrowserInsets())
+            }
 
             if (isHome) {
                 HomePage(

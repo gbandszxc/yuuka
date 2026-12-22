@@ -6,7 +6,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -193,7 +192,7 @@ fun HomePage(
             val compactVertical = maxHeight - top - bottom < neededBottomHeight + brandHeight
             val scroll = if (compactVertical || !state.isCompactWidth) rememberScrollState() else null
             val pull = if (previewImage == null && state.settings.homeSwipeToSearch) {
-                remember(state.activeTab?.id, scroll) { Animatable(0f) }
+                rememberPullFeedback(state.activeTab?.id, 56.dp)
             } else null
             Box(
                 Modifier.fillMaxSize()
@@ -218,7 +217,7 @@ fun HomePage(
                         .fillMaxSize()
                         .padding(start = horizontal, end = horizontal, top = top, bottom = bottom)
                         .then(if (pull == null) Modifier else Modifier.graphicsLayer {
-                            translationY = SearchPullDistance.toPx() * pull.value
+                            translationY = pull.distance.toPx() * pull.progress
                         })
                         .then(if (scroll != null) Modifier.verticalScroll(scroll) else Modifier),
                     verticalArrangement = Arrangement.Center,
@@ -282,7 +281,7 @@ fun HomePage(
             }
 
             if (pull != null) {
-                HomeSearchIndicator(top) { pull.value }
+                PullIndicator(pull, YuukaIcons.Search, top)
             }
             if (state.isCompactWidth) {
                 val accountSyncLabel = stringResource(R.string.common_account_sync)

@@ -328,6 +328,15 @@ private fun SettingsCategoryBody(
                                 scope.launch { onUpdateSettings { it.copy(homeSwipeToSearch = enabled) } }
                             },
                         )
+                        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+                        SettingSwitchRow(
+                            icon = YuukaIcons.Refresh,
+                            title = stringResource(R.string.settings_web_pull_to_refresh),
+                            checked = settings.webPullToRefresh,
+                            onCheckedChange = { enabled ->
+                                scope.launch { onUpdateSettings { it.copy(webPullToRefresh = enabled) } }
+                            },
+                        )
                     }
                     DownloadSettingsCard(settings.downloads, hostActions)
                 }

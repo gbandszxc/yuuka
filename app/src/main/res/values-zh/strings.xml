@@ -475,6 +475,7 @@
     <string name="home_item_show_logo">显示</string>
     <string name="settings_category_general">通用</string>
     <string name="settings_home_swipe_to_search">首页下滑搜索手势</string>
+    <string name="settings_web_pull_to_refresh">网页下拉刷新手势</string>
     <string name="settings_download_threads">下载线程数</string>
     <string name="settings_download_segment">最小分段大小</string>
     <string name="settings_download_directory">保存位置</string>

@@ -1414,6 +1414,7 @@ class YuukaRepository(context: Context) {
             styleSpec("settings.home_label_size", 10..16, { it.labelSize }, { h, v -> h.copy(labelSize = v) }),
             boolSpec("settings.home_show_logo", { it.homeShowLogo }, { s, v -> s.copy(homeShowLogo = v) }),
             boolSpec("settings.home_swipe_to_search", { it.homeSwipeToSearch }, { s, v -> s.copy(homeSwipeToSearch = v) }),
+            boolSpec("settings.web_pull_to_refresh", { it.webPullToRefresh }, { s, v -> s.copy(webPullToRefresh = v) }),
             intSpec("settings.home_grid_columns", 4..6, { it.homeGridColumns }, { s, v -> s.copy(homeGridColumns = v) }),
             intSpec("settings.home_grid_rows", 3..4, { it.homeGridRows }, { s, v -> s.copy(homeGridRows = v) }),
             enumSpec("settings.script_check_interval", { it.scriptCheckInterval }, { s, v -> s.copy(scriptCheckInterval = v) }),
