@@ -39,27 +39,29 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaMotionSpec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
-import kotlin.math.absoluteValue
 
 @Stable
 internal class PullFeedback(
-    val distance: Dp,
     private val scope: CoroutineScope,
     private val motion: YuukaMotionSpec,
     private val haptic: HapticFeedback,
 ) {
+    val distance = 56.dp
     private val animation = Animatable(0f)
     private var peak = 0f
     val progress get() = animation.value
 
-    fun drag(fraction: Float) {
-        if (peak < 1f && fraction >= 1f) {
-            haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-        }
+    fun drag(fraction: Float, onThreshold: () -> Unit = ::vibrate) {
+        val reached = peak < 1f && fraction >= 1f
         peak = maxOf(peak, fraction)
         val extra = (fraction - 1f).coerceAtLeast(0f)
         val progress = fraction.coerceIn(0f, 1f) + 0.5f * extra / (1f + extra)
         scope.launch(start = CoroutineStart.UNDISPATCHED) { animation.snapTo(progress) }
+        if (reached) onThreshold()
+    }
+
+    fun vibrate() {
+        haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
     }
 
     fun release() {
@@ -70,11 +72,11 @@ internal class PullFeedback(
 }
 
 @Composable
-internal fun rememberPullFeedback(key: Any?, distance: Dp): PullFeedback {
+internal fun rememberPullFeedback(key: Any?): PullFeedback {
     val haptic = LocalHapticFeedback.current
     val motion = LocalYuukaMotion.current
     val scope = rememberCoroutineScope()
-    return remember(key, distance, motion, haptic) { PullFeedback(distance, scope, motion, haptic) }
+    return remember(key, motion, haptic) { PullFeedback(scope, motion, haptic) }
 }
 
 @Composable
@@ -90,29 +92,23 @@ internal fun Modifier.swipeDownToSearch(
         awaitEachGesture {
             val down = awaitFirstDown(pass = PointerEventPass.Initial)
             if (scroll?.canScrollBackward == true || scroll?.isScrollInProgress == true) return@awaitEachGesture
-            var dragging = false
+            val gesture = PullGesture(down.position.x, down.position.y, viewConfiguration.touchSlop, threshold)
             try {
                 while (true) {
                     val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
                     if (change.id != down.id || change.isConsumed) break
-                    val delta = change.position - down.position
-                    val downward = delta.y > delta.x.absoluteValue * 1.5f
-                    if (!dragging) {
-                        if (change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) break
-                        if (delta.getDistance() <= viewConfiguration.touchSlop) {
-                            if (!change.pressed) break
-                            continue
-                        }
-                        if (!downward) break
-                        dragging = true
-                    }
-                    change.consume()
-                    val fraction = if (downward) delta.y / threshold else 0f
-                    pull.drag(fraction)
+                    val (x, y) = change.position
                     if (!change.pressed) {
-                        if (fraction >= 1f) openSearch()
+                        if (gesture.dragging) change.consume()
+                        if (gesture.release(x, y)) openSearch()
                         break
                     }
+                    val longPressed = change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
+                    val fraction = gesture.move(x, y, longPressed)
+                    if (gesture.ended) break
+                    if (fraction == null) continue
+                    change.consume()
+                    pull.drag(fraction)
                 }
             } finally {
                 pull.release()

@@ -255,7 +255,7 @@ fun BrowserWorkspace(
                 },
         ) {
             val refresh = if (!isHome && state.settings.webPullToRefresh && state.activeWebView != null) {
-                rememberPullFeedback(state.activeWebView, 100.dp)
+                rememberPullFeedback(state.activeWebView)
             } else null
             AndroidView(
                 factory = ::WebRefreshContainer,

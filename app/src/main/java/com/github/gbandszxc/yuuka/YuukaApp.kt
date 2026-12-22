@@ -523,6 +523,7 @@ class YuukaApp : Application() {
                     tabManager.applyRuntimeSettings(
                         sites = settings.sites,
                         javaScriptEnabled = settings.javaScriptEnabled,
+                        webPullToRefresh = settings.webPullToRefresh,
                         acceptCookies = settings.acceptCookies,
                         blockThirdPartyCookies = settings.blockThirdPartyCookies,
                         textZoomPercent = settings.textZoomPercent,

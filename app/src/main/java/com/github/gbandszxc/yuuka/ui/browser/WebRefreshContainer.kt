@@ -5,7 +5,6 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.webkit.WebView
 import android.widget.FrameLayout
-import kotlin.math.abs
 
 internal class WebRefreshContainer(context: Context) : FrameLayout(context) {
     var feedback: PullFeedback? = null
@@ -15,100 +14,102 @@ internal class WebRefreshContainer(context: Context) : FrameLayout(context) {
             field = value
         }
 
-    private enum class Phase { Tracking, Checking, Following, Released }
-
-    private class Pull(val view: WebView, event: MotionEvent, val threshold: Float) {
+    private class Pull(val view: WebView, val gesture: PullGesture, val startTime: Long) {
         val url = view.url
-        val x = event.x
-        val y = event.y
-        var phase = Phase.Tracking
-        var fraction = 0f
+        val scripted = view.settings.javaScriptEnabled
     }
 
-    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private var pull: Pull? = null
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        val handled = super.dispatchTouchEvent(event)
-        val feedback = feedback ?: return handled
+        val feedback = feedback ?: return super.dispatchTouchEvent(event)
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN) {
             reset()
+            val handled = super.dispatchTouchEvent(event)
             val view = getChildAt(0) as? WebView
-            if (handled && view != null && view.atTop()) {
-                pull = Pull(view, event, feedback.distance.value * resources.displayMetrics.density)
+            if (handled && view != null && view.isShown && !view.canScrollVertically(-1)) {
+                val distance = feedback.distance.value * resources.displayMetrics.density
+                pull = Pull(view, PullGesture(event.x, event.y, slop, distance), event.eventTime)
             }
             return handled
         }
 
-        val current = pull ?: return handled
-        if (event.pointerCount != 1 || !current.isCurrent() ||
+        val current = pull ?: return super.dispatchTouchEvent(event)
+        val gesture = current.gesture
+        if (event.pointerCount != 1 || event.flags and MotionEvent.FLAG_CANCELED != 0 || !current.isCurrent() ||
             (action != MotionEvent.ACTION_MOVE && action != MotionEvent.ACTION_UP)
         ) {
             reset()
-            return handled
+            return super.dispatchTouchEvent(event)
         }
 
-        val dy = event.y - current.y
-        val dx = abs(event.x - current.x)
-        val downward = dy > dx * 1.5f
-        if (current.phase == Phase.Tracking && !downward && maxOf(abs(dy), dx) > slop) {
-            reset()
-            return handled
-        }
-        val previous = current.fraction
-        current.fraction = if (downward) dy / current.threshold else 0f
         if (action == MotionEvent.ACTION_UP) {
-            if (current.fraction >= 1f) {
-                current.phase = Phase.Released
-                checkPage(current)
-            } else reset()
-        } else if ((current.phase == Phase.Tracking && dy > slop) ||
-            (current.phase == Phase.Following && previous < 1f && current.fraction >= 1f)
-        ) {
-            current.phase = Phase.Checking
-            checkPage(current)
-        } else if (current.phase == Phase.Following) {
-            feedback.drag(current.fraction)
+            val handled = (gesture.dragging && !current.scripted) || super.dispatchTouchEvent(event)
+            if (!gesture.release(event.x, event.y)) {
+                reset()
+                return handled
+            }
+            feedback.release()
+            checkPage(current, released = true) {
+                pull = null
+                if (!current.view.canScrollVertically(-1)) current.view.reload()
+            }
+            return handled
         }
-        return handled
-    }
 
-    private fun WebView.atTop() = isShown && !canScrollVertically(-1)
+        val wasDragging = gesture.dragging
+        val elapsed = event.eventTime - current.startTime
+        val longPressed = elapsed >= ViewConfiguration.getLongPressTimeout()
+        val fraction = gesture.move(event.x, event.y, longPressed)
+        if (gesture.ended) reset()
+        if (fraction == null) return super.dispatchTouchEvent(event)
 
-    private fun Pull.isCurrent(): Boolean =
-        view.parent === this@WebRefreshContainer && view.atTop() && view.url == url
-
-    private fun checkPage(current: Pull, retries: Int = 5) {
-        val phase = current.phase
-        val released = phase == Phase.Released
-        val view = current.view
-        if (!view.settings.javaScriptEnabled) {
-            allow(current)
-            return
+        if (current.scripted) {
+            super.dispatchTouchEvent(event)
+        } else if (!wasDragging) {
+            val cancel = MotionEvent.obtain(event)
+            cancel.action = MotionEvent.ACTION_CANCEL
+            super.dispatchTouchEvent(cancel)
+            cancel.recycle()
         }
-        // WebView can process evaluateJavascript before the corresponding DOM touch event.
-        view.evaluateJavascript("window.__yuukaCanRefresh?.($released)") { result ->
-            if (pull !== current || current.phase != phase) return@evaluateJavascript
-            when {
-                !current.isCurrent() || result == "false" -> reset()
-                result == "true" -> allow(current)
-                retries > 0 -> view.postOnAnimation {
-                    if (pull === current && current.phase == phase) checkPage(current, retries - 1)
-                }
-                released -> reset()
-                else -> current.phase = Phase.Tracking
+        if (!wasDragging && fraction < 1f) checkPage(current, released = false, elapsed)
+        feedback.drag(fraction) {
+            checkPage(current, released = false, elapsed) {
+                if (feedback.progress >= 1f) feedback.vibrate()
             }
         }
+        return true
     }
 
-    private fun allow(current: Pull) {
-        feedback?.drag(current.fraction)
-        if (current.phase == Phase.Released) {
-            reset()
-            current.view.reload()
-        } else {
-            current.phase = Phase.Following
+    private fun Pull.isCurrent() =
+        view.parent === this@WebRefreshContainer && view.isShown && view.url == url
+
+    private fun checkPage(
+        current: Pull,
+        released: Boolean,
+        elapsed: Long = 0,
+        retries: Int = 5,
+        onAllowed: () -> Unit = {},
+    ) {
+        if (!current.scripted) {
+            onAllowed()
+            return
+        }
+        // WebView may evaluate JavaScript before dispatching this move to the DOM.
+        current.view.evaluateJavascript("window.__yuukaCanRefresh?.($released, $elapsed)") { result ->
+            if (pull !== current || current.gesture.ended != released) return@evaluateJavascript
+            when {
+                !current.isCurrent() || result == "false" -> reset()
+                result == "true" -> onAllowed()
+                retries > 0 -> current.view.postOnAnimation {
+                    if (pull === current && current.gesture.ended == released) {
+                        checkPage(current, released, elapsed, retries - 1, onAllowed)
+                    }
+                }
+                released -> reset()
+            }
         }
     }
 

@@ -168,6 +168,7 @@ class BrowserTabManager(
     private var darkModeEnabled: Boolean = false
 
     private var jsEnabled: Boolean = true
+    private var webPullToRefresh = true
     private var cookiesEnabled: Boolean = true
     private var blockThirdPartyCookies: Boolean = false
     private var textZoomPercent: Int = 100
@@ -243,6 +244,7 @@ class BrowserTabManager(
     fun applyRuntimeSettings(
         sites: Map<String, SiteSettings>,
         javaScriptEnabled: Boolean,
+        webPullToRefresh: Boolean,
         acceptCookies: Boolean,
         blockThirdPartyCookies: Boolean,
         textZoomPercent: Int,
@@ -250,6 +252,8 @@ class BrowserTabManager(
         customUa: String,
         searchEngineUrlTemplate: String,
     ) {
+        val gestureSettingsChanged = this.webPullToRefresh != webPullToRefresh || jsEnabled != javaScriptEnabled
+        this.webPullToRefresh = webPullToRefresh
         this.sites = sites
         this.jsEnabled = javaScriptEnabled
         this.cookiesEnabled = acceptCookies
@@ -271,6 +275,10 @@ class BrowserTabManager(
             pooled.webView.settings.apply {
                 this.javaScriptEnabled = javaScriptEnabled
                 applyUserAgent(this, isDesktop)
+            }
+            if (gestureSettingsChanged) {
+                syncDocumentStartScripts(pooled)
+                if (javaScriptEnabled) pooled.webView.evaluateJavascript(pageGestures(), null)
             }
             applySite(tabId, pooled.webView, pooled.webView.url.orEmpty())
         }
@@ -1384,7 +1392,7 @@ class BrowserTabManager(
             clearTabSniffedMedia(tabId)
             clearDevToolsNetwork(tabId)
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                view.evaluateJavascript(PAGE_GESTURES, null)
+                view.evaluateJavascript(pageGestures(), null)
                 pluginHost.collectDocumentStartJs()?.let { js ->
                     view.evaluateJavascript(js, null)
                 }
@@ -1397,7 +1405,7 @@ class BrowserTabManager(
             val existing = _tabs.value.firstOrNull { it.id == tabId } ?: return
             if (existing.isHome) return
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                view.evaluateJavascript(PAGE_GESTURES, null)
+                view.evaluateJavascript(pageGestures(), null)
             }
             if (view.visibility == View.INVISIBLE) {
                 view.visibility = View.VISIBLE
@@ -1649,6 +1657,8 @@ class BrowserTabManager(
         )
     }
 
+    private fun pageGestures() = "window.__yuukaRefreshEnabled = $webPullToRefresh;\n" + PAGE_GESTURES
+
     private fun syncDocumentStartScripts(pooled: PooledWebView) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
         pooled.scriptHandlers.forEach { handler ->
@@ -1660,7 +1670,7 @@ class BrowserTabManager(
                 WebViewCompat.addDocumentStartJavaScript(pooled.webView, js, origins)
             }.getOrNull()?.let { pooled.scriptHandlers += it }
         }
-        install(PAGE_GESTURES)
+        install(pageGestures())
         if (!pooled.isIncognito) {
             passwords.formScript()?.let { install(it) }
             for (grant in passwords.allowedLan) {
@@ -2021,7 +2031,7 @@ class BrowserTabManager(
             (() => {
                 if (window !== top || window.__yuukaCanRefresh) return;
                 let down, menu, button;
-                let start, move, end, blocked;
+                let start, moveTime, end, pull;
                 const observe = { capture: true, passive: true };
                 const ownsPull = node => {
                     if (!(node instanceof Element)) return false;
@@ -2034,31 +2044,55 @@ class BrowserTabManager(
                     if ((root || scrollable) && /^(none|contain)$/.test(style.overscrollBehaviorY)) return true;
                     return !root && scrollable && node.clientHeight < window.innerHeight;
                 };
+                const onMove = event => {
+                    if (pull === 'blocked' || !start) return;
+                    if (event.defaultPrevented || start.defaultPrevented || down?.defaultPrevented ||
+                        event.touches.length !== 1 || !window.__yuukaRefreshEnabled) {
+                        pull = 'blocked';
+                        return;
+                    }
+                    if (pull === 'pending') {
+                        const first = start.touches[0], point = event.touches[0];
+                        if (point.clientY - first.clientY <= Math.abs(point.clientX - first.clientX) * 1.5 ||
+                            event.composedPath().some(ownsPull)) {
+                            pull = 'blocked';
+                            return;
+                        }
+                        pull = 'dragging';
+                    }
+                    moveTime = event.timeStamp;
+                    if (event.cancelable) event.preventDefault();
+                };
                 window.addEventListener('touchstart', event => {
                     start = event;
-                    move = end = null;
-                    blocked = !event.isTrusted || event.touches.length !== 1 || window.scrollY > 0 ||
-                        /(^|[.])(x|twitter)[.]com$/.test(location.hostname);
+                    end = null;
+                    pull = !window.__yuukaRefreshEnabled || !event.isTrusted || event.touches.length !== 1 ||
+                        window.scrollY > 0 || /(^|[.])(x|twitter)[.]com$/.test(location.hostname) ? 'blocked' : 'pending';
+                    if (pull === 'pending') window.addEventListener('touchmove', onMove, { passive: false });
                 }, observe);
-                window.addEventListener('touchmove', event => {
-                    if (blocked || !start) return;
-                    if (!move) blocked = event.composedPath().some(ownsPull);
-                    blocked ||= move?.defaultPrevented;
-                    move = event;
+                window.addEventListener('touchend', event => {
+                    end = event;
+                    window.removeEventListener('touchmove', onMove);
                 }, observe);
-                window.addEventListener('touchend', event => { end = event; }, observe);
-                window.addEventListener('touchcancel', () => { blocked = true; }, observe);
-                window.__yuukaCanRefresh = released => {
+                window.addEventListener('touchcancel', () => {
+                    pull = 'blocked';
+                    window.removeEventListener('touchmove', onMove);
+                }, observe);
+                window.__yuukaCanRefresh = (released, elapsed) => {
                     if (!start || (!released && end)) return null;
-                    if (blocked || window.scrollY > 0 || down?.defaultPrevented || start.defaultPrevented ||
-                        move?.defaultPrevented || end?.defaultPrevented) return false;
+                    if (pull === 'blocked' || window.scrollY > 0 || down?.defaultPrevented ||
+                        start.defaultPrevented || end?.defaultPrevented) return false;
                     if (released && !end) return null;
-                    if (end) return !!move && performance.now() - end.timeStamp < 250;
-                    return move ? true : null;
+                    if (released) {
+                        start = end = null;
+                        return pull === 'dragging';
+                    }
+                    if (pull !== 'dragging' || moveTime - start.timeStamp + 1 < elapsed) return null;
+                    return true;
                 };
                 window.addEventListener('pointerdown', event => {
                     down = event;
-                    start = move = end = null;
+                    start = end = null;
                     menu = null;
                     button = event.composedPath().some(node =>
                         node.matches?.('button, [role="button"], input[type="button"], input[type="submit"]'));

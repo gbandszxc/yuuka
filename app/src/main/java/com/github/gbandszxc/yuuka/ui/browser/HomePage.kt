@@ -192,7 +192,7 @@ fun HomePage(
             val compactVertical = maxHeight - top - bottom < neededBottomHeight + brandHeight
             val scroll = if (compactVertical || !state.isCompactWidth) rememberScrollState() else null
             val pull = if (previewImage == null && state.settings.homeSwipeToSearch) {
-                rememberPullFeedback(state.activeTab?.id, 56.dp)
+                rememberPullFeedback(state.activeTab?.id)
             } else null
             Box(
                 Modifier.fillMaxSize()
