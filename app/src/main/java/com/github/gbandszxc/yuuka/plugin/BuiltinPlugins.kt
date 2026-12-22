@@ -2,6 +2,7 @@ package com.github.gbandszxc.yuuka.plugin
 
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import com.github.gbandszxc.yuuka.ai.DevToolsRuntimeJs
 import com.github.gbandszxc.yuuka.browser.SniffedMediaKind
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
@@ -306,6 +307,7 @@ class DevToolsPlugin : YuukaPlugin {
         }
 
         val RUNTIME_JS: String = """
+            ${DevToolsRuntimeJs.NETWORK_BUFFER_INIT_JS}
             (function() {
                 if (window.__yuukaDevToolsInstalled) return;
                 window.__yuukaDevToolsInstalled = true;
@@ -386,12 +388,21 @@ class DevToolsPlugin : YuukaPlugin {
                         lower.indexOf('xml') >= 0 || lower.indexOf('javascript') >= 0 ||
                         lower.indexOf('x-www-form-urlencoded') >= 0;
                 };
+                var recordNetBodies = function(reqBody, respBody) {
+                    try {
+                        if (window.__yuukaDevToolsNet && window.__yuukaDevToolsNet.record) {
+                            return window.__yuukaDevToolsNet.record(reqBody, respBody) || '';
+                        }
+                    } catch (_) {}
+                    return '';
+                };
                 var origFetch = window.fetch;
                 if (typeof origFetch === 'function') {
                     window.fetch = function(input, init) {
                         var start = Date.now();
                         var url = '';
                         var method = 'GET';
+                        var rawReqBody = '';
                         var reqBody = '';
                         try {
                             if (typeof input === 'string') url = input;
@@ -400,7 +411,10 @@ class DevToolsPlugin : YuukaPlugin {
                                 method = input.method || method;
                             } else url = String(input);
                             if (init && init.method) method = String(init.method);
-                            if (init && init.body && typeof init.body === 'string') reqBody = truncateText(init.body, 2048);
+                            if (init && init.body && typeof init.body === 'string') {
+                                rawReqBody = init.body;
+                                reqBody = truncateText(rawReqBody, 2048);
+                            }
                         } catch (_) {}
                         try {
                             url = new URL(url, location.href).href;
@@ -412,7 +426,9 @@ class DevToolsPlugin : YuukaPlugin {
                             try { ct = resp.headers.get('content-type') || ''; } catch (_) {}
                             if (isTextualType(ct) && resp.clone) {
                                 resp.clone().text().then(function(txt) {
+                                    var netId = recordNetBodies(rawReqBody, txt);
                                     emitNetwork({
+                                        netId: netId,
                                         method: method,
                                         url: url,
                                         type: 'fetch',
@@ -423,23 +439,30 @@ class DevToolsPlugin : YuukaPlugin {
                                         responsePreview: truncateText(txt, 4096)
                                     });
                                 }).catch(function() {
+                                    var netId = recordNetBodies(rawReqBody, '');
                                     emitNetwork({
+                                        netId: netId,
                                         method: method, url: url, type: 'fetch', status: resp.status,
                                         durationMs: dur, contentType: ct, requestBody: reqBody, responsePreview: ''
                                     });
                                 });
                             } else {
+                                var netId = recordNetBodies(rawReqBody, '');
                                 emitNetwork({
+                                    netId: netId,
                                     method: method, url: url, type: 'fetch', status: resp.status,
                                     durationMs: dur, contentType: ct, requestBody: reqBody, responsePreview: ''
                                 });
                             }
                             return resp;
                         }).catch(function(err) {
+                            var errText = err && err.message ? err.message : String(err);
+                            var netId = recordNetBodies(rawReqBody, errText);
                             emitNetwork({
+                                netId: netId,
                                 method: method, url: url, type: 'fetch', status: 0,
                                 durationMs: Date.now() - start, contentType: '', requestBody: reqBody,
-                                responsePreview: truncateText(err && err.message ? err.message : String(err), 1024)
+                                responsePreview: truncateText(errText, 1024)
                             });
                             throw err;
                         });
@@ -459,15 +482,22 @@ class DevToolsPlugin : YuukaPlugin {
                     var meta = xhr.__yuukaNetMeta;
                     if (meta) {
                         meta.start = Date.now();
-                        meta.reqBody = typeof body === 'string' ? truncateText(body, 2048) : '';
+                        meta.rawReqBody = typeof body === 'string' ? body : '';
+                        meta.reqBody = meta.rawReqBody ? truncateText(meta.rawReqBody, 2048) : '';
                         xhr.addEventListener('loadend', function() {
                             var ct = '';
                             try { ct = xhr.getResponseHeader('content-type') || ''; } catch (_) {}
+                            var rawResp = '';
                             var preview = '';
                             if (isTextualType(ct) && (!xhr.responseType || xhr.responseType === 'text')) {
-                                try { preview = truncateText(xhr.responseText, 4096); } catch (_) {}
+                                try {
+                                    rawResp = xhr.responseText || '';
+                                    preview = truncateText(rawResp, 4096);
+                                } catch (_) {}
                             }
+                            var netId = recordNetBodies(meta.rawReqBody, rawResp);
                             emitNetwork({
+                                netId: netId,
                                 method: meta.method,
                                 url: meta.url,
                                 type: 'xhr',
@@ -789,6 +819,7 @@ class DevToolsPlugin : YuukaPlugin {
                     }
                 };
             })();
+            ${DevToolsRuntimeJs.AI_EXTENSION_JS}
         """.trimIndent()
     }
 }

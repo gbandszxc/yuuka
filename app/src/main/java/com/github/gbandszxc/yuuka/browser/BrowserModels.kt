@@ -119,6 +119,7 @@ data class DevToolsNetworkEntry(
     val requestBody: String = "",
     val responsePreview: String = "",
     val timestampMs: Long = System.currentTimeMillis(),
+    val inPageId: String = "",
 )
 
 data class PickedElementEvent(

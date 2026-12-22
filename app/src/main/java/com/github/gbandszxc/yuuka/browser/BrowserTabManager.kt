@@ -49,6 +49,7 @@ import com.github.gbandszxc.yuuka.plugin.ReaderPlugin
 import com.github.gbandszxc.yuuka.plugin.SniffedMediaCandidate
 import org.json.JSONObject
 import org.json.JSONTokener
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -58,12 +59,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import java.net.URLEncoder
 import java.io.ByteArrayInputStream
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -152,6 +157,8 @@ class BrowserTabManager(
     private val pickedElementNonce = AtomicLong(0L)
     private val _pickedElement = MutableStateFlow<PickedElementEvent?>(null)
     val pickedElement: StateFlow<PickedElementEvent?> = _pickedElement.asStateFlow()
+
+    private val pendingAiEvals = ConcurrentHashMap<String, CompletableDeferred<String>>()
 
     private val _canReopenClosedTab = MutableStateFlow(false)
     val canReopenClosedTab: StateFlow<Boolean> = _canReopenClosedTab.asStateFlow()
@@ -846,6 +853,71 @@ class BrowserTabManager(
     fun ensureDevToolsInjected(tabId: String) {
         val wv = liveWebViews[tabId]?.webView ?: return
         wv.evaluateJavascript(pluginHost.buildDevToolsDocumentStartJs(), null)
+    }
+
+    suspend fun evaluateDevToolsJs(tabId: String, script: String): String? = withContext(Dispatchers.Main.immediate) {
+        val wv = liveWebViews[tabId]?.webView ?: return@withContext null
+        val wrapped = """
+            (function() {
+                if (!window.__yuukaDevToolsAi || !window.__yuukaDevToolsNet) {
+                    ${pluginHost.buildDevToolsDocumentStartJs()}
+                }
+                return ($script);
+            })()
+        """.trimIndent()
+        suspendCancellableCoroutine { cont ->
+            wv.evaluateJavascript(wrapped) { raw ->
+                if (cont.isActive) cont.resume(raw)
+            }
+        }
+    }
+
+    suspend fun evaluateDevToolsAsync(tabId: String, code: String, timeoutMs: Long = 8000L): String {
+        val safeTimeout = timeoutMs.coerceIn(100L, 30_000L)
+        val token = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<String>()
+        pendingAiEvals[token] = deferred
+        try {
+            val invoked = withContext(Dispatchers.Main.immediate) {
+                val wv = liveWebViews[tabId]?.webView ?: return@withContext false
+                val script = """
+                    (function() {
+                        if (!window.__yuukaDevToolsAi || !window.__yuukaDevToolsNet) {
+                            ${pluginHost.buildDevToolsDocumentStartJs()}
+                        }
+                        if (window.__yuukaDevToolsAi && window.__yuukaDevToolsAi.evalAsync) {
+                            window.__yuukaDevToolsAi.evalAsync(${JSONObject.quote(token)}, ${JSONObject.quote(code)}, $safeTimeout);
+                            return true;
+                        }
+                        return false;
+                    })()
+                """.trimIndent()
+                suspendCancellableCoroutine { cont ->
+                    wv.evaluateJavascript(script) { raw ->
+                        if (cont.isActive) cont.resume(raw == "true")
+                    }
+                }
+            }
+            if (!invoked) {
+                return JSONObject().put("ok", false).put("value", "No active WebView").toString()
+            }
+            return withTimeoutOrNull(safeTimeout + 1500L) { deferred.await() }
+                ?: JSONObject().put("ok", false).put("value", "Evaluation timed out after ${safeTimeout}ms").toString()
+        } finally {
+            pendingAiEvals.remove(token)
+        }
+    }
+
+    fun cookiesForTabUrl(tabId: String, url: String): List<Pair<String, String>> {
+        if (url.isBlank()) return emptyList()
+        val isIncognito = _tabs.value.firstOrNull { it.id == tabId }?.isIncognito ?: return emptyList()
+        val raw = runCatching { activeCookieManager(isIncognito).getCookie(url) }.getOrNull().orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return raw.split(';').mapNotNull { part ->
+            val trimmed = part.trim()
+            val eq = trimmed.indexOf('=')
+            if (eq <= 0) null else trimmed.substring(0, eq).trim() to trimmed.substring(eq + 1)
+        }
     }
 
     fun executeDevToolsConsole(tabId: String, expression: String) {
@@ -1991,6 +2063,7 @@ class BrowserTabManager(
                     contentType = obj.optString("contentType", ""),
                     requestBody = obj.optString("requestBody", ""),
                     responsePreview = obj.optString("responsePreview", ""),
+                    inPageId = obj.optString("netId", ""),
                 ),
             )
         }
@@ -2006,6 +2079,15 @@ class BrowserTabManager(
                     payloadJson = raw,
                 )
             }
+        }
+
+        @JavascriptInterface
+        fun onAiEvalResult(token: String?, json: String?) {
+            if (token.isNullOrBlank()) return
+            pendingAiEvals.remove(token)?.complete(
+                json?.takeIf { it.isNotBlank() }
+                    ?: JSONObject().put("ok", false).put("value", "Empty evaluation result").toString(),
+            )
         }
     }
 

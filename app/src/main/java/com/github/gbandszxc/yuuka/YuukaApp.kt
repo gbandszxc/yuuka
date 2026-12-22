@@ -14,6 +14,8 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.webkit.WebViewFeature
 import androidx.work.await
+import com.github.gbandszxc.yuuka.ai.DevToolsAgentController
+import com.github.gbandszxc.yuuka.ai.OkHttpAiLlmClient
 import com.github.gbandszxc.yuuka.browser.BrowserTabHostCallbacks
 import com.github.gbandszxc.yuuka.browser.BrowserTabManager
 import com.github.gbandszxc.yuuka.browser.DownloadCoordinator
@@ -52,6 +54,7 @@ import com.github.gbandszxc.yuuka.userscript.UserscriptResourceSpec
 import com.github.gbandszxc.yuuka.userscript.UserscriptRunAt
 import com.github.gbandszxc.yuuka.userscript.UserscriptRuntimeBridge
 import com.github.gbandszxc.yuuka.userscript.UserscriptStore
+import com.github.gbandszxc.yuuka.userscript.UserscriptUrlMatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -102,6 +105,12 @@ class YuukaApp : Application() {
         private set
     lateinit var tabManager: BrowserTabManager
         private set
+    val aiLlmClient by lazy { OkHttpAiLlmClient() }
+    lateinit var devToolsAgentController: DevToolsAgentController
+        private set
+
+    @Volatile
+    private var enabledUserscriptsCache: List<InstalledUserscript> = emptyList()
 
     private val _activeWebView = MutableStateFlow<WebView?>(null)
     val activeWebView: StateFlow<WebView?> = _activeWebView.asStateFlow()
@@ -466,6 +475,19 @@ class YuukaApp : Application() {
             userscriptBridge = webViewUserscriptBridge,
             initialAccountId = AccountIds.DEFAULT,
         )
+        devToolsAgentController = DevToolsAgentController(
+            scope = appScope,
+            aiConfigs = repository.aiConfigs,
+            llmClient = aiLlmClient,
+            tabManager = tabManager,
+            pluginHost = pluginHost,
+            matchedUserscriptNamesProvider = { url ->
+                val locale = AppLocale.userscriptLocaleTag(AppLocale.activeLocale(this@YuukaApp))
+                enabledUserscriptsCache
+                    .filter { UserscriptUrlMatcher.matches(it.metadata, url) }
+                    .map { it.metadata.displayName(locale) }
+            },
+        )
         appScope.launch(Dispatchers.Main) {
             repository.notificationAccess.collect {
                 notifications.clearSources(it)
@@ -541,7 +563,9 @@ class YuukaApp : Application() {
                 .flowOn(Dispatchers.Default)
                 .collect { scripts ->
                     val locale = AppLocale.userscriptLocaleTag(AppLocale.activeLocale(this@YuukaApp))
-                    val names = scripts.filter { it.enabled }.associate { it.id to it.toInstalledUserscript().metadata.displayName(locale) }
+                    val enabledScripts = scripts.filter { it.enabled }.map { it.toInstalledUserscript() }
+                    enabledUserscriptsCache = enabledScripts
+                    val names = enabledScripts.associate { it.id to it.metadata.displayName(locale) }
                     val targets = mutableListOf<Pair<String, WebView>>()
                     withContext(Dispatchers.Main.immediate) {
                         notifications.scriptNames = names
@@ -557,6 +581,7 @@ class YuukaApp : Application() {
             repository.activeAccountId.collect { nextId ->
                 if (nextId != lastAccountId) {
                     lastAccountId = nextId
+                    devToolsAgentController.clearAll()
                     mainHandler.post {
                         notifications.clearDownloads()
                         notifications.clearSources()
@@ -596,6 +621,7 @@ class YuukaApp : Application() {
                 val removedIds = previousTabIds - currentIds
                 previousTabIds = currentIds
                 if (removedIds.isNotEmpty()) {
+                    devToolsAgentController.removeTabs(removedIds)
                     removedIds.forEach { removedId ->
                         userscriptRuntimeBridge.clearMenuCommands(removedId)
                     }
