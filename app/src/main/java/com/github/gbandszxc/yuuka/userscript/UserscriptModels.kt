@@ -80,6 +80,15 @@ data class UserscriptMetadata(
         UserscriptMetadataParser.displayName(this, preferredLocaleTag)
 }
 
+data class UserscriptSummary(
+    val metadata: UserscriptMetadata,
+    val enabled: Boolean,
+    val installedAt: Long,
+    val updatedAt: Long,
+) {
+    val id: String get() = metadata.id
+}
+
 data class InstalledUserscript(
     val id: String,
     val metadata: UserscriptMetadata,
@@ -87,7 +96,9 @@ data class InstalledUserscript(
     val enabled: Boolean,
     val installedAt: Long,
     val updatedAt: Long,
-)
+) {
+    fun toSummary() = UserscriptSummary(metadata, enabled, installedAt, updatedAt)
+}
 
 data class CachedUserscriptResource(
     val scriptId: String,

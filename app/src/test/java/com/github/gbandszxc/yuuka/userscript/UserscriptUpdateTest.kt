@@ -33,13 +33,15 @@ class UserscriptUpdateTest {
                 .protocol(Protocol.HTTP_1_1).body(body.toResponseBody()).build()
         }.build()
         val installer = UserscriptInstaller(store, client)
+        val summary = original.toSummary()
         assertEquals("2", installer.checkUpdate(original))
         assertEquals(original, store.current)
-        assertTrue(installer.applyUpdate(original, "2").isFailure)
+        assertTrue(installer.applyUpdate(summary, "2").isFailure)
         assertEquals(original, store.current)
         payload = header("2") + "\nvoid 0;"
-        installer.applyUpdate(original, "2").getOrThrow()
+        installer.applyUpdate(summary, "2").getOrThrow()
         assertEquals("2", store.current.metadata.version)
+        assertEquals(payload, store.current.sourceCode)
         assertEquals(false, store.current.enabled)
         assertEquals(123L, store.current.installedAt)
     }

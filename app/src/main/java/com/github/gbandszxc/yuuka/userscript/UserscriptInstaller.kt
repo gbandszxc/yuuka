@@ -96,7 +96,9 @@ class UserscriptInstaller(
         return meta.version.takeIf { UserscriptMetadataParser.compareVersions(it, script.metadata.version) > 0 }
     }
 
-    suspend fun applyUpdate(script: InstalledUserscript, version: String): Result<InstalledUserscript> = runCatching {
+    suspend fun applyUpdate(summary: UserscriptSummary, version: String): Result<InstalledUserscript> = runCatching {
+        val script = store.getScript(summary.id)?.takeIf { it.toSummary() == summary }
+            ?: throw UserscriptException(UserscriptError.StateChanged)
         val checkUrl = script.metadata.checkUrl ?: throw UserscriptException(UserscriptError.MissingUpdateUrl)
 
         val (resolvedCheckUrl, checkPayload) = resolveAndFetchScript(checkUrl)

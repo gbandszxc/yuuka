@@ -362,7 +362,7 @@ private fun YuukaRootHost(
     val history by remember(app) { app.repository.observeHistory(limit = 500) }.collectAsStateWithLifecycle(emptyList())
     val allUserscripts by remember(app.repository) {
         app.repository.observeUserscriptSummaries()
-            .map { list -> list.map { it.toInstalledUserscript() } }
+            .map { list -> list.map { it.toSummary() } }
             .flowOn(Dispatchers.Default)
     }.collectAsStateWithLifecycle(emptyList())
     val availableVersions by remember(app) { app.repository.observeScriptUpdates() }.collectAsStateWithLifecycle(emptyMap())

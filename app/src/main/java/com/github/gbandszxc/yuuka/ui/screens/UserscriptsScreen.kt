@@ -85,6 +85,7 @@ import com.github.gbandszxc.yuuka.userscript.UserscriptException
 import com.github.gbandszxc.yuuka.userscript.UserscriptInstaller
 import com.github.gbandszxc.yuuka.userscript.UserscriptMetadataParser
 import com.github.gbandszxc.yuuka.userscript.UserscriptPreview
+import com.github.gbandszxc.yuuka.userscript.UserscriptSummary
 import com.github.gbandszxc.yuuka.data.repository.ScriptCheckInterval
 import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
 import kotlinx.coroutines.Dispatchers
@@ -94,13 +95,13 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun UserscriptsScreen(
-    scripts: List<InstalledUserscript>,
+    scripts: List<UserscriptSummary>,
     available: Map<String, String>,
     interval: ScriptCheckInterval,
     onInterval: (ScriptCheckInterval) -> Unit,
     onCheck: suspend (String?) -> Int,
     installer: UserscriptInstaller,
-    onLoadSource: suspend (scriptId: String) -> String? = { null },
+    onLoadSource: suspend (scriptId: String) -> String?,
     onToggleEnabled: suspend (scriptId: String, enabled: Boolean) -> Unit,
     onOpenSource: (String) -> Unit,
     onDeleteScript: suspend (scriptId: String) -> Unit,
@@ -119,8 +120,8 @@ fun UserscriptsScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var installDialogUrl by remember { mutableStateOf<String?>(null) }
     var localInstallPreview by remember { mutableStateOf<UserscriptPreview?>(null) }
-    var pendingDelete by remember { mutableStateOf<InstalledUserscript?>(null) }
-    var editingScript by remember { mutableStateOf<InstalledUserscript?>(null) }
+    var pendingDelete by remember { mutableStateOf<UserscriptSummary?>(null) }
+    var editingScript by remember { mutableStateOf<UserscriptSummary?>(null) }
     var isCheckingAll by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(available) }
     var applying by remember { mutableStateOf(false) }
@@ -746,7 +747,7 @@ fun UserscriptInstallDialog(
 
 @Composable
 private fun UserscriptEditorDialog(
-    script: InstalledUserscript,
+    script: UserscriptSummary,
     installer: UserscriptInstaller,
     onLoadSource: suspend (scriptId: String) -> String?,
     onDismiss: () -> Unit,
@@ -756,16 +757,14 @@ private fun UserscriptEditorDialog(
     val colors = LocalYuukaColors.current
     val localeTag = currentUserscriptLocaleTag()
     val scope = rememberCoroutineScope()
-    var code by remember(script.id) { mutableStateOf(script.sourceCode) }
-    var isLoadingCode by remember(script.id) { mutableStateOf(script.sourceCode.isEmpty()) }
+    var code by remember(script.id) { mutableStateOf("") }
+    var isLoadingCode by remember(script.id) { mutableStateOf(true) }
     var isSaving by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(script.id) {
-        if (code.isEmpty()) {
-            code = onLoadSource(script.id).orEmpty()
-            isLoadingCode = false
-        }
+        code = onLoadSource(script.id).orEmpty()
+        isLoadingCode = false
     }
 
     GlassDialog(

@@ -54,6 +54,7 @@ import com.github.gbandszxc.yuuka.userscript.UserscriptResourceSpec
 import com.github.gbandszxc.yuuka.userscript.UserscriptRunAt
 import com.github.gbandszxc.yuuka.userscript.UserscriptRuntimeBridge
 import com.github.gbandszxc.yuuka.userscript.UserscriptStore
+import com.github.gbandszxc.yuuka.userscript.UserscriptSummary
 import com.github.gbandszxc.yuuka.userscript.UserscriptUrlMatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -110,7 +111,7 @@ class YuukaApp : Application() {
         private set
 
     @Volatile
-    private var enabledUserscriptsCache: List<InstalledUserscript> = emptyList()
+    private var enabledUserscriptsCache: List<UserscriptSummary> = emptyList()
 
     private val _activeWebView = MutableStateFlow<WebView?>(null)
     val activeWebView: StateFlow<WebView?> = _activeWebView.asStateFlow()
@@ -563,7 +564,7 @@ class YuukaApp : Application() {
                 .flowOn(Dispatchers.Default)
                 .collect { scripts ->
                     val locale = AppLocale.userscriptLocaleTag(AppLocale.activeLocale(this@YuukaApp))
-                    val enabledScripts = scripts.filter { it.enabled }.map { it.toInstalledUserscript() }
+                    val enabledScripts = scripts.filter { it.enabled }.map { it.toSummary() }
                     enabledUserscriptsCache = enabledScripts
                     val names = enabledScripts.associate { it.id to it.metadata.displayName(locale) }
                     val targets = mutableListOf<Pair<String, WebView>>()
@@ -838,10 +839,9 @@ class YuukaApp : Application() {
     }
 }
 
-internal fun com.github.gbandszxc.yuuka.data.db.UserscriptSummaryRow.toInstalledUserscript(): InstalledUserscript {
+internal fun com.github.gbandszxc.yuuka.data.db.UserscriptSummaryRow.toSummary(): UserscriptSummary {
     val reparsed = UserscriptMetadataParser.parse(headerSnippet)
-    return InstalledUserscript(
-        id = id,
+    return UserscriptSummary(
         metadata = UserscriptMetadata(
             id = id,
             name = name,
@@ -867,7 +867,6 @@ internal fun com.github.gbandszxc.yuuka.data.db.UserscriptSummaryRow.toInstalled
             noFrames = noFrames,
             metaHeaderText = reparsed?.metaHeaderText.orEmpty(),
         ),
-        sourceCode = "",
         enabled = enabled,
         installedAt = installedAt,
         updatedAt = updatedAt,
