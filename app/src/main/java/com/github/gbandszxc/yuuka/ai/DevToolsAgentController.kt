@@ -29,33 +29,39 @@ class DevToolsAgentController(
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val pendingApprovals = ConcurrentHashMap<String, CompletableDeferred<JsApprovalDecision>>()
 
-    private val _sessions = MutableStateFlow<Map<String, DevToolsChatSessionState>>(emptyMap())
-    val sessions: StateFlow<Map<String, DevToolsChatSessionState>> = _sessions.asStateFlow()
+    private val _tabStates = MutableStateFlow<Map<String, DevToolsTabAiState>>(emptyMap())
+    val tabStates: StateFlow<Map<String, DevToolsTabAiState>> = _tabStates.asStateFlow()
 
     fun sendMessage(tabId: String, rawText: String) {
         val text = rawText.trim()
-        if (text.isEmpty() || activeJobs[tabId]?.isActive == true) return
+        if (text.isEmpty()) return
         val profile = aiConfigs.states.value.activeProfile ?: return
 
-        val existing = _sessions.value[tabId] ?: DevToolsChatSessionState(
-            tabId = tabId,
-            sessionId = UUID.randomUUID().toString().replace("-", ""),
-        )
+        val tabState = ensureTabState(tabId)
+        val existing = tabState.activeSession
         val sessionId = existing.sessionId
+        if (activeJobs[sessionId]?.isActive == true) return
+
         val attachedLabel = existing.attachedElementLabel
         val attachedSelector = existing.attachedElementSelector
         val previousUrl = existing.lastPageUrl
         val priorMessages = existing.messages
+        val now = System.currentTimeMillis()
+        val computedTitle = existing.title.ifBlank {
+            text.lineSequence().firstOrNull().orEmpty().trim().take(80)
+        }
 
         val bridge = createPageBridge(tabId)
         val tools = DevToolsAgentTools(bridge)
 
-        updateSession(tabId, existing) {
+        updateIfSessionMatches(tabId, sessionId) {
             it.copy(
                 running = true,
                 pendingApproval = null,
                 attachedElementLabel = null,
                 attachedElementSelector = null,
+                updatedAt = now,
+                title = computedTitle,
             )
         }
 
@@ -74,6 +80,8 @@ class DevToolsAgentController(
                         messages = seedMessages,
                         lastPageUrl = currentUrl.ifBlank { it.lastPageUrl },
                         running = true,
+                        updatedAt = System.currentTimeMillis(),
+                        title = it.title.ifBlank { computedTitle },
                     )
                 }
 
@@ -83,15 +91,14 @@ class DevToolsAgentController(
                     initialMessages = seedMessages,
                     toolExecutor = tools,
                     approvalModeProvider = {
-                        _sessions.value[tabId]?.takeIf { it.sessionId == sessionId }?.approvalMode
-                            ?: JsApprovalMode.Ask
+                        findSession(tabId, sessionId)?.approvalMode ?: JsApprovalMode.Ask
                     },
                     onRequestJsApproval = { pending ->
                         requestApproval(tabId, sessionId, pending)
                     },
                     onMessagesUpdated = { updated ->
                         updateIfSessionMatches(tabId, sessionId) {
-                            it.copy(messages = updated)
+                            it.copy(messages = updated, updatedAt = System.currentTimeMillis())
                         }
                     },
                     onUsageAdded = { delta ->
@@ -103,14 +110,12 @@ class DevToolsAgentController(
             } catch (e: CancellationException) {
                 throw e
             } finally {
-                pendingApprovals.remove(tabId)?.cancel()
-                updateIfSessionMatches(tabId, sessionId) {
-                    it.copy(running = false, pendingApproval = null)
-                }
-                activeJobs.remove(tabId)
+                pendingApprovals.remove(sessionId)?.cancel()
+                finalizeStopped(tabId, sessionId)
+                activeJobs.remove(sessionId)
             }
         }
-        activeJobs[tabId] = job
+        activeJobs[sessionId] = job
     }
 
     private suspend fun requestApproval(
@@ -118,13 +123,12 @@ class DevToolsAgentController(
         sessionId: String,
         pending: PendingJsApproval,
     ): JsApprovalDecision {
-        val current = _sessions.value[tabId]?.takeIf { it.sessionId == sessionId }
-            ?: return JsApprovalDecision.Deny
+        val current = findSession(tabId, sessionId) ?: return JsApprovalDecision.Deny
         if (current.approvalMode == JsApprovalMode.AutoAllowSession) {
             return JsApprovalDecision.AllowSession
         }
         val deferred = CompletableDeferred<JsApprovalDecision>()
-        pendingApprovals.put(tabId, deferred)?.cancel()
+        pendingApprovals.put(sessionId, deferred)?.cancel()
         updateIfSessionMatches(tabId, sessionId) {
             it.copy(pendingApproval = pending)
         }
@@ -141,43 +145,38 @@ class DevToolsAgentController(
             }
             decision
         } finally {
-            pendingApprovals.remove(tabId, deferred)
+            pendingApprovals.remove(sessionId, deferred)
         }
     }
 
     fun cancelRun(tabId: String) {
-        pendingApprovals.remove(tabId)?.cancel()
-        activeJobs.remove(tabId)?.cancel()
-        _sessions.update { current ->
-            val session = current[tabId] ?: return@update current
-            current + (tabId to session.copy(running = false, pendingApproval = null))
-        }
+        val tabState = _tabStates.value[tabId] ?: return
+        val sessionId = tabState.activeSessionId
+        pendingApprovals.remove(sessionId)?.cancel()
+        activeJobs.remove(sessionId)?.cancel()
+        finalizeStopped(tabId, sessionId)
     }
 
     fun respondToApproval(tabId: String, toolCallId: String, decision: JsApprovalDecision) {
-        val session = _sessions.value[tabId] ?: return
-        if (session.pendingApproval?.toolCallId != toolCallId) return
-        pendingApprovals[tabId]?.complete(decision)
+        val active = _tabStates.value[tabId]?.activeSession ?: return
+        if (active.pendingApproval?.toolCallId != toolCallId) return
+        pendingApprovals[active.sessionId]?.complete(decision)
     }
 
     fun setApprovalMode(tabId: String, mode: JsApprovalMode) {
-        val existing = _sessions.value[tabId] ?: DevToolsChatSessionState(
-            tabId = tabId,
-            sessionId = UUID.randomUUID().toString().replace("-", ""),
-        )
-        updateSession(tabId, existing) { it.copy(approvalMode = mode) }
-        if (mode == JsApprovalMode.AutoAllowSession && existing.pendingApproval != null) {
-            pendingApprovals[tabId]?.complete(JsApprovalDecision.AllowSession)
+        val tabState = ensureTabState(tabId)
+        val active = tabState.activeSession
+        updateIfSessionMatches(tabId, active.sessionId) { it.copy(approvalMode = mode) }
+        if (mode == JsApprovalMode.AutoAllowSession && active.pendingApproval != null) {
+            pendingApprovals[active.sessionId]?.complete(JsApprovalDecision.AllowSession)
         }
     }
 
     fun attachPickedElement(tabId: String, label: String, selector: String) {
         if (selector.isBlank()) return
-        val existing = _sessions.value[tabId] ?: DevToolsChatSessionState(
-            tabId = tabId,
-            sessionId = UUID.randomUUID().toString().replace("-", ""),
-        )
-        updateSession(tabId, existing) {
+        val tabState = ensureTabState(tabId)
+        val active = tabState.activeSession
+        updateIfSessionMatches(tabId, active.sessionId) {
             it.copy(
                 attachedElementLabel = label.ifBlank { selector },
                 attachedElementSelector = selector,
@@ -186,40 +185,96 @@ class DevToolsAgentController(
     }
 
     fun clearAttachedElement(tabId: String) {
-        _sessions.update { current ->
-            val session = current[tabId] ?: return@update current
-            current + (tabId to session.copy(attachedElementLabel = null, attachedElementSelector = null))
+        val active = _tabStates.value[tabId]?.activeSession ?: return
+        updateIfSessionMatches(tabId, active.sessionId) {
+            it.copy(attachedElementLabel = null, attachedElementSelector = null)
         }
     }
 
-    fun clearSession(tabId: String) {
-        pendingApprovals.remove(tabId)?.cancel()
-        activeJobs.remove(tabId)?.cancel()
-        _sessions.update { it - tabId }
+    fun startNewSession(tabId: String) {
+        val current = _tabStates.value[tabId] ?: return
+        val active = current.activeSession
+        if (active.messages.isEmpty() && !active.running) return
+        if (active.running || activeJobs[active.sessionId]?.isActive == true) {
+            pendingApprovals.remove(active.sessionId)?.cancel()
+            activeJobs.remove(active.sessionId)?.cancel()
+        }
+        val nextId = newSessionId()
+        val now = System.currentTimeMillis()
+        _tabStates.update { map ->
+            val state = map[tabId] ?: return@update map
+            map + (tabId to state.startNewSession(nextId, now))
+        }
+    }
+
+    fun selectSession(tabId: String, sessionId: String) {
+        _tabStates.update { map ->
+            val state = map[tabId] ?: return@update map
+            map + (tabId to state.selectSession(sessionId))
+        }
+    }
+
+    fun deleteSession(tabId: String, sessionId: String) {
+        pendingApprovals.remove(sessionId)?.cancel()
+        activeJobs.remove(sessionId)?.cancel()
+        val fallbackId = newSessionId()
+        val now = System.currentTimeMillis()
+        _tabStates.update { map ->
+            val state = map[tabId] ?: return@update map
+            val updated = state.deleteSession(sessionId, fallbackId, now)
+            if (updated == null) map - tabId else map + (tabId to updated)
+        }
     }
 
     fun removeTabs(tabIds: Set<String>) {
         if (tabIds.isEmpty()) return
+        val current = _tabStates.value
         for (id in tabIds) {
-            pendingApprovals.remove(id)?.cancel()
-            activeJobs.remove(id)?.cancel()
+            val state = current[id] ?: continue
+            for (session in state.sessions) {
+                pendingApprovals.remove(session.sessionId)?.cancel()
+                activeJobs.remove(session.sessionId)?.cancel()
+            }
         }
-        _sessions.update { it - tabIds }
+        _tabStates.update { it - tabIds }
     }
 
     fun clearAll() {
-        val ids = (_sessions.value.keys + activeJobs.keys + pendingApprovals.keys).toSet()
+        val ids = _tabStates.value.keys.toSet()
         removeTabs(ids)
+        for (id in pendingApprovals.keys.toList()) {
+            pendingApprovals.remove(id)?.cancel()
+        }
+        for (id in activeJobs.keys.toList()) {
+            activeJobs.remove(id)?.cancel()
+        }
     }
 
-    private fun updateSession(
-        tabId: String,
-        fallback: DevToolsChatSessionState,
-        transform: (DevToolsChatSessionState) -> DevToolsChatSessionState,
-    ) {
-        _sessions.update { current ->
-            val base = current[tabId] ?: fallback
-            current + (tabId to transform(base))
+    private fun ensureTabState(tabId: String): DevToolsTabAiState {
+        var resolved: DevToolsTabAiState? = null
+        val freshId = newSessionId()
+        val now = System.currentTimeMillis()
+        _tabStates.update { map ->
+            val existing = map[tabId]
+            if (existing != null) {
+                resolved = existing
+                map
+            } else {
+                val created = DevToolsTabAiState.initial(tabId, freshId, now)
+                resolved = created
+                map + (tabId to created)
+            }
+        }
+        return requireNotNull(resolved)
+    }
+
+    private fun findSession(tabId: String, sessionId: String): DevToolsChatSessionState? =
+        _tabStates.value[tabId]?.sessions?.firstOrNull { it.sessionId == sessionId }
+
+    private fun finalizeStopped(tabId: String, sessionId: String) {
+        _tabStates.update { map ->
+            val state = map[tabId] ?: return@update map
+            map + (tabId to state.finalizeSessionStopped(sessionId))
         }
     }
 
@@ -228,12 +283,14 @@ class DevToolsAgentController(
         sessionId: String,
         transform: (DevToolsChatSessionState) -> DevToolsChatSessionState,
     ) {
-        _sessions.update { current ->
-            val existing = current[tabId] ?: return@update current
-            if (existing.sessionId != sessionId) return@update current
-            current + (tabId to transform(existing))
+        _tabStates.update { map ->
+            val state = map[tabId] ?: return@update map
+            val updated = state.updateSession(sessionId, transform)
+            if (updated === state) map else map + (tabId to updated)
         }
     }
+
+    private fun newSessionId(): String = UUID.randomUUID().toString().replace("-", "")
 
     private fun createPageBridge(tabId: String): DevToolsPageBridge = object : DevToolsPageBridge {
         override val tabId: String = tabId

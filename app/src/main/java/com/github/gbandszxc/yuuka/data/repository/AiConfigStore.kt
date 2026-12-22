@@ -181,6 +181,22 @@ class AiConfigStore internal constructor(
 
     suspend fun selectActive(id: String, profileId: String?): SyncResult = change(id) { it.selectActive(profileId) }
 
+    suspend fun updateModel(
+        id: String,
+        profileId: String,
+        model: String,
+        selectActive: Boolean = true,
+    ): SyncResult {
+        val trimmed = model.trim()
+        if (trimmed.isEmpty()) {
+            return SyncResult(false, context.getString(R.string.ai_models_required_fields))
+        }
+        return change(id) { vault ->
+            val target = vault.profiles.firstOrNull { it.id == profileId } ?: return@change vault
+            vault.upsert(target.copy(model = trimmed), selectActive = selectActive)
+        }
+    }
+
     private suspend fun change(id: String, edit: (AiProviderVault) -> AiProviderVault): SyncResult = run(id) {
         val currentLocal = localPlain(id)
         val sealed = localSealed(id)

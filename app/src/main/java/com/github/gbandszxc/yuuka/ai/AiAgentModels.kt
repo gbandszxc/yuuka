@@ -108,7 +108,121 @@ data class DevToolsChatSessionState(
     val attachedElementSelector: String? = null,
     val totalUsage: AiUsage = AiUsage(),
     val lastPageUrl: String = "",
-)
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = createdAt,
+    val title: String = "",
+) {
+    val displayTitle: String
+        get() = title.ifBlank {
+            messages.firstOrNull { it is AgentMessage.User }
+                ?.let { (it as AgentMessage.User).text.trim().lineSequence().firstOrNull().orEmpty() }
+                .orEmpty()
+        }
+
+    val turnCount: Int
+        get() = messages.count { it is AgentMessage.User }
+}
+
+data class DevToolsTabAiState(
+    val tabId: String,
+    val activeSessionId: String,
+    val sessions: List<DevToolsChatSessionState>,
+) {
+    val activeSession: DevToolsChatSessionState
+        get() = sessions.firstOrNull { it.sessionId == activeSessionId } ?: sessions.last()
+
+    val historySessions: List<DevToolsChatSessionState>
+        get() = sessions.filter { it.messages.isNotEmpty() }.sortedByDescending { it.updatedAt }
+
+    val hasOtherSavedSessions: Boolean
+        get() = historySessions.any { it.sessionId != activeSession.sessionId }
+
+    fun finalizeSessionStopped(sessionId: String): DevToolsTabAiState =
+        updateSession(sessionId) { session ->
+            val settledMessages = session.messages.map { msg ->
+                if (msg is AgentMessage.Assistant && msg.isStreaming) msg.copy(isStreaming = false) else msg
+            }
+            session.copy(running = false, pendingApproval = null, messages = settledMessages)
+        }
+
+    fun startNewSession(newSessionId: String, now: Long): DevToolsTabAiState {
+        val current = activeSession
+        if (current.messages.isEmpty() && !current.running) return this
+        val stopped = finalizeSessionStopped(current.sessionId)
+        val kept = stopped.sessions.filter { it.sessionId == current.sessionId || it.messages.isNotEmpty() }
+        val trimmed = if (kept.size >= MAX_SESSIONS_PER_TAB) {
+            val evictCount = kept.size - MAX_SESSIONS_PER_TAB + 1
+            val toEvict = kept
+                .sortedBy { it.updatedAt }
+                .take(evictCount)
+                .mapTo(HashSet()) { it.sessionId }
+            kept.filterNot { it.sessionId in toEvict }
+        } else {
+            kept
+        }
+        val fresh = DevToolsChatSessionState(
+            tabId = tabId,
+            sessionId = newSessionId,
+            approvalMode = JsApprovalMode.Ask,
+            createdAt = now,
+            updatedAt = now,
+        )
+        return copy(activeSessionId = newSessionId, sessions = trimmed + fresh)
+    }
+
+    fun selectSession(targetSessionId: String): DevToolsTabAiState {
+        if (sessions.none { it.sessionId == targetSessionId }) return this
+        val kept = sessions.filter { it.sessionId == targetSessionId || it.messages.isNotEmpty() || it.running }
+        return copy(activeSessionId = targetSessionId, sessions = kept)
+    }
+
+    fun deleteSession(targetSessionId: String, fallbackSessionId: String, now: Long): DevToolsTabAiState? {
+        val remaining = sessions.filterNot { it.sessionId == targetSessionId }
+        if (remaining.isEmpty()) return null
+        if (activeSessionId != targetSessionId) {
+            return copy(sessions = remaining)
+        }
+        val nextActive = remaining.maxByOrNull { it.updatedAt }
+            ?: DevToolsChatSessionState(
+                tabId = tabId,
+                sessionId = fallbackSessionId,
+                createdAt = now,
+                updatedAt = now,
+            )
+        return copy(activeSessionId = nextActive.sessionId, sessions = remaining)
+    }
+
+    fun updateSession(
+        sessionId: String,
+        transform: (DevToolsChatSessionState) -> DevToolsChatSessionState,
+    ): DevToolsTabAiState {
+        val index = sessions.indexOfFirst { it.sessionId == sessionId }
+        if (index < 0) return this
+        val updated = transform(sessions[index])
+        if (updated === sessions[index]) return this
+        val next = sessions.toMutableList()
+        next[index] = updated
+        return copy(sessions = next)
+    }
+
+    companion object {
+        const val MAX_SESSIONS_PER_TAB = 20
+
+        fun initial(tabId: String, sessionId: String, now: Long = System.currentTimeMillis()): DevToolsTabAiState {
+            val session = DevToolsChatSessionState(
+                tabId = tabId,
+                sessionId = sessionId,
+                createdAt = now,
+                updatedAt = now,
+            )
+            return DevToolsTabAiState(
+                tabId = tabId,
+                activeSessionId = sessionId,
+                sessions = listOf(session),
+            )
+        }
+    }
+}
 
 class AiHttpException(val statusCode: Int, message: String) : Exception(message)
 
