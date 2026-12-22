@@ -2045,8 +2045,7 @@ class BrowserTabManager(
                     const root = node === document.scrollingElement || node === document.documentElement ||
                         node === document.body;
                     const scrollable = /^(auto|scroll)$/.test(style.overflowY) && node.scrollHeight > node.clientHeight;
-                    if ((root || scrollable) && /^(none|contain)$/.test(style.overscrollBehaviorY)) return true;
-                    return !root && scrollable && node.clientHeight < window.innerHeight;
+                    return (root || scrollable) && /^(none|contain)$/.test(style.overscrollBehaviorY);
                 };
                 const onMove = event => {
                     if (pull === 'blocked' || !start) return;
@@ -2078,6 +2077,7 @@ class BrowserTabManager(
                     pull = 'blocked';
                     if (!window.__yuukaRefreshEnabled || !event.isTrusted || event.touches.length !== 1 ||
                         !(event.target instanceof Element) || window.scrollY > 0 ||
+                        event.composedPath().some(node => node.scrollTop > 0) ||
                         /(^|[.])(x|twitter)[.]com$/.test(location.hostname)) return;
                     pull = 'pending';
                     startTop = event.target.getBoundingClientRect().top;
