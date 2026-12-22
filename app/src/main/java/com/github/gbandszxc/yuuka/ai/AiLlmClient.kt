@@ -4,6 +4,7 @@ import com.github.gbandszxc.yuuka.BuildConfig
 import com.github.gbandszxc.yuuka.data.net.SharedHttp
 import com.github.gbandszxc.yuuka.data.net.SharedHttp.readBodyBytesCapped
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -90,17 +91,8 @@ class OkHttpAiLlmClient(
             return Result.failure(IllegalArgumentException("Model is required"))
         }
         return withContext(Dispatchers.IO) {
-            val url = endpointUrl(profile)
-            val payload = when (profile.protocol) {
-                AiApiProtocol.OpenAiChat -> OpenAiChatProtocol.buildTestRequest(profile)
-                AiApiProtocol.OpenAiResponses -> OpenAiResponsesProtocol.buildTestRequest(profile)
-                AiApiProtocol.Anthropic -> AnthropicProtocol.buildTestRequest(profile)
-            }
-            val request = Request.Builder()
-                .url(url)
-                .applyHeaders(profile, sessionId = "", accept = "application/json")
-                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
-                .build()
+            val testSessionId = "test_${UUID.randomUUID().toString().replace("-", "")}"
+            val request = buildTestRequest(profile, testSessionId)
             val call = probeClient.newCall(request)
             val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) call.cancel() }
             val startedNs = System.nanoTime()
@@ -133,11 +125,7 @@ class OkHttpAiLlmClient(
             return Result.failure(IllegalArgumentException("Base URL is required"))
         }
         return withContext(Dispatchers.IO) {
-            val request = Request.Builder()
-                .url(AiEndpoints.modelsUrl(profile))
-                .applyHeaders(profile, sessionId = "", accept = "application/json")
-                .get()
-                .build()
+            val request = buildModelsRequest(profile)
             val call = probeClient.newCall(request)
             val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) call.cancel() }
             try {
@@ -192,37 +180,14 @@ class OkHttpAiLlmClient(
         includeStreamOptions: Boolean,
         onEvent: suspend (StreamEvent) -> Unit,
     ) {
-        val url = endpointUrl(profile)
-        val payload = when (profile.protocol) {
-            AiApiProtocol.OpenAiChat -> OpenAiChatProtocol.buildRequest(
-                profile = profile,
-                sessionId = sessionId,
-                systemPrompt = systemPrompt,
-                tools = tools,
-                messages = messages,
-                includeStreamOptions = includeStreamOptions,
-            )
-            AiApiProtocol.OpenAiResponses -> OpenAiResponsesProtocol.buildRequest(
-                profile = profile,
-                sessionId = sessionId,
-                systemPrompt = systemPrompt,
-                tools = tools,
-                messages = messages,
-            )
-            AiApiProtocol.Anthropic -> AnthropicProtocol.buildRequest(
-                profile = profile,
-                sessionId = sessionId,
-                systemPrompt = systemPrompt,
-                tools = tools,
-                messages = messages,
-            )
-        }
-
-        val request = Request.Builder()
-            .url(url)
-            .applyHeaders(profile, sessionId, accept = "text/event-stream, application/json")
-            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
-            .build()
+        val request = buildStreamRequest(
+            profile = profile,
+            sessionId = sessionId,
+            systemPrompt = systemPrompt,
+            tools = tools,
+            messages = messages,
+            includeStreamOptions = includeStreamOptions,
+        )
 
         val call = streamClient.newCall(request)
         val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) call.cancel() }
@@ -319,6 +284,72 @@ class OkHttpAiLlmClient(
         }
     }
 
+    internal fun buildStreamRequest(
+        profile: AiProviderProfile,
+        sessionId: String,
+        systemPrompt: String,
+        tools: List<ToolSpec>,
+        messages: List<AgentMessage>,
+        includeStreamOptions: Boolean = true,
+    ): Request {
+        val url = endpointUrl(profile)
+        val payload = when (profile.protocol) {
+            AiApiProtocol.OpenAiChat -> OpenAiChatProtocol.buildRequest(
+                profile = profile,
+                sessionId = sessionId,
+                systemPrompt = systemPrompt,
+                tools = tools,
+                messages = messages,
+                includeStreamOptions = includeStreamOptions,
+            )
+            AiApiProtocol.OpenAiResponses -> OpenAiResponsesProtocol.buildRequest(
+                profile = profile,
+                sessionId = sessionId,
+                systemPrompt = systemPrompt,
+                tools = tools,
+                messages = messages,
+            )
+            AiApiProtocol.Anthropic -> AnthropicProtocol.buildRequest(
+                profile = profile,
+                sessionId = sessionId,
+                systemPrompt = systemPrompt,
+                tools = tools,
+                messages = messages,
+            )
+        }
+        return Request.Builder()
+            .url(url)
+            .applyHeaders(profile, sessionId, accept = "text/event-stream, application/json")
+            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+    }
+
+    internal fun buildTestRequest(profile: AiProviderProfile, sessionId: String): Request {
+        val url = endpointUrl(profile)
+        val payload = when (profile.protocol) {
+            AiApiProtocol.OpenAiChat -> OpenAiChatProtocol.buildTestRequest(profile)
+            AiApiProtocol.OpenAiResponses -> OpenAiResponsesProtocol.buildTestRequest(profile)
+            AiApiProtocol.Anthropic -> AnthropicProtocol.buildTestRequest(profile)
+        }
+        return Request.Builder()
+            .url(url)
+            .applyHeaders(profile, sessionId = sessionId, accept = "application/json")
+            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+    }
+
+    internal fun buildModelsRequest(profile: AiProviderProfile): Request =
+        Request.Builder()
+            .url(AiEndpoints.modelsUrl(profile))
+            .applyHeaders(
+                profile = profile,
+                sessionId = "",
+                accept = "application/json",
+                preferBearerForOpenCode = true,
+            )
+            .get()
+            .build()
+
     private fun endpointUrl(profile: AiProviderProfile): String = when (profile.protocol) {
         AiApiProtocol.OpenAiChat -> AiEndpoints.chatCompletionsUrl(profile.baseUrl)
         AiApiProtocol.OpenAiResponses -> AiEndpoints.responsesUrl(profile.baseUrl)
@@ -329,23 +360,28 @@ class OkHttpAiLlmClient(
         profile: AiProviderProfile,
         sessionId: String,
         accept: String,
+        preferBearerForOpenCode: Boolean = false,
     ): Request.Builder {
-        // OpenCode Go rejects generic HTTP client User-Agent values and tracks prompt cache routing via x-opencode-session.
+        // OpenCode Go rejects generic HTTP client User-Agent values and requires x-opencode-session on inference requests.
+        val isOpenCode = AiEndpoints.isOpenCodeEndpoint(profile)
         header("User-Agent", userAgent)
         header("Accept", accept)
-        if (AiEndpoints.isOpenCodeEndpoint(profile) && sessionId.isNotBlank()) {
-            header("x-opencode-session", "ses_$sessionId")
+        if (isOpenCode) {
+            header("x-opencode-session", formatOpenCodeSessionHeader(sessionId))
         }
-        when (profile.protocol) {
-            AiApiProtocol.Anthropic -> {
+        when {
+            preferBearerForOpenCode && isOpenCode -> {
+                if (profile.apiKey.isNotBlank()) {
+                    header("Authorization", "Bearer ${profile.apiKey}")
+                }
+            }
+            profile.protocol == AiApiProtocol.Anthropic -> {
                 if (profile.apiKey.isNotBlank()) {
                     header("x-api-key", profile.apiKey)
                 }
                 header("anthropic-version", AnthropicProtocol.ANTHROPIC_VERSION)
             }
-            AiApiProtocol.OpenAiChat,
-            AiApiProtocol.OpenAiResponses,
-            -> {
+            else -> {
                 if (profile.apiKey.isNotBlank()) {
                     header("Authorization", "Bearer ${profile.apiKey}")
                 }
@@ -380,4 +416,9 @@ class OkHttpAiLlmClient(
         const val MAX_MODELS_BYTES = 2L * 1024L * 1024L
         const val MAX_NON_STREAM_BYTES = 4L * 1024L * 1024L
     }
+}
+
+internal fun formatOpenCodeSessionHeader(sessionId: String): String {
+    val clean = sessionId.trim().removePrefix("ses_")
+    return "ses_${clean.ifEmpty { UUID.randomUUID().toString().replace("-", "") }}"
 }

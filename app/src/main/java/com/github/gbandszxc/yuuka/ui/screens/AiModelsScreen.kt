@@ -3,7 +3,6 @@ package com.github.gbandszxc.yuuka.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -32,7 +30,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -85,15 +84,11 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 import java.util.UUID
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private enum class MasterDialogMode { Create, Unlock }
-
-private sealed interface ConnectionTestState {
-    data class Success(val detail: String) : ConnectionTestState
-    data class Failure(val message: String) : ConnectionTestState
-}
 
 @Composable
 fun AiModelsScreen(
@@ -519,12 +514,27 @@ private fun AiProfileEditorDialog(
     var model by remember(initial) { mutableStateOf(initial?.model ?: defaultPreset.defaultModel) }
     var extraParamsJson by remember(initial) { mutableStateOf(initial?.extraParamsJson.orEmpty()) }
     var fetchedModels by remember(initial) { mutableStateOf<List<String>>(emptyList()) }
+    var showPresetPicker by remember(initial) { mutableStateOf(false) }
     var showModelPicker by remember(initial) { mutableStateOf(false) }
     var fetchingModels by remember(initial) { mutableStateOf(false) }
     var testing by remember(initial) { mutableStateOf(false) }
     var saving by remember(initial) { mutableStateOf(false) }
-    var testState by remember(initial) { mutableStateOf<ConnectionTestState?>(null) }
     var formError by remember(initial) { mutableStateOf<String?>(null) }
+    var dialogToast by remember(initial) { mutableStateOf<String?>(null) }
+    var dialogToastVersion by remember(initial) { mutableIntStateOf(0) }
+    var dialogToastDurationMs by remember(initial) { mutableStateOf(3200L) }
+
+    fun showDialogToast(message: String, isError: Boolean = false) {
+        dialogToast = message
+        dialogToastDurationMs = if (isError) 4800L else 3200L
+        dialogToastVersion++
+    }
+
+    LaunchedEffect(dialogToastVersion) {
+        if (dialogToastVersion == 0) return@LaunchedEffect
+        delay(dialogToastDurationMs)
+        dialogToast = null
+    }
 
     val activePreset = remember(presetId) { AiProviderPresets.byId(presetId) }
     val protocolLabels = mapOf(
@@ -573,7 +583,6 @@ private fun AiProfileEditorDialog(
             model = preset.defaultModel
         }
         fetchedModels = emptyList()
-        testState = null
         formError = null
     }
 
@@ -588,12 +597,16 @@ private fun AiProfileEditorDialog(
             result.onSuccess { list ->
                 fetchedModels = list
                 if (list.isEmpty()) {
-                    formError = context.getString(R.string.ai_models_no_models_found)
+                    val msg = context.getString(R.string.ai_models_no_models_found)
+                    formError = msg
+                    showDialogToast(msg, isError = true)
                 } else {
                     showModelPicker = true
                 }
             }.onFailure { err ->
-                formError = err.message ?: context.getString(R.string.ai_models_no_models_found)
+                val msg = err.message ?: context.getString(R.string.ai_models_no_models_found)
+                formError = msg
+                showDialogToast(msg, isError = true)
             }
         }
     }
@@ -601,15 +614,18 @@ private fun AiProfileEditorDialog(
     fun runConnectionTest() {
         if (!canTest) return
         testing = true
-        testState = null
         formError = null
         val draft = buildDraftProfile()
         scope.launch {
             val result = llmClient.testConnection(draft)
             testing = false
-            testState = result.fold(
-                onSuccess = { ConnectionTestState.Success(it) },
-                onFailure = { ConnectionTestState.Failure(it.message ?: it.javaClass.simpleName) },
+            result.fold(
+                onSuccess = { detail ->
+                    showDialogToast(context.getString(R.string.ai_models_test_ok, detail))
+                },
+                onFailure = { err ->
+                    showDialogToast(err.message ?: err.javaClass.simpleName, isError = true)
+                },
             )
         }
     }
@@ -617,15 +633,21 @@ private fun AiProfileEditorDialog(
     fun submitSave() {
         if (saving) return
         if (!urlValid) {
-            formError = context.getString(R.string.ai_models_invalid_url)
+            val msg = context.getString(R.string.ai_models_invalid_url)
+            formError = msg
+            showDialogToast(msg, isError = true)
             return
         }
         if (model.isBlank() || (effectiveApiKey.isEmpty() && !isEditing)) {
-            formError = context.getString(R.string.ai_models_required_fields)
+            val msg = context.getString(R.string.ai_models_required_fields)
+            formError = msg
+            showDialogToast(msg, isError = true)
             return
         }
         if (!extraParamsValid) {
-            formError = context.getString(R.string.ai_models_extra_params_invalid)
+            val msg = context.getString(R.string.ai_models_extra_params_invalid)
+            formError = msg
+            showDialogToast(msg, isError = true)
             return
         }
         saving = true
@@ -636,6 +658,9 @@ private fun AiProfileEditorDialog(
             saving = false
             if (!result.success) {
                 formError = result.message
+                if (result.message.isNotBlank()) {
+                    showDialogToast(result.message, isError = true)
+                }
             }
         }
     }
@@ -646,6 +671,7 @@ private fun AiProfileEditorDialog(
         secure = true,
         disableAutofill = true,
         maxWidth = 520.dp,
+        toastMessage = dialogToast,
     ) {
         Text(
             text = stringResource(if (isEditing) R.string.ai_models_edit else R.string.ai_models_add),
@@ -664,20 +690,34 @@ private fun AiProfileEditorDialog(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs)) {
                 FieldLabel(stringResource(R.string.ai_models_preset))
+                val activePresetLabel = if (activePreset.id == "custom") customPresetLabel else activePreset.displayName
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(YuukaShapes.control)
+                        .background(colors.surfaceSunken)
+                        .border(0.75.dp, colors.divider, YuukaShapes.control)
+                        .clickable(role = Role.Button) { showPresetPicker = true }
+                        .padding(horizontal = YuukaSpacing.md, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
                 ) {
-                    AiProviderPresets.all.forEach { preset ->
-                        val label = if (preset.id == "custom") customPresetLabel else preset.displayName
-                        SelectableChip(
-                            label = label,
-                            selected = preset.id == presetId,
-                            onClick = { applyPreset(preset) },
-                        )
-                    }
+                    Text(
+                        text = activePresetLabel,
+                        color = colors.textPrimary,
+                        style = YuukaType.body,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ValueChip(text = protocolLabel(activePreset.protocol))
+                    Icon(
+                        imageVector = YuukaIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
 
@@ -703,7 +743,6 @@ private fun AiProfileEditorDialog(
                     labelOf = protocolLabels::getValue,
                     onSelect = {
                         protocol = it
-                        testState = null
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -715,7 +754,6 @@ private fun AiProfileEditorDialog(
                     value = baseUrl,
                     onValueChange = {
                         baseUrl = it
-                        testState = null
                         formError = null
                     },
                     placeholder = stringResource(R.string.ai_models_base_url_placeholder),
@@ -740,7 +778,6 @@ private fun AiProfileEditorDialog(
                     value = apiKeyInput,
                     onValueChange = {
                         apiKeyInput = it
-                        testState = null
                         formError = null
                     },
                     placeholder = stringResource(
@@ -762,6 +799,20 @@ private fun AiProfileEditorDialog(
                     FieldLabel(
                         text = stringResource(R.string.ai_models_model),
                         modifier = Modifier.weight(1f),
+                    )
+                    GlassButton(
+                        text = stringResource(R.string.ai_models_pick_model),
+                        onClick = {
+                            if (quickModels.isNotEmpty()) {
+                                showModelPicker = true
+                            } else {
+                                fetchAvailableModels()
+                            }
+                        },
+                        tone = GlassButtonTone.Tonal,
+                        enabled = quickModels.isNotEmpty() || canFetch,
+                        leadingIcon = YuukaIcons.Search,
+                        compact = true,
                     )
                     if (fetchingModels) {
                         CircularProgressIndicator(
@@ -786,41 +837,12 @@ private fun AiProfileEditorDialog(
                     value = model,
                     onValueChange = {
                         model = it
-                        testState = null
                         formError = null
                     },
                     placeholder = stringResource(R.string.ai_models_model_placeholder),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (quickModels.isNotEmpty() || fetchedModels.isNotEmpty()) {
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-                    ) {
-                        if (fetchedModels.isNotEmpty()) {
-                            item(key = "__picker__") {
-                                SelectableChip(
-                                    label = stringResource(R.string.ai_models_pick_model),
-                                    selected = false,
-                                    leadingIcon = YuukaIcons.Search,
-                                    onClick = { showModelPicker = true },
-                                )
-                            }
-                        }
-                        items(quickModels, key = { "model:$it" }) { item ->
-                            SelectableChip(
-                                label = item,
-                                selected = model.trim() == item,
-                                onClick = {
-                                    model = item
-                                    testState = null
-                                    formError = null
-                                },
-                            )
-                        }
-                    }
-                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs)) {
@@ -844,10 +866,6 @@ private fun AiProfileEditorDialog(
                         style = YuukaType.caption,
                     )
                 }
-            }
-
-            if (testing || testState != null) {
-                ConnectionTestPill(testing = testing, state = testState)
             }
 
             if (!formError.isNullOrBlank()) {
@@ -882,13 +900,28 @@ private fun AiProfileEditorDialog(
         )
     }
 
+    if (showPresetPicker) {
+        AiPresetPickerDialog(
+            selectedPresetId = presetId,
+            customPresetLabel = customPresetLabel,
+            onSelect = { chosen ->
+                applyPreset(chosen)
+                showPresetPicker = false
+            },
+            onDismiss = { showPresetPicker = false },
+        )
+    }
+
     if (showModelPicker) {
         AiModelPickerDialog(
-            models = fetchedModels,
+            models = quickModels,
             selectedModel = model.trim(),
+            fetching = fetchingModels,
+            canFetch = canFetch,
+            toastMessage = dialogToast,
+            onRefresh = ::fetchAvailableModels,
             onSelect = { chosen ->
                 model = chosen
-                testState = null
                 formError = null
                 showModelPicker = false
             },
@@ -898,67 +931,73 @@ private fun AiProfileEditorDialog(
 }
 
 @Composable
-private fun ConnectionTestPill(
-    testing: Boolean,
-    state: ConnectionTestState?,
+private fun AiPresetPickerDialog(
+    selectedPresetId: String,
+    customPresetLabel: String,
+    onSelect: (AiProviderPreset) -> Unit,
+    onDismiss: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
-    val bg: Color
-    val fg: Color
-    val text: String
-    when {
-        testing -> {
-            bg = colors.accentSoft
-            fg = colors.accent
-            text = stringResource(R.string.ai_models_testing)
-        }
-        state is ConnectionTestState.Success -> {
-            bg = colors.success.copy(alpha = 0.14f)
-            fg = colors.success
-            text = stringResource(R.string.ai_models_test_ok, state.detail)
-        }
-        state is ConnectionTestState.Failure -> {
-            bg = colors.dangerSoft
-            fg = colors.danger
-            text = state.message
-        }
-        else -> return
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(YuukaShapes.control)
-            .background(bg)
-            .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+    GlassDialog(
+        visible = true,
+        onDismissRequest = onDismiss,
+        maxWidth = 480.dp,
     ) {
-        when {
-            testing -> CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
-                strokeWidth = 2.dp,
-                color = fg,
-            )
-            state is ConnectionTestState.Success -> Icon(
-                imageVector = YuukaIcons.Check,
-                contentDescription = null,
-                tint = fg,
-                modifier = Modifier.size(16.dp),
-            )
-            else -> Icon(
-                imageVector = YuukaIcons.Close,
-                contentDescription = null,
-                tint = fg,
-                modifier = Modifier.size(16.dp),
-            )
-        }
         Text(
-            text = text,
-            color = fg,
-            style = YuukaType.caption,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
+            text = stringResource(R.string.ai_models_preset),
+            color = colors.textPrimary,
+            style = YuukaType.headline,
+        )
+
+        Spacer(Modifier.height(YuukaSpacing.md))
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp),
+        ) {
+            items(AiProviderPresets.all, key = { it.id }) { preset ->
+                val selected = preset.id == selectedPresetId
+                val label = if (preset.id == "custom") customPresetLabel else preset.displayName
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 52.dp)
+                        .clip(YuukaShapes.control)
+                        .clickable(role = Role.RadioButton) { onSelect(preset) }
+                        .padding(horizontal = YuukaSpacing.sm, vertical = YuukaSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                ) {
+                    Text(
+                        text = label,
+                        color = if (selected) colors.accent else colors.textPrimary,
+                        style = YuukaType.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ValueChip(text = protocolLabel(preset.protocol))
+                    if (selected) {
+                        Icon(
+                            imageVector = YuukaIcons.Check,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
+            }
+        }
+
+        Spacer(Modifier.height(YuukaSpacing.lg))
+
+        GlassButton(
+            text = stringResource(R.string.common_close),
+            onClick = onDismiss,
+            tone = GlassButtonTone.Tonal,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -967,6 +1006,10 @@ private fun ConnectionTestPill(
 private fun AiModelPickerDialog(
     models: List<String>,
     selectedModel: String,
+    fetching: Boolean,
+    canFetch: Boolean,
+    toastMessage: String?,
+    onRefresh: () -> Unit,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -982,12 +1025,38 @@ private fun AiModelPickerDialog(
         visible = true,
         onDismissRequest = onDismiss,
         maxWidth = 480.dp,
+        toastMessage = toastMessage,
     ) {
-        Text(
-            text = stringResource(R.string.ai_models_pick_model),
-            color = colors.textPrimary,
-            style = YuukaType.headline,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+        ) {
+            Text(
+                text = stringResource(R.string.ai_models_pick_model),
+                color = colors.textPrimary,
+                style = YuukaType.headline,
+                modifier = Modifier.weight(1f),
+            )
+            if (fetching) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = colors.accent,
+                )
+            }
+            GlassButton(
+                text = stringResource(
+                    if (fetching) R.string.ai_models_fetching_models
+                    else R.string.ai_models_fetch_models,
+                ),
+                onClick = onRefresh,
+                tone = GlassButtonTone.Tonal,
+                enabled = canFetch,
+                leadingIcon = if (fetching) null else YuukaIcons.Refresh,
+                compact = true,
+            )
+        }
 
         Spacer(Modifier.height(YuukaSpacing.md))
 
@@ -1214,52 +1283,6 @@ private fun FieldLabel(
         style = YuukaType.label,
         modifier = modifier,
     )
-}
-
-@Composable
-private fun SelectableChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    leadingIcon: ImageVector? = null,
-) {
-    val colors = LocalYuukaColors.current
-    Box(
-        modifier = Modifier
-            .defaultMinSize(minHeight = 48.dp)
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            modifier = Modifier
-                .clip(YuukaShapes.pill)
-                .background(if (selected) colors.accentSoft else colors.surfaceElevated)
-                .border(
-                    0.75.dp,
-                    if (selected) colors.accent else colors.divider,
-                    YuukaShapes.pill,
-                )
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-        ) {
-            if (leadingIcon != null) {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    tint = if (selected) colors.accent else colors.textSecondary,
-                    modifier = Modifier.size(14.dp),
-                )
-            }
-            Text(
-                text = label,
-                color = if (selected) colors.accent else colors.textSecondary,
-                style = YuukaType.caption,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
 }
 
 @Composable

@@ -529,4 +529,71 @@ class AiProtocolsAndLoopTest {
         }
         assertNull(DevToolsAgentPrompts.loadGuide("nonexistent"))
     }
+
+    @Test
+    fun openCodeRequestsAlwaysIncludeSessionHeaderAndCustomUserAgent() {
+        val client = OkHttpAiLlmClient(userAgent = "Yuuka-DevTools/test")
+        val openCodeOpenAi = AiProviderProfile(
+            id = "oc-1",
+            presetId = "opencode_go_openai",
+            name = "OpenCode Go",
+            protocol = AiApiProtocol.OpenAiChat,
+            baseUrl = "https://opencode.ai/inference/go/openai/v1",
+            apiKey = "oc_sk_test",
+            model = "kimi-k3",
+        )
+        val openCodeAnthropic = openCodeOpenAi.copy(
+            id = "oc-2",
+            presetId = "opencode_go_anthropic",
+            protocol = AiApiProtocol.Anthropic,
+            baseUrl = "https://opencode.ai/inference/go/anthropic",
+            model = "qwen3.8-flash",
+        )
+        val customOpenCode = openCodeOpenAi.copy(
+            id = "oc-3",
+            presetId = "custom",
+            baseUrl = "https://opencode.ai/inference/openai/v1",
+        )
+        val deepSeek = openCodeOpenAi.copy(
+            id = "ds-1",
+            presetId = "deepseek",
+            baseUrl = "https://api.deepseek.com/v1",
+            model = "deepseek-chat",
+        )
+
+        for (profile in listOf(openCodeOpenAi, openCodeAnthropic, customOpenCode)) {
+            val testReq = client.buildTestRequest(profile, sessionId = "")
+            assertEquals("Yuuka-DevTools/test", testReq.header("User-Agent"))
+            val testSession = testReq.header("x-opencode-session")
+            assertNotNull(testSession)
+            assertTrue(testSession.startsWith("ses_") && testSession.length > 4)
+
+            val streamReq = client.buildStreamRequest(
+                profile = profile,
+                sessionId = "ses_stable123",
+                systemPrompt = "sys",
+                tools = emptyList(),
+                messages = listOf(AgentMessage.User("u1", "hi")),
+            )
+            assertEquals("Yuuka-DevTools/test", streamReq.header("User-Agent"))
+            assertEquals("ses_stable123", streamReq.header("x-opencode-session"))
+        }
+
+        val modelsReq = client.buildModelsRequest(openCodeAnthropic)
+        assertEquals("https://opencode.ai/inference/go/v1/models", modelsReq.url.toString())
+        assertEquals("Bearer oc_sk_test", modelsReq.header("Authorization"))
+        assertNull(modelsReq.header("x-api-key"))
+        assertTrue(modelsReq.header("x-opencode-session").orEmpty().startsWith("ses_"))
+
+        assertNull(client.buildTestRequest(deepSeek, sessionId = "s1").header("x-opencode-session"))
+        assertNull(
+            client.buildStreamRequest(
+                profile = deepSeek,
+                sessionId = "s1",
+                systemPrompt = "sys",
+                tools = emptyList(),
+                messages = listOf(AgentMessage.User("u1", "hi")),
+            ).header("x-opencode-session"),
+        )
+    }
 }

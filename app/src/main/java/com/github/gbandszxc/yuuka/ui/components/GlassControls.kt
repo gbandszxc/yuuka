@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -1082,6 +1083,7 @@ fun GlassDialog(
     secure: Boolean = false,
     disableAutofill: Boolean = secure,
     maxWidth: Dp = 460.dp,
+    toastMessage: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (!visible) return
@@ -1130,6 +1132,13 @@ fun GlassDialog(
                     )
                     .padding(YuukaSpacing.xl),
                 content = content,
+            )
+            GlassToastPill(
+                message = toastMessage,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
     }
