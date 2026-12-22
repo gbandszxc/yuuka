@@ -168,10 +168,16 @@ class BackupManager internal constructor(
         if (!manual) repo.applyBackup(combined.accounts, local.accounts, parts - Tabs)
         meta.upsert(RegistryMetaEntity(config.endpoint(), next.generation))
         var vaultPending = false
-        if (!manual) for (account in combined.active) {
+        for (account in combined.active) {
             try {
-                repo.passwords.sync(account.record.id, config)
-                repo.aiConfigs.sync(account.record.id, config)
+                if (!repo.passwords.sync(account.record.id, config).success) vaultPending = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                vaultPending = true
+            }
+            try {
+                if (!repo.aiConfigs.sync(account.record.id, config).success) vaultPending = true
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -197,7 +203,11 @@ class BackupManager internal constructor(
         }
         val file = File.createTempFile("export-", ".zip", context.cacheDir)
         try {
-            val bundle = BackupBundle(System.currentTimeMillis(), device, repo.backupAccounts(parts))
+            val bundle = BackupBundle(
+                System.currentTimeMillis(),
+                device,
+                repo.backupAccounts(parts, aiFallbackPassword = password.takeIf { includeVault }),
+            )
             BackupArchive.write(file, bundle, password)
             requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { output ->
                 file.inputStream().use { it.copyTo(output) }
@@ -318,7 +328,7 @@ class BackupManager internal constructor(
                 val newBundle = BackupBundle(System.currentTimeMillis(), device, accounts.values.toList())
                 publish(config, index, newBundle, currentPassword.takeIf { head.encrypted }, manual = true, reset = true)
             } else index
-            repo.applyBackup(updates, local, parts)
+            repo.applyBackup(updates, local, parts, aiUnlockPassword = preview.password)
             val complete = bundle.active.all {
                 it.record.id in accountIds && (it.parts intersect standardParts).all(parts::contains)
             }
@@ -329,7 +339,7 @@ class BackupManager internal constructor(
             }
             result(requireNotNull(repo.backupConfig().get()), R.string.snapshot_restored)
         } else {
-            repo.applyBackup(updates, local, parts)
+            repo.applyBackup(updates, local, parts, aiUnlockPassword = preview.password)
             if (replace && parts.any { it in standardParts }) {
                 repo.getResolvedWebDavCredentials()?.let {
                     meta.upsert(RegistryMetaEntity(it.endpoint(), LOCAL_RESTORE))

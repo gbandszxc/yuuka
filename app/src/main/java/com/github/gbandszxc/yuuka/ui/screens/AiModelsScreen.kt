@@ -88,7 +88,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-private enum class MasterDialogMode { Create, Unlock }
+internal enum class AiMasterDialogMode { Create, Unlock }
 
 @Composable
 fun AiModelsScreen(
@@ -108,7 +108,7 @@ fun AiModelsScreen(
     var showEditor by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<AiProviderProfile?>(null) }
     var pendingDelete by remember { mutableStateOf<AiProviderProfile?>(null) }
-    var masterDialogMode by remember { mutableStateOf<MasterDialogMode?>(null) }
+    var masterDialogMode by remember { mutableStateOf<AiMasterDialogMode?>(null) }
     var syncBusy by remember { mutableStateOf(false) }
 
     fun openAddEditor() {
@@ -124,7 +124,7 @@ fun AiModelsScreen(
     fun triggerCloudSync() {
         if (syncBusy) return
         if (state.syncLocked && !webDavConfigured) {
-            masterDialogMode = MasterDialogMode.Unlock
+            masterDialogMode = AiMasterDialogMode.Unlock
             return
         }
         if (!webDavConfigured) {
@@ -141,9 +141,9 @@ fun AiModelsScreen(
                 AiCloudPrepareResult.AutoSynced ->
                     onShowToast(context.getString(R.string.ai_models_sync_synced_toast))
                 AiCloudPrepareResult.NeedsCreate ->
-                    masterDialogMode = MasterDialogMode.Create
+                    masterDialogMode = AiMasterDialogMode.Create
                 AiCloudPrepareResult.NeedsUnlock ->
-                    masterDialogMode = MasterDialogMode.Unlock
+                    masterDialogMode = AiMasterDialogMode.Unlock
                 is AiCloudPrepareResult.Error ->
                     onShowToast(result.message)
             }
@@ -263,11 +263,11 @@ fun AiModelsScreen(
                 val result = aiConfigs.unlockOrCreateCloudSync(
                     id = state.account,
                     master = master,
-                    create = mode == MasterDialogMode.Create,
+                    create = mode == AiMasterDialogMode.Create,
                 )
                 if (result.success) {
                     masterDialogMode = null
-                    val toastRes = if (mode == MasterDialogMode.Create) {
+                    val toastRes = if (mode == AiMasterDialogMode.Create) {
                         R.string.ai_models_sync_enabled_toast
                     } else {
                         R.string.ai_models_sync_unlocked_toast
@@ -1127,15 +1127,15 @@ private fun AiModelPickerDialog(
 }
 
 @Composable
-private fun AiMasterPasswordDialog(
-    mode: MasterDialogMode,
+internal fun AiMasterPasswordDialog(
+    mode: AiMasterDialogMode,
     onSubmit: suspend (String) -> SyncResult,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
-    val isCreate = mode == MasterDialogMode.Create
+    val isCreate = mode == AiMasterDialogMode.Create
 
     var master by remember(mode) { mutableStateOf("") }
     var repeat by remember(mode) { mutableStateOf("") }

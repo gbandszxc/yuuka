@@ -894,6 +894,7 @@
     <string name="ai_models_sync_enabled_toast">Encrypted AI key sync enabled</string>
     <string name="ai_models_sync_unlocked_toast">AI key vault unlocked</string>
     <string name="ai_models_sync_synced_toast">AI models synced</string>
+    <string name="ai_sync_needs_master">Set a sync password to back up AI keys</string>
     <string name="ai_models_preset">Preset</string>
     <string name="ai_models_preset_custom">Custom</string>
     <string name="ai_models_name">Name</string>

@@ -248,4 +248,30 @@ class AiVaultAndConfigTest {
         assertFailsWith<IllegalArgumentException> { BackupArchive.read(file, null) }
         assertEquals(1, ZipFile(file).use { it.size() } - 2)
     }
+
+    @Test
+    fun backupPasswordSealsAndUnlocksLocalOnlyAiVaultRoundTrip() {
+        val account = AccountSyncRecord("acc_local", "Local", "", null, 0, 1L, 1L)
+        val localVault = AiProviderVault().upsert(
+            profile("p-local", apiKey = "sk-local-only-secret", extraParamsJson = """{"temperature":0.1}"""),
+            selectActive = true,
+        )
+        val backupPassword = "export-password-8"
+        val salt = SealedVault.newSalt()
+        val key = SealedVault.derive(backupPassword, salt)
+        val sealedAi = SealedAiVault.seal(account.id, salt, key, localVault).encode()
+        val backup = BackupBundle(
+            createdAt = 456L,
+            device = "Device",
+            accounts = listOf(BackupAccount(account, setOf(BackupPart.AiVault), WebDavSyncSnapshot(), aiVault = sealedAi)),
+        )
+
+        BackupArchive.write(file, backup, backupPassword)
+        val restored = BackupArchive.read(file, backupPassword)
+        val restoredEncoded = requireNotNull(restored.accounts.single().aiVault)
+        val decoded = SealedAiVault.decode(restoredEncoded)
+        val unlocked = decoded.open(account.id, SealedVault.derive(backupPassword, decoded.salt))
+        assertEquals(localVault.encode(), unlocked.encode())
+        assertFails { decoded.open(account.id, SealedVault.derive("wrong-password-8", decoded.salt)) }
+    }
 }

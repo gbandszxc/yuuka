@@ -880,6 +880,7 @@
     <string name="ai_models_sync_enabled_toast">已开启 AI 密钥加密同步</string>
     <string name="ai_models_sync_unlocked_toast">已解锁 AI 密钥库</string>
     <string name="ai_models_sync_synced_toast">AI 模型已同步</string>
+    <string name="ai_sync_needs_master">请先设置同步主密码以加密备份 AI 密钥</string>
     <string name="ai_models_preset">供应商预置</string>
     <string name="ai_models_preset_custom">自定义</string>
     <string name="ai_models_name">名称</string>

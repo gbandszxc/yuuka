@@ -20,8 +20,8 @@
     <string name="backup_current">当前</string>
     <string name="backup_accounts">账号</string>
     <string name="backup_overwrite_warning">将用本机数据覆盖云端已开启同步的类别，包括已清空的数据。其他设备下次同步时将收到提示。</string>
-    <string name="backup_vault">加密密码库</string>
-    <string name="backup_vault_replace">恢复密码库需选择「覆盖本机」。如要合并，请取消勾选密码库。</string>
+    <string name="backup_vault">加密密码库与 AI 密钥</string>
+    <string name="backup_vault_replace">恢复密码库或 AI 密钥需选择「覆盖本机」。如要合并，请取消勾选。</string>
     <string name="backup_encrypt">加密备份</string>
     <string name="backup_new_password">备份密码（至少 8 位）</string>
     <string name="backup_repeat_password">再次输入备份密码</string>
@@ -32,7 +32,7 @@
     <string name="backup_replace_warning">将替换所选账号在本机的以下数据。备份中数量为零的项目会清空对应数据。</string>
     <string name="backup_merge_warning">将以下内容合并到所选账号。</string>
     <string name="backup_publish_warning">所选内容还将设为云端当前版本。其他设备同步时会收到提示。</string>
-    <string name="backup_vault_warning">恢复后需使用原主密码解锁密码库。</string>
+    <string name="backup_vault_warning">恢复后需使用原主密码或备份密码解锁密码库与 AI 密钥。</string>
     <string name="backup_cloud_scripts">已启用的脚本在恢复后可以运行，请确认备份来源可信。</string>
     <string name="backup_local_scripts">从文件新导入的脚本默认停用。</string>
     <string name="backup_restore">确认恢复</string>

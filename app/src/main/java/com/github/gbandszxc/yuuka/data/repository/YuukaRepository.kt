@@ -863,13 +863,16 @@ class YuukaRepository(context: Context) {
                 if (History in parts) put(History, db.historyDao().count())
                 if (Tabs in parts) put(Tabs, backups.readTabs?.invoke(account.id)?.size ?: db.sessionTabDao().count())
                 if (Vault in parts && db.settingDao().getByKey("password_vault_v1") != null) put(Vault, 1)
-                if (AiVault in parts && aiConfigs.exportSealed(account.id) != null) put(AiVault, 1)
+                if (AiVault in parts && aiConfigs.hasExportableData(account.id)) put(AiVault, 1)
             }
             account.id to counts
         }
     }
 
-    internal suspend fun backupAccounts(parts: Set<BackupPart>): List<BackupAccount> {
+    internal suspend fun backupAccounts(
+        parts: Set<BackupPart>,
+        aiFallbackPassword: String? = null,
+    ): List<BackupAccount> {
         awaitInitialized()
         return registryDb.accountDao().getAll().map { account ->
             val record = AccountSyncRecord(
@@ -881,7 +884,7 @@ class YuukaRepository(context: Context) {
                 BackupAccount(record, emptySet(), WebDavSyncSnapshot())
             } else {
                 val vault = if (Vault in parts) passwords.exportSealed(account.id) else null
-                val aiVault = if (AiVault in parts) aiConfigs.exportSealed(account.id) else null
+                val aiVault = if (AiVault in parts) aiConfigs.exportSealed(account.id, fallbackPassword = aiFallbackPassword) else null
                 val tabs = if (Tabs in parts) {
                     backups.readTabs?.invoke(account.id) ?: dbFor(account.id).sessionTabDao().load()
                 } else emptyList()
@@ -897,6 +900,7 @@ class YuukaRepository(context: Context) {
         incoming: List<BackupAccount>,
         before: List<BackupAccount>,
         parts: Set<BackupPart>,
+        aiUnlockPassword: String? = null,
     ) {
         val previous = before.associateBy { it.record.id }
         val changes = incoming.map { it.select(parts) }.filter { it != previous[it.record.id]?.select(parts) }
@@ -950,7 +954,7 @@ class YuukaRepository(context: Context) {
                 db.withTransaction {
                     applySyncedSnapshot(id, account.data, account.parts, baseline, avatarWrite, wallpaperUpdates)
                     account.vault?.let { passwords.importSealed(id, it, verified = true) }
-                    account.aiVault?.let { aiConfigs.importSealed(id, it, verified = true) }
+                    account.aiVault?.let { aiConfigs.importSealed(id, it, verified = true, unlockPassword = aiUnlockPassword) }
                     if (Tabs in account.parts && getCurrentSettings(id).startupMode == StartupMode.Restore) {
                         db.sessionTabDao().replace(account.tabs)
                     }

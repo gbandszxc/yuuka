@@ -368,7 +368,10 @@ class AiConfigStore internal constructor(
         SyncResult(true, context.getString(if (pending) R.string.pw_saved_locally_sync_failed else R.string.pw_unlocked))
     }
 
-    internal suspend fun exportSealed(id: String): String? {
+    internal suspend fun hasExportableData(id: String): Boolean =
+        localSealed(id) != null || localPlain(id).profiles.isNotEmpty()
+
+    internal suspend fun exportSealed(id: String, fallbackPassword: String? = null): String? {
         val sealed = localSealed(id)
         val plain = localPlain(id)
         if (sealed != null) {
@@ -378,9 +381,15 @@ class AiConfigStore internal constructor(
             return if (merged.encode() == opened.encode()) sealed.file.encode()
             else SealedAiVault.seal(id, sealed.file.salt, key, merged).encode()
         }
-        if (plain.allRecords().isEmpty()) return null
-        val pw = passwordKey(id) ?: return null
-        return SealedAiVault.seal(id, pw.first, pw.second, plain).encode()
+        if (plain.profiles.isEmpty()) return null
+        val pw = passwordKey(id)
+        if (pw != null) {
+            return SealedAiVault.seal(id, pw.first, pw.second, plain).encode()
+        }
+        val backupPassword = fallbackPassword?.takeIf { it.isNotBlank() } ?: return null
+        val salt = SealedVault.newSalt()
+        val key = SealedVault.derive(backupPassword, salt)
+        return SealedAiVault.seal(id, salt, key, plain).encode()
     }
 
     internal suspend fun checkImport(id: String, encoded: String) {
@@ -392,10 +401,48 @@ class AiConfigStore internal constructor(
         existing.key()?.let { incoming.authenticate(id, it) }
     }
 
-    internal suspend fun importSealed(id: String, encoded: String, verified: Boolean = false) {
+    internal suspend fun importSealed(
+        id: String,
+        encoded: String,
+        verified: Boolean = false,
+        unlockPassword: String? = null,
+    ) {
         if (!verified) checkImport(id, encoded)
+        val incoming = SealedAiVault.decode(encoded)
+        val existing = localSealed(id)
+        val existingMatch = existing?.takeIf { it.file.salt == incoming.salt }?.key()?.let { key ->
+            runCatching { key to incoming.open(id, key) }.getOrNull()
+        }
+        if (existingMatch != null) {
+            writeLocalPlain(id, existingMatch.second)
+            dao(id).upsert(LocalAiVault(incoming, wrapKey(existingMatch.first), pending = true).entity())
+            return
+        }
+        val pwMatch = passwordKey(id)?.takeIf { it.first == incoming.salt }?.let { pw ->
+            runCatching { pw.second to incoming.open(id, pw.second) }.getOrNull()
+        }
+        if (pwMatch != null) {
+            writeLocalPlain(id, pwMatch.second)
+            dao(id).upsert(LocalAiVault(incoming, wrapKey(pwMatch.first), pending = true).entity())
+            return
+        }
+        val backupMatch = unlockPassword?.takeIf { it.isNotBlank() }?.let { pwd ->
+            runCatching {
+                val derived = SealedVault.derive(pwd, incoming.salt)
+                derived to incoming.open(id, derived)
+            }.getOrNull()
+        }
+        if (backupMatch != null) {
+            writeLocalPlain(id, backupMatch.second)
+            if (existing == null || existing.file.salt != incoming.salt) {
+                dao(id).deleteByKey(AI_VAULT)
+            } else {
+                dao(id).upsert(LocalAiVault(incoming, wrapKey(backupMatch.first), pending = true).entity())
+            }
+            return
+        }
         dao(id).deleteByKey(AI_LOCAL)
-        dao(id).upsert(LocalAiVault(SealedAiVault.decode(encoded), pending = true).entity())
+        dao(id).upsert(LocalAiVault(incoming, pending = true).entity())
     }
 
     internal suspend fun sync(
@@ -413,11 +460,15 @@ class AiConfigStore internal constructor(
         if (sealed == null) {
             val pw = passwordKey(id)
             if (remote == null) {
-                if (!restoreOnly && pw != null && plain.allRecords().isNotEmpty()) {
-                    val file = SealedAiVault.seal(id, pw.first, pw.second, plain)
-                    client.ensureRemoteDirectory(config).getOrThrow()
-                    client.putBytes(config, aiVaultFile(id), file.encode().encodeToByteArray(), "application/json", "If-None-Match" to "*").getOrThrow()
-                    dao(id).upsert(LocalAiVault(file, wrapKey(pw.second)).entity())
+                if (!restoreOnly && plain.profiles.isNotEmpty()) {
+                    if (pw != null) {
+                        val file = SealedAiVault.seal(id, pw.first, pw.second, plain)
+                        client.ensureRemoteDirectory(config).getOrThrow()
+                        client.putBytes(config, aiVaultFile(id), file.encode().encodeToByteArray(), "application/json", "If-None-Match" to "*").getOrThrow()
+                        dao(id).upsert(LocalAiVault(file, wrapKey(pw.second)).entity())
+                    } else {
+                        return@withContext SyncResult(false, context.getString(R.string.ai_sync_needs_master), downloadedCount = 0)
+                    }
                 }
             } else if (pw != null && remote.salt == pw.first) {
                 val remotePlain = runCatching { remote.open(id, pw.second) }.getOrNull()
@@ -425,9 +476,11 @@ class AiConfigStore internal constructor(
                     mergeAndStore(id, config, plain, remote, remotePlain, pw.second, wrapKey(pw.second), tag, upload = !restoreOnly)
                 } else {
                     dao(id).upsert(LocalAiVault(remote).entity())
+                    return@withContext SyncResult(false, context.getString(R.string.pw_error_unlock_before_sync), downloadedCount = downloaded)
                 }
             } else {
                 dao(id).upsert(LocalAiVault(remote).entity())
+                return@withContext SyncResult(false, context.getString(R.string.pw_error_unlock_before_sync), downloadedCount = downloaded)
             }
         } else if (remote != null || !restoreOnly) {
             check(remote == null || remote.salt == sealed.file.salt) {
@@ -435,11 +488,22 @@ class AiConfigStore internal constructor(
             }
             val key = sealed.key()
             if (key == null) {
+                val pw = passwordKey(id)
+                if (pw != null && sealed.file.salt == pw.first && (remote == null || remote.salt == pw.first)) {
+                    val localOpened = runCatching { sealed.file.open(id, pw.second) }.getOrNull()
+                    val remoteOpened = remote?.let { runCatching { it.open(id, pw.second) }.getOrNull() }
+                    if (localOpened != null && (remote == null || remoteOpened != null)) {
+                        val base = remoteOpened?.let(localOpened::merge) ?: localOpened
+                        mergeAndStore(id, config, plain, remote, base, pw.second, wrapKey(pw.second), tag, upload = !restoreOnly)
+                        return@withContext SyncResult(true, "", downloadedCount = downloaded)
+                    }
+                }
                 check(!sealed.pending) { context.getString(R.string.pw_error_unlock_before_sync) }
                 if (remote != null && sealed.wrapped.isEmpty()) dao(id).upsert(LocalAiVault(remote).entity())
                 else check(remote?.encode() == sealed.file.encode()) {
                     context.getString(R.string.pw_error_unlock_before_sync)
                 }
+                return@withContext SyncResult(false, context.getString(R.string.pw_error_unlock_before_sync), downloadedCount = downloaded)
             } else {
                 val sealedOpened = sealed.file.open(id, key)
                 val current = sealedOpened.merge(plain)

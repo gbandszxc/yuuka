@@ -20,8 +20,8 @@
     <string name="backup_current">Current</string>
     <string name="backup_accounts">Accounts</string>
     <string name="backup_overwrite_warning">Local data will replace the selected sync categories in the cloud, including any you have emptied. Other devices will be notified on their next sync.</string>
-    <string name="backup_vault">Encrypted vault</string>
-    <string name="backup_vault_replace">Choose Replace to restore a vault, or deselect the vault to merge.</string>
+    <string name="backup_vault">Encrypted vault &amp; AI keys</string>
+    <string name="backup_vault_replace">Choose Replace to restore vaults or AI keys, or deselect them to merge.</string>
     <string name="backup_encrypt">Encrypt backup</string>
     <string name="backup_new_password">Backup password (8+ characters)</string>
     <string name="backup_repeat_password">Repeat backup password</string>
@@ -32,7 +32,7 @@
     <string name="backup_replace_warning">Replace the selected data on this device? A zero in the backup clears the corresponding local items.</string>
     <string name="backup_merge_warning">Merge the following data into the selected accounts?</string>
     <string name="backup_publish_warning">The selection will also become the current cloud version. Other devices will be notified when syncing.</string>
-    <string name="backup_vault_warning">The original master password is required to unlock the restored vault.</string>
+    <string name="backup_vault_warning">The original master or backup password is required to unlock restored vaults and AI keys.</string>
     <string name="backup_cloud_scripts">Enabled scripts can run after restoration. Only restore trusted backups.</string>
     <string name="backup_local_scripts">New scripts imported from this file will be disabled.</string>
     <string name="backup_restore">Restore</string>
