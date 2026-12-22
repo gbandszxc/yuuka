@@ -100,7 +100,7 @@ class BackupManager internal constructor(
         }
         val bundle = BackupArchive.read(target, password, expectEncrypted = item.encrypted)
         require(bundle.createdAt == item.createdAt && bundle.device == item.device && bundle.active.size == item.accounts)
-        require(bundle.counts() == item.counts && Vault !in item.counts)
+        require(bundle.counts() == item.counts && Vault !in item.counts && AiVault !in item.counts)
         return bundle
     }
 
@@ -171,6 +171,7 @@ class BackupManager internal constructor(
         if (!manual) for (account in combined.active) {
             try {
                 repo.passwords.sync(account.record.id, config)
+                repo.aiConfigs.sync(account.record.id, config)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -190,7 +191,10 @@ class BackupManager internal constructor(
         require(!includeVault || password != null)
         val parts = standardParts.toMutableSet()
         if (includeTabs) parts.add(Tabs)
-        if (includeVault) parts.add(Vault)
+        if (includeVault) {
+            parts.add(Vault)
+            parts.add(AiVault)
+        }
         val file = File.createTempFile("export-", ".zip", context.cacheDir)
         try {
             val bundle = BackupBundle(System.currentTimeMillis(), device, repo.backupAccounts(parts))
@@ -223,7 +227,7 @@ class BackupManager internal constructor(
             }
             val encrypted = BackupArchive.isEncrypted(file)
             val bundle = BackupArchive.read(file, password)
-            if (Vault in bundle.counts()) require(encrypted)
+            if (Vault in bundle.counts() || AiVault in bundle.counts()) require(encrypted)
             val summary = bundle.summary(file, true, encrypted = encrypted)
             val keptFile = previewTempFile(summary.id)
             if (!file.renameTo(keptFile)) {
@@ -279,7 +283,7 @@ class BackupManager internal constructor(
         val bundle = BackupArchive.read(preview.file, preview.password)
         val cloudSource = preview.endpoint != null
         require(!publish || cloudSource)
-        require(Vault !in parts || !cloudSource && replace)
+        require((Vault !in parts && AiVault !in parts) || (!cloudSource && replace))
         val selected = bundle.active.filter { it.record.id in accountIds }.map { account ->
             val data = account.select(parts)
             if (cloudSource || Userscripts !in data.parts) data
@@ -294,6 +298,9 @@ class BackupManager internal constructor(
         }
         if (Vault in parts) for (account in updates) {
             account.vault?.let { repo.passwords.checkImport(account.record.id, it) }
+        }
+        if (AiVault in parts) for (account in updates) {
+            account.aiVault?.let { repo.aiConfigs.checkImport(account.record.id, it) }
         }
         val config = if (cloudSource) credentials() else null
         if (config != null) {

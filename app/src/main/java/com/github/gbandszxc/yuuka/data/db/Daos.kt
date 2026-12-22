@@ -32,7 +32,7 @@ interface SessionTabDao {
 
 @Dao
 interface SettingDao {
-    @Query("SELECT * FROM settings WHERE `key` NOT IN ('password_vault_v1', 'password_lan_permissions')")
+    @Query("SELECT * FROM settings WHERE `key` NOT IN ('password_vault_v1', 'password_lan_permissions', 'ai_config_local_v1', 'ai_vault_v1')")
     fun observeNonVault(): Flow<List<SettingEntity>>
 
     @Query("SELECT * FROM settings WHERE `key` = :key LIMIT 1")

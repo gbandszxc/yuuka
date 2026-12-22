@@ -90,6 +90,12 @@ class YuukaRepository(context: Context) {
             appContext, scope, activeAccountId, { dbFor(it).settingDao() }, ::getResolvedWebDavCredentials, webDavClient, syncMutex,
         )
     }
+    val aiConfigs by lazy {
+        AiConfigStore(
+            appContext, scope, activeAccountId, { dbFor(it).settingDao() },
+            ::getResolvedWebDavCredentials, passwords::unlockedKey, webDavClient, syncMutex,
+        )
+    }
     val backups by lazy {
         BackupManager(appContext, this, CloudBackups(webDavClient), syncMutex, registryDb.metaDao())
     }
@@ -857,6 +863,7 @@ class YuukaRepository(context: Context) {
                 if (History in parts) put(History, db.historyDao().count())
                 if (Tabs in parts) put(Tabs, backups.readTabs?.invoke(account.id)?.size ?: db.sessionTabDao().count())
                 if (Vault in parts && db.settingDao().getByKey("password_vault_v1") != null) put(Vault, 1)
+                if (AiVault in parts && aiConfigs.exportSealed(account.id) != null) put(AiVault, 1)
             }
             account.id to counts
         }
@@ -874,11 +881,14 @@ class YuukaRepository(context: Context) {
                 BackupAccount(record, emptySet(), WebDavSyncSnapshot())
             } else {
                 val vault = if (Vault in parts) passwords.exportSealed(account.id) else null
+                val aiVault = if (AiVault in parts) aiConfigs.exportSealed(account.id) else null
                 val tabs = if (Tabs in parts) {
                     backups.readTabs?.invoke(account.id) ?: dbFor(account.id).sessionTabDao().load()
                 } else emptyList()
-                val selected = if (vault == null) parts - Vault else parts
-                BackupAccount(record, selected, buildLocalSnapshot(account.id, selected), tabs, vault)
+                val selected = parts
+                    .let { if (vault == null) it - Vault else it }
+                    .let { if (aiVault == null) it - AiVault else it }
+                BackupAccount(record, selected, buildLocalSnapshot(account.id, selected), tabs, vault, aiVault)
             }
         }
     }
@@ -893,6 +903,7 @@ class YuukaRepository(context: Context) {
         for (account in changes) {
             val id = account.record.id
             account.vault?.let { passwords.checkImport(id, it) }
+            account.aiVault?.let { aiConfigs.checkImport(id, it) }
             val data = account.data
             for (bytes in data.wallpapers.values.mapNotNull { it.bytes } + listOfNotNull(data.avatarBytes)) {
                 val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -939,6 +950,7 @@ class YuukaRepository(context: Context) {
                 db.withTransaction {
                     applySyncedSnapshot(id, account.data, account.parts, baseline, avatarWrite, wallpaperUpdates)
                     account.vault?.let { passwords.importSealed(id, it, verified = true) }
+                    account.aiVault?.let { aiConfigs.importSealed(id, it, verified = true) }
                     if (Tabs in account.parts && getCurrentSettings(id).startupMode == StartupMode.Restore) {
                         db.sessionTabDao().replace(account.tabs)
                     }

@@ -13,6 +13,7 @@ class SecretCrypto private constructor(private val alias: String) {
     companion object {
         val webDav = SecretCrypto("yuuka_webdav_key")
         val vault = SecretCrypto("yuuka_vault_key")
+        val ai = SecretCrypto("yuuka_ai_key")
         val downloads = SecretCrypto("yuuka_downloads_key")
         private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"

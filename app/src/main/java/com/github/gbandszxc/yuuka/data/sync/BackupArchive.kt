@@ -1,5 +1,6 @@
 package com.github.gbandszxc.yuuka.data.sync
 
+import com.github.gbandszxc.yuuka.ai.SealedAiVault
 import com.github.gbandszxc.yuuka.browser.TabHistory
 import com.github.gbandszxc.yuuka.data.crypto.SealedVault
 import com.github.gbandszxc.yuuka.data.db.AccountIds
@@ -40,6 +41,7 @@ object BackupArchive {
     fun write(file: File, bundle: BackupBundle, password: String?) {
         val plain = File.createTempFile("snapshot-", ".tmp", file.absoluteFile.parentFile)
         try {
+            if (password.isNullOrEmpty()) require(bundle.accounts.none { BackupPart.AiVault in it.parts })
             pack(plain, bundle)
             require(plain.length() <= MAX_BYTES)
             if (password.isNullOrEmpty()) {
@@ -69,7 +71,9 @@ object BackupArchive {
             val entry = zip.getEntry(ENCRYPTED)
             val isEncrypted = entry != null
             if (expectEncrypted != null) require(isEncrypted == expectEncrypted)
-            if (entry == null) return@use unpack(zip)
+            if (entry == null) return@use unpack(zip).also {
+                require(it.accounts.none { account -> BackupPart.AiVault in account.parts })
+            }
             require(zip.size() == 1 && entry.size in 1L..MAX_BYTES.toLong())
             if (password.isNullOrEmpty()) throw BackupPasswordException()
             val plain = File.createTempFile("unsealed-", ".tmp", file.absoluteFile.parentFile)
@@ -139,7 +143,7 @@ object BackupArchive {
         Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes))
 
     private fun limit(path: String) = when {
-        path == MANIFEST || path.endsWith("/vault.json") -> 1024 * 1024
+        path == MANIFEST || path.endsWith("/vault.json") || path.endsWith("/ai_vault.json") -> 1024 * 1024
         path.endsWith(".json") -> 16 * 1024 * 1024
         else -> 32 * 1024 * 1024
     }
@@ -160,6 +164,12 @@ object BackupArchive {
     private fun vaultText(text: String): String {
         require(JSONObject(text).length() == 4)
         SealedVault.decode(text)
+        return text
+    }
+
+    private fun aiVaultText(text: String): String {
+        require(JSONObject(text).length() == 3)
+        SealedAiVault.decode(text)
         return text
     }
 
@@ -193,6 +203,7 @@ object BackupArchive {
                     BackupPart.History -> json("history.json", Codec.serializeHistoryJson(data.history))
                     BackupPart.Tabs -> json("tabs.json", encodeTabs(account.tabs))
                     BackupPart.Vault -> json("vault.json", vaultText(requireNotNull(account.vault)))
+                    BackupPart.AiVault -> json("ai_vault.json", aiVaultText(requireNotNull(account.aiVault)))
                     BackupPart.Profile -> {
                         val avatar = data.profile.avatarFileName
                         checkAvatarName(avatar)
@@ -254,6 +265,7 @@ object BackupArchive {
             var data = WebDavSyncSnapshot()
             var tabs = emptyList<SessionTabEntity>()
             var vault: String? = null
+            var aiVault: String? = null
             for (part in parts) when (part) {
                 BackupPart.Settings -> {
                     val root = jsonV1(json("settings.json"))
@@ -266,6 +278,7 @@ object BackupArchive {
                 BackupPart.History -> data = data.copy(history = rows(json("history.json"), Codec::parseHistoryJson))
                 BackupPart.Tabs -> tabs = decodeTabs(json("tabs.json"))
                 BackupPart.Vault -> vault = vaultText(json("vault.json"))
+                BackupPart.AiVault -> aiVault = aiVaultText(json("ai_vault.json"))
                 BackupPart.Profile -> {
                     val root = jsonV1(json("profile.json"))
                     require(root.has("avatarFileName"))
@@ -290,7 +303,7 @@ object BackupArchive {
                     data = data.copy(quickDials = dials, wallpapers = images)
                 }
             }
-            BackupAccount(record, parts, data, tabs, vault)
+            BackupAccount(record, parts, data, tabs, vault, aiVault)
         }
         require(consumed.size == zip.size())
         return BackupBundle(manifest.getLong("createdAt"), manifest.getString("device"), accounts)

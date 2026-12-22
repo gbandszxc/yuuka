@@ -106,6 +106,14 @@ class PasswordStore internal constructor(
 
     private suspend fun local(id: String) = readVault(dao(id).getByKey(VAULT)?.value)
 
+    internal suspend fun unlockedKey(id: String): Pair<String, ByteArray>? = try {
+        val local = local(id) ?: return null
+        val key = local.key() ?: return null
+        local.file.salt to key
+    } catch (_: Exception) {
+        null
+    }
+
     internal suspend fun exportSealed(id: String) = local(id)?.file?.encode()
 
     internal suspend fun checkImport(id: String, encoded: String) {
