@@ -100,7 +100,7 @@ class BackupManager internal constructor(
         }
         val bundle = BackupArchive.read(target, password, expectEncrypted = item.encrypted)
         require(bundle.createdAt == item.createdAt && bundle.device == item.device && bundle.active.size == item.accounts)
-        require(bundle.counts() == item.counts && Vault !in item.counts && AiVault !in item.counts)
+        require(bundle.counts() == item.counts && Vault !in item.counts && AiVault !in item.counts && ProfileVault !in item.counts)
         return bundle
     }
 
@@ -182,11 +182,15 @@ class BackupManager internal constructor(
             if (settings.syncAiVault) {
                 syncVault(AiVault) { repo.aiConfigs.sync(account.record.id, config) }
             }
+            if (settings.syncProfileVault) {
+                syncVault(ProfileVault) { repo.profileVault.sync(account.record.id, config) }
+            }
         }
         result(settings, when {
             pendingVaults.size > 1 -> R.string.snapshot_vault_pending
             Vault in pendingVaults -> R.string.snapshot_password_vault_pending
             AiVault in pendingVaults -> R.string.snapshot_ai_vault_pending
+            ProfileVault in pendingVaults -> R.string.snapshot_profile_vault_pending
             overwrite -> R.string.snapshot_overwritten
             manual -> R.string.snapshot_created
             else -> R.string.snapshot_synced
@@ -201,13 +205,14 @@ class BackupManager internal constructor(
         if (includeVault) {
             parts.add(Vault)
             parts.add(AiVault)
+            parts.add(ProfileVault)
         }
         val file = File.createTempFile("export-", ".zip", context.cacheDir)
         try {
             val bundle = BackupBundle(
                 System.currentTimeMillis(),
                 device,
-                repo.backupAccounts(parts, aiFallbackPassword = password.takeIf { includeVault }),
+                repo.backupAccounts(parts, vaultFallbackPassword = password.takeIf { includeVault }),
             )
             BackupArchive.write(file, bundle, password)
             requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { output ->
@@ -238,7 +243,7 @@ class BackupManager internal constructor(
             }
             val encrypted = BackupArchive.isEncrypted(file)
             val bundle = BackupArchive.read(file, password)
-            if (Vault in bundle.counts() || AiVault in bundle.counts()) require(encrypted)
+            if (Vault in bundle.counts() || AiVault in bundle.counts() || ProfileVault in bundle.counts()) require(encrypted)
             val summary = bundle.summary(file, true, encrypted = encrypted)
             val keptFile = previewTempFile(summary.id)
             if (!file.renameTo(keptFile)) {
@@ -294,7 +299,7 @@ class BackupManager internal constructor(
         val bundle = BackupArchive.read(preview.file, preview.password)
         val cloudSource = preview.endpoint != null
         require(!publish || cloudSource)
-        require((Vault !in parts && AiVault !in parts) || (!cloudSource && replace))
+        require((Vault !in parts && AiVault !in parts && ProfileVault !in parts) || (!cloudSource && replace))
         val selected = bundle.active.filter { it.record.id in accountIds }.map { account ->
             val data = account.select(parts)
             if (cloudSource || Userscripts !in data.parts) data
@@ -313,6 +318,9 @@ class BackupManager internal constructor(
         if (AiVault in parts) for (account in updates) {
             account.aiVault?.let { repo.aiConfigs.checkImport(account.record.id, it) }
         }
+        if (ProfileVault in parts) for (account in updates) {
+            account.profileVault?.let { repo.profileVault.checkImport(account.record.id, it) }
+        }
         val config = if (cloudSource) credentials() else null
         if (config != null) {
             if (config.endpoint() != preview.endpoint) throw BackupConflictException()
@@ -329,7 +337,7 @@ class BackupManager internal constructor(
                 val newBundle = BackupBundle(System.currentTimeMillis(), device, accounts.values.toList())
                 publish(config, index, newBundle, currentPassword.takeIf { head.encrypted }, manual = true, reset = true)
             } else index
-            repo.applyBackup(updates, local, parts, aiUnlockPassword = preview.password)
+            repo.applyBackup(updates, local, parts, vaultUnlockPassword = preview.password)
             val complete = bundle.active.all {
                 it.record.id in accountIds && (it.parts intersect standardParts).all(parts::contains)
             }
@@ -340,7 +348,7 @@ class BackupManager internal constructor(
             }
             result(requireNotNull(repo.backupConfig().get()), R.string.snapshot_restored)
         } else {
-            repo.applyBackup(updates, local, parts, aiUnlockPassword = preview.password)
+            repo.applyBackup(updates, local, parts, vaultUnlockPassword = preview.password)
             if (replace && parts.any { it in standardParts }) {
                 repo.getResolvedWebDavCredentials()?.let {
                     meta.upsert(RegistryMetaEntity(it.endpoint(), LOCAL_RESTORE))

@@ -1,6 +1,9 @@
 package com.github.gbandszxc.yuuka.data
 
+import com.github.gbandszxc.yuuka.data.crypto.AutofillProfile
+import com.github.gbandszxc.yuuka.data.crypto.AutofillProfileVault
 import com.github.gbandszxc.yuuka.data.crypto.PasswordVault
+import com.github.gbandszxc.yuuka.data.crypto.SealedProfileVault
 import com.github.gbandszxc.yuuka.data.crypto.SealedVault
 import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.db.SessionTabEntity
@@ -14,8 +17,11 @@ import com.github.gbandszxc.yuuka.data.sync.BackupPasswordException
 import com.github.gbandszxc.yuuka.data.sync.HomeWallpaperSyncPayload
 import com.github.gbandszxc.yuuka.data.sync.SyncedWallpaper
 import com.github.gbandszxc.yuuka.data.sync.UserProfileSyncPayload
+import com.github.gbandszxc.yuuka.data.sync.WebDavSyncEngine
 import com.github.gbandszxc.yuuka.data.sync.WebDavSyncSnapshot
 import java.io.File
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -142,6 +148,80 @@ class BackupArchiveTest {
                     size = bytes.size.toLong()
                 }
                 zip.putNextEntry(entry)
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+        assertFailsWith<IllegalArgumentException> { BackupArchive.read(file, null) }
+    }
+
+    @Test
+    fun backupArchiveRoundTripsEncryptedProfileVaultAndRejectsUnencrypted() {
+        val sealedProfile = SealedProfileVault.seal(
+            account.id,
+            SealedVault.newSalt(),
+            ByteArray(32) { 9 },
+            AutofillProfileVault().upsert(
+                AutofillProfile(
+                    id = "prof1",
+                    label = "Home",
+                    fullName = "Hayase Yuuka",
+                    email = "yuuka@example.org",
+                    customFields = mapOf("role" to "treasurer"),
+                ),
+                selectDefault = true,
+            ),
+        ).encode()
+        val backup = BackupBundle(
+            createdAt = 321L,
+            device = "Device",
+            accounts = listOf(
+                BackupAccount(
+                    account,
+                    setOf(BackupPart.ProfileVault),
+                    WebDavSyncSnapshot(),
+                    profileVault = sealedProfile,
+                ),
+            ),
+        )
+
+        assertFailsWith<IllegalArgumentException> { BackupArchive.write(file, backup, null) }
+
+        BackupArchive.write(file, backup, "backup-secret")
+        assertEquals(true, BackupArchive.isEncrypted(file))
+        assertFailsWith<BackupPasswordException> { BackupArchive.read(file, null) }
+        assertFailsWith<BackupPasswordException> { BackupArchive.read(file, "wrong") }
+        assertEquals(backup, BackupArchive.read(file, "backup-secret"))
+
+        val profileBytes = sealedProfile.encodeToByteArray()
+        val accountsBytes = WebDavSyncEngine.serializeAccountsJson(listOf(account)).encodeToByteArray()
+        fun sha(bytes: ByteArray) = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes))
+        val manifestBytes = JSONObject()
+            .put("format", "yuuka")
+            .put("version", 1)
+            .put("createdAt", 321L)
+            .put("device", "Device")
+            .put("parts", JSONObject().put(account.id, JSONArray().put("ProfileVault")))
+            .put(
+                "sha256",
+                JSONObject()
+                    .put("accounts.json", sha(accountsBytes))
+                    .put("accounts/${account.id}/profile_vault.json", sha(profileBytes)),
+            )
+            .toString()
+            .encodeToByteArray()
+        ZipOutputStream(file.outputStream()).use { zip ->
+            listOf(
+                "accounts.json" to accountsBytes,
+                "accounts/${account.id}/profile_vault.json" to profileBytes,
+                "manifest.json" to manifestBytes,
+            ).forEach { (name, bytes) ->
+                zip.putNextEntry(
+                    ZipEntry(name).apply {
+                        crc = CRC32().apply { update(bytes) }.value
+                        size = bytes.size.toLong()
+                    },
+                )
                 zip.write(bytes)
                 zip.closeEntry()
             }

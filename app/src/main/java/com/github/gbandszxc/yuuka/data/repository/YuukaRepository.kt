@@ -17,6 +17,8 @@ import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.db.RegistryMetaEntity
 import com.github.gbandszxc.yuuka.data.db.SettingEntity
 import com.github.gbandszxc.yuuka.data.db.SessionTabEntity
+import com.github.gbandszxc.yuuka.data.db.TranslationCacheEntity
+import com.github.gbandszxc.yuuka.data.db.TranslationGlossaryEntity
 import com.github.gbandszxc.yuuka.data.db.UserProfileEntity
 import com.github.gbandszxc.yuuka.data.db.UserscriptEntity
 import com.github.gbandszxc.yuuka.data.db.UserscriptResourceEntity
@@ -40,6 +42,7 @@ import com.github.gbandszxc.yuuka.data.sync.WebDavClientException
 import com.github.gbandszxc.yuuka.data.sync.WebDavSyncSnapshot
 import com.github.gbandszxc.yuuka.i18n.AppLocale
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
@@ -94,6 +97,13 @@ class YuukaRepository(context: Context) {
         AiConfigStore(
             appContext, scope, activeAccountId, { dbFor(it).settingDao() },
             { backupConfig().get()?.takeIf { it.syncAiVault }?.resolveCredentials() },
+            passwords::unlockedKey, webDavClient, syncMutex,
+        )
+    }
+    val profileVault by lazy {
+        ProfileVaultStore(
+            appContext, scope, activeAccountId, { dbFor(it).settingDao() },
+            { backupConfig().get()?.takeIf { it.syncProfileVault }?.resolveCredentials() },
             passwords::unlockedKey, webDavClient, syncMutex,
         )
     }
@@ -400,6 +410,88 @@ class YuukaRepository(context: Context) {
 
     suspend fun clearHistory() {
         dbFor().historyDao().clearAll()
+    }
+
+    private val translationCacheInsertCounter = java.util.concurrent.atomic.AtomicInteger(0)
+
+    suspend fun getTranslationCache(keys: List<String>): Map<String, TranslationCacheEntity> {
+        if (keys.isEmpty()) return emptyMap()
+        val dao = dbFor().translationCacheDao()
+        val now = System.currentTimeMillis()
+        val found = buildList {
+            keys.distinct().chunked(500).forEach { chunk ->
+                val rows = dao.getByKeys(chunk)
+                if (rows.isNotEmpty()) {
+                    dao.touchAccessed(rows.map { it.cacheKey }, now)
+                    addAll(rows.map { it.copy(lastAccessedAt = now) })
+                }
+            }
+        }
+        return found.associateBy { it.cacheKey }
+    }
+
+    suspend fun putTranslationCache(entries: List<TranslationCacheEntity>) {
+        if (entries.isEmpty()) return
+        val dao = dbFor().translationCacheDao()
+        dao.upsertAll(entries)
+        if ((translationCacheInsertCounter.incrementAndGet() and 15) == 0) {
+            dao.prune(
+                cutoff = System.currentTimeMillis() - TRANSLATION_CACHE_MAX_AGE_MS,
+                limit = TRANSLATION_CACHE_LIMIT,
+            )
+        }
+    }
+
+    suspend fun clearTranslationCache() {
+        dbFor().translationCacheDao().clearAll()
+    }
+
+    private fun normalizeGlossaryDomain(domain: String): String =
+        domain.trim().lowercase(Locale.ROOT).ifEmpty { "*" }
+
+    fun observeGlossaryForDomain(domain: String): Flow<List<TranslationGlossaryEntity>> {
+        val normalized = normalizeGlossaryDomain(domain)
+        return observeCurrent { it.translationGlossaryDao().observeForDomain(normalized) }
+    }
+
+    suspend fun getGlossaryForDomain(domain: String): List<TranslationGlossaryEntity> =
+        dbFor().translationGlossaryDao().getActiveForDomain(normalizeGlossaryDomain(domain))
+
+    suspend fun upsertGlossaryTerm(
+        domain: String,
+        sourceTerm: String,
+        targetTerm: String,
+        caseSensitive: Boolean = false,
+    ) {
+        val cleanSource = sourceTerm.trim()
+        val cleanTarget = targetTerm.trim()
+        if (cleanSource.isEmpty() || cleanTarget.isEmpty()) return
+        val normalized = normalizeGlossaryDomain(domain)
+        val dao = dbFor().translationGlossaryDao()
+        val now = System.currentTimeMillis()
+        val existing = dao.getActiveForDomain(normalized).firstOrNull {
+            it.domain == normalized && if (caseSensitive || it.caseSensitive) {
+                it.sourceTerm == cleanSource
+            } else {
+                it.sourceTerm.equals(cleanSource, ignoreCase = true)
+            }
+        }
+        dao.upsert(
+            TranslationGlossaryEntity(
+                id = existing?.id ?: UUID.randomUUID().toString(),
+                domain = normalized,
+                sourceTerm = cleanSource,
+                targetTerm = cleanTarget,
+                caseSensitive = caseSensitive,
+                updatedAt = maxOf(now, (existing?.updatedAt ?: 0L) + 1),
+                deletedAt = null,
+            ),
+        )
+    }
+
+    suspend fun deleteGlossaryTerm(id: String) {
+        val now = System.currentTimeMillis()
+        dbFor().translationGlossaryDao().markDeleted(id, deletedAt = now, updatedAt = now)
     }
 
     suspend fun clearSiteRecords(
@@ -775,6 +867,7 @@ class YuukaRepository(context: Context) {
                     syncHome = it.syncHome,
                     syncHistory = it.syncHistory,
                     syncAiVault = it.syncAiVault,
+                    syncProfileVault = it.syncProfileVault,
                     lastSyncAt = it.lastSyncAt,
                     lastSyncStatus = it.lastSyncStatus,
                 )
@@ -821,6 +914,7 @@ class YuukaRepository(context: Context) {
                 syncHome = input.syncHome,
                 syncHistory = input.syncHistory,
                 syncAiVault = input.syncAiVault,
+                syncProfileVault = input.syncProfileVault,
                 lastSyncAt = existing?.lastSyncAt,
                 lastSyncStatus = existing?.lastSyncStatus,
             ),
@@ -868,6 +962,7 @@ class YuukaRepository(context: Context) {
                 if (Tabs in parts) put(Tabs, backups.readTabs?.invoke(account.id)?.size ?: db.sessionTabDao().count())
                 if (Vault in parts && db.settingDao().getByKey("password_vault_v1") != null) put(Vault, 1)
                 if (AiVault in parts && aiConfigs.hasExportableData(account.id)) put(AiVault, 1)
+                if (ProfileVault in parts && profileVault.hasExportableData(account.id)) put(ProfileVault, 1)
             }
             account.id to counts
         }
@@ -875,7 +970,7 @@ class YuukaRepository(context: Context) {
 
     internal suspend fun backupAccounts(
         parts: Set<BackupPart>,
-        aiFallbackPassword: String? = null,
+        vaultFallbackPassword: String? = null,
     ): List<BackupAccount> {
         awaitInitialized()
         return registryDb.accountDao().getAll().map { account ->
@@ -888,14 +983,16 @@ class YuukaRepository(context: Context) {
                 BackupAccount(record, emptySet(), WebDavSyncSnapshot())
             } else {
                 val vault = if (Vault in parts) passwords.exportSealed(account.id) else null
-                val aiVault = if (AiVault in parts) aiConfigs.exportSealed(account.id, fallbackPassword = aiFallbackPassword) else null
+                val aiVault = if (AiVault in parts) aiConfigs.exportSealed(account.id, fallbackPassword = vaultFallbackPassword) else null
+                val profileVaultData = if (ProfileVault in parts) profileVault.exportSealed(account.id, fallbackPassword = vaultFallbackPassword) else null
                 val tabs = if (Tabs in parts) {
                     backups.readTabs?.invoke(account.id) ?: dbFor(account.id).sessionTabDao().load()
                 } else emptyList()
                 val selected = parts
                     .let { if (vault == null) it - Vault else it }
                     .let { if (aiVault == null) it - AiVault else it }
-                BackupAccount(record, selected, buildLocalSnapshot(account.id, selected), tabs, vault, aiVault)
+                    .let { if (profileVaultData == null) it - ProfileVault else it }
+                BackupAccount(record, selected, buildLocalSnapshot(account.id, selected), tabs, vault, aiVault, profileVaultData)
             }
         }
     }
@@ -904,7 +1001,7 @@ class YuukaRepository(context: Context) {
         incoming: List<BackupAccount>,
         before: List<BackupAccount>,
         parts: Set<BackupPart>,
-        aiUnlockPassword: String? = null,
+        vaultUnlockPassword: String? = null,
     ) {
         val previous = before.associateBy { it.record.id }
         val changes = incoming.map { it.select(parts) }.filter { it != previous[it.record.id]?.select(parts) }
@@ -912,6 +1009,7 @@ class YuukaRepository(context: Context) {
             val id = account.record.id
             account.vault?.let { passwords.checkImport(id, it) }
             account.aiVault?.let { aiConfigs.checkImport(id, it) }
+            account.profileVault?.let { profileVault.checkImport(id, it) }
             val data = account.data
             for (bytes in data.wallpapers.values.mapNotNull { it.bytes } + listOfNotNull(data.avatarBytes)) {
                 val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -958,7 +1056,8 @@ class YuukaRepository(context: Context) {
                 db.withTransaction {
                     applySyncedSnapshot(id, account.data, account.parts, baseline, avatarWrite, wallpaperUpdates)
                     account.vault?.let { passwords.importSealed(id, it, verified = true) }
-                    account.aiVault?.let { aiConfigs.importSealed(id, it, verified = true, unlockPassword = aiUnlockPassword) }
+                    account.aiVault?.let { aiConfigs.importSealed(id, it, verified = true, unlockPassword = vaultUnlockPassword) }
+                    account.profileVault?.let { profileVault.importSealed(id, it, verified = true, unlockPassword = vaultUnlockPassword) }
                     if (Tabs in account.parts && getCurrentSettings(id).startupMode == StartupMode.Restore) {
                         db.sessionTabDao().replace(account.tabs)
                     }
@@ -1339,6 +1438,8 @@ class YuukaRepository(context: Context) {
         private const val META_ACTIVE_ACCOUNT = "active_account_id"
         private const val KEY_QUICK_DIAL_SEEDED = "internal.quick_dial_seeded"
         private const val SETTING_TS_PREFIX = "settings_ts."
+        private const val TRANSLATION_CACHE_LIMIT = 4_000
+        private const val TRANSLATION_CACHE_MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
 
         private class SettingSpec(
             val key: String,

@@ -370,6 +370,7 @@ private fun WebDavConfigDialog(
     var syncHome by remember { mutableStateOf(savedSnapshot?.syncHome ?: true) }
     var syncHistory by remember { mutableStateOf(savedSnapshot?.syncHistory ?: true) }
     var syncAiVault by remember { mutableStateOf(savedSnapshot?.syncAiVault ?: true) }
+    var syncProfileVault by remember { mutableStateOf(savedSnapshot?.syncProfileVault ?: true) }
     var isBusy by remember { mutableStateOf(false) }
     var testResult by remember(serverUrl, remotePath, username, password) { mutableStateOf<SyncResult?>(null) }
 
@@ -477,6 +478,7 @@ private fun WebDavConfigDialog(
                 Triple(YuukaIcons.Profile, R.string.sync_profile, syncProfile to { v: Boolean -> syncProfile = v }),
                 Triple(YuukaIcons.Script, R.string.quick_dial_userscripts, syncUserscripts to { v: Boolean -> syncUserscripts = v }),
                 Triple(YuukaIcons.Ai, R.string.backup_ai_vault, syncAiVault to { v: Boolean -> syncAiVault = v }),
+                Triple(YuukaIcons.FileDoc, R.string.backup_profile_vault, syncProfileVault to { v: Boolean -> syncProfileVault = v }),
             ).forEachIndexed { index, (icon, labelRes, state) ->
                 if (index > 0) HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
                 SettingSwitchRow(icon, stringResource(labelRes), state.first, state.second)
@@ -546,6 +548,7 @@ private fun WebDavConfigDialog(
                             syncHome = syncHome,
                             syncHistory = syncHistory,
                             syncAiVault = syncAiVault,
+                            syncProfileVault = syncProfileVault,
                         ),
                     )
                     onShowToast(context.getString(R.string.sync_config_saved))

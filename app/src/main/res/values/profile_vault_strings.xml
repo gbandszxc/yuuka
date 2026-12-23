@@ -1,0 +1,5 @@
+<resources>
+    <string name="backup_profile_vault">Autofill profiles</string>
+    <string name="snapshot_profile_vault_pending">Browser data synced. Autofill profile sync pending.</string>
+    <string name="profile_sync_needs_master">Set a sync password to back up autofill profiles</string>
+</resources>

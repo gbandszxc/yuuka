@@ -1,0 +1,5 @@
+<resources>
+    <string name="backup_profile_vault">自动填充资料</string>
+    <string name="snapshot_profile_vault_pending">浏览数据已同步，自动填充资料待同步</string>
+    <string name="profile_sync_needs_master">请先设置同步主密码以加密备份自动填充资料</string>
+</resources>

@@ -2,7 +2,7 @@ package com.github.gbandszxc.yuuka.data.sync
 
 import com.github.gbandszxc.yuuka.data.db.SessionTabEntity
 
-enum class BackupPart { Settings, Bookmarks, Profile, Userscripts, Home, History, Tabs, Vault, AiVault }
+enum class BackupPart { Settings, Bookmarks, Profile, Userscripts, Home, History, Tabs, Vault, AiVault, ProfileVault }
 
 data class BackupAccount(
     val record: AccountSyncRecord,
@@ -11,6 +11,7 @@ data class BackupAccount(
     val tabs: List<SessionTabEntity> = emptyList(),
     val vault: String? = null,
     val aiVault: String? = null,
+    val profileVault: String? = null,
 ) {
     fun counts() = parts.associateWith { part ->
         when (part) {
@@ -23,6 +24,7 @@ data class BackupAccount(
             BackupPart.Tabs -> tabs.size
             BackupPart.Vault -> if (vault == null) 0 else 1
             BackupPart.AiVault -> if (aiVault == null) 0 else 1
+            BackupPart.ProfileVault -> if (profileVault == null) 0 else 1
         }
     }
 }

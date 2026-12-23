@@ -32,7 +32,7 @@ interface SessionTabDao {
 
 @Dao
 interface SettingDao {
-    @Query("SELECT * FROM settings WHERE `key` NOT IN ('password_vault_v1', 'password_lan_permissions', 'ai_config_local_v1', 'ai_vault_v1')")
+    @Query("SELECT * FROM settings WHERE `key` NOT IN ('password_vault_v1', 'password_lan_permissions', 'ai_config_local_v1', 'ai_vault_v1', 'profile_vault_local_v1', 'profile_vault_v1')")
     fun observeNonVault(): Flow<List<SettingEntity>>
 
     @Query("SELECT * FROM settings WHERE `key` = :key LIMIT 1")
@@ -391,4 +391,52 @@ interface UserProfileDao {
 
     @Query("DELETE FROM user_profile")
     suspend fun clear()
+}
+
+@Dao
+interface TranslationCacheDao {
+    @Query("SELECT * FROM translation_cache WHERE cacheKey IN (:keys)")
+    suspend fun getByKeys(keys: List<String>): List<TranslationCacheEntity>
+
+    @Query("UPDATE translation_cache SET lastAccessedAt = :now WHERE cacheKey IN (:keys)")
+    suspend fun touchAccessed(keys: List<String>, now: Long)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entries: List<TranslationCacheEntity>)
+
+    @Query("DELETE FROM translation_cache")
+    suspend fun clearAll()
+
+    @Query("DELETE FROM translation_cache WHERE lastAccessedAt < :cutoff")
+    suspend fun deleteOlderThan(cutoff: Long)
+
+    @Query("DELETE FROM translation_cache WHERE cacheKey IN (SELECT cacheKey FROM translation_cache ORDER BY lastAccessedAt DESC, cacheKey DESC LIMIT -1 OFFSET :limit)")
+    suspend fun deleteExcess(limit: Int)
+
+    @Transaction
+    suspend fun prune(cutoff: Long, limit: Int) {
+        deleteOlderThan(cutoff)
+        deleteExcess(limit)
+    }
+}
+
+@Dao
+interface TranslationGlossaryDao {
+    @Query("SELECT * FROM translation_glossary WHERE deletedAt IS NULL ORDER BY domain ASC, sourceTerm ASC")
+    fun observeActive(): Flow<List<TranslationGlossaryEntity>>
+
+    @Query("SELECT * FROM translation_glossary WHERE deletedAt IS NULL AND (domain = :domain OR domain = '*') ORDER BY CASE WHEN domain = :domain THEN 0 ELSE 1 END, sourceTerm ASC")
+    fun observeForDomain(domain: String): Flow<List<TranslationGlossaryEntity>>
+
+    @Query("SELECT * FROM translation_glossary WHERE deletedAt IS NULL AND (domain = :domain OR domain = '*') ORDER BY CASE WHEN domain = :domain THEN 0 ELSE 1 END, sourceTerm ASC")
+    suspend fun getActiveForDomain(domain: String): List<TranslationGlossaryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: TranslationGlossaryEntity)
+
+    @Query("UPDATE translation_glossary SET deletedAt = :deletedAt, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun markDeleted(id: String, deletedAt: Long, updatedAt: Long)
+
+    @Query("DELETE FROM translation_glossary")
+    suspend fun clearAll()
 }

@@ -194,6 +194,7 @@ data class WebDavConfigEntity(
     val syncHome: Boolean = true,
     val syncHistory: Boolean = true,
     @ColumnInfo(defaultValue = "1") val syncAiVault: Boolean = true,
+    @ColumnInfo(defaultValue = "1") val syncProfileVault: Boolean = true,
     val lastSyncAt: Long?,
     val lastSyncStatus: String?,
 )
@@ -205,4 +206,31 @@ data class UserProfileEntity(
     val bio: String,
     val avatarFileName: String?,
     val updatedAt: Long,
+)
+
+@Entity(
+    tableName = "translation_cache",
+    indices = [Index(value = ["lastAccessedAt"])],
+)
+data class TranslationCacheEntity(
+    @PrimaryKey val cacheKey: String,
+    val sourceLang: String,
+    val targetLang: String,
+    val translatedText: String,
+    val updatedAt: Long,
+    val lastAccessedAt: Long,
+)
+
+@Entity(
+    tableName = "translation_glossary",
+    indices = [Index(value = ["domain", "deletedAt"])],
+)
+data class TranslationGlossaryEntity(
+    @PrimaryKey val id: String,
+    val domain: String,
+    val sourceTerm: String,
+    val targetTerm: String,
+    val caseSensitive: Boolean = false,
+    val updatedAt: Long,
+    val deletedAt: Long? = null,
 )

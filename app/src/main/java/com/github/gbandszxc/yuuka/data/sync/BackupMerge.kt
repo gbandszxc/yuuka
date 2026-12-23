@@ -32,6 +32,7 @@ internal fun BackupAccount.select(parts: Set<BackupPart>): BackupAccount {
         tabs = if (Tabs in selected) tabs else emptyList(),
         vault = vault.takeIf { Vault in selected },
         aiVault = aiVault.takeIf { AiVault in selected },
+        profileVault = profileVault.takeIf { ProfileVault in selected },
     )
 }
 
@@ -101,6 +102,7 @@ internal fun BackupAccount.receive(
         nextRecord, parts + source.parts, result, nextTabs,
         if (Vault in source.parts) source.vault else vault,
         if (AiVault in source.parts) source.aiVault else aiVault,
+        if (ProfileVault in source.parts) source.profileVault else profileVault,
     )
 }
 

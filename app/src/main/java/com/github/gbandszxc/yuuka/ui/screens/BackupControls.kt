@@ -436,6 +436,7 @@ private fun BackupPart.title() = when (this) {
     BackupPart.Tabs -> R.string.tabs_normal_desc
     BackupPart.Vault -> R.string.backup_vault
     BackupPart.AiVault -> R.string.backup_ai_vault
+    BackupPart.ProfileVault -> R.string.backup_profile_vault
 }
 
 @Composable
@@ -472,7 +473,7 @@ private fun RestoreForm(panel: BackupPanel.Restore, submit: (Set<String>, Set<Ba
     val colors = LocalYuukaColors.current
     val accounts = panel.data.accounts
     var ids by remember { mutableStateOf(accounts.map { it.id }.toSet()) }
-    var parts by remember { mutableStateOf(panel.data.summary.counts.keys - BackupPart.Vault - BackupPart.AiVault - BackupPart.Tabs) }
+    var parts by remember { mutableStateOf(panel.data.summary.counts.keys - BackupPart.Vault - BackupPart.AiVault - BackupPart.ProfileVault - BackupPart.Tabs) }
     var replace by remember { mutableStateOf(panel.conflict) }
     var publish by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
@@ -491,7 +492,7 @@ private fun RestoreForm(panel: BackupPanel.Restore, submit: (Set<String>, Set<Ba
         Text(selected.joinToString { it.name }, color = colors.textSecondary, style = YuukaType.body)
         Comparison(local.filterKeys { it in active }, remote.filterKeys { it in active })
         if (publish) Text(stringResource(R.string.backup_publish_warning), color = colors.danger)
-        if (BackupPart.Vault in active || BackupPart.AiVault in active) Text(stringResource(R.string.backup_vault_warning), color = colors.danger)
+        if (BackupPart.Vault in active || BackupPart.AiVault in active || BackupPart.ProfileVault in active) Text(stringResource(R.string.backup_vault_warning), color = colors.danger)
         if (BackupPart.Userscripts in active && (remote[BackupPart.Userscripts] ?: 0) > 0) {
             Text(stringResource(if (panel.cloud) R.string.backup_cloud_scripts else R.string.backup_local_scripts), color = colors.warning)
         }
@@ -513,7 +514,7 @@ private fun RestoreForm(panel: BackupPanel.Restore, submit: (Set<String>, Set<Ba
     val mergeLabel = stringResource(R.string.backup_merge)
     val replaceLabel = stringResource(R.string.backup_replace)
     GlassSegmentedPill(listOf(false, true), replace, { if (it) replaceLabel else mergeLabel }, { replace = it }, Modifier.fillMaxWidth())
-    val vaultNeedsReplace = (BackupPart.Vault in active || BackupPart.AiVault in active) && !replace
+    val vaultNeedsReplace = (BackupPart.Vault in active || BackupPart.AiVault in active || BackupPart.ProfileVault in active) && !replace
     if (vaultNeedsReplace) Text(stringResource(R.string.backup_vault_replace), style = YuukaType.body, color = colors.danger)
     if (panel.cloud && !panel.conflict) Choice(stringResource(R.string.backup_publish), publish) { publish = it }
     GlassButton(stringResource(R.string.backup_continue), { confirming = true }, Modifier.fillMaxWidth(),

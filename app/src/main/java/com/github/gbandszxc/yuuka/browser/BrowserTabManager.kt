@@ -833,6 +833,15 @@ class BrowserTabManager(
         wv.evaluateJavascript(script) { value -> onResult?.invoke(value) }
     }
 
+    suspend fun evaluateJs(tabId: String, script: String): String? = withContext(Dispatchers.Main.immediate) {
+        val wv = liveWebViews[tabId]?.webView ?: return@withContext null
+        suspendCancellableCoroutine { cont ->
+            wv.evaluateJavascript(script) { raw ->
+                if (cont.isActive) cont.resume(raw)
+            }
+        }
+    }
+
     fun clearDevToolsLogs() {
         _devtoolsLogs.value = emptyList()
     }

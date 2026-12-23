@@ -22,8 +22,10 @@ import java.util.concurrent.ConcurrentHashMap
         PluginStateEntity::class,
         WebDavConfigEntity::class,
         UserProfileEntity::class,
+        TranslationCacheEntity::class,
+        TranslationGlossaryEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class YuukaDatabase : RoomDatabase() {
@@ -39,6 +41,8 @@ abstract class YuukaDatabase : RoomDatabase() {
     abstract fun pluginStateDao(): PluginStateDao
     abstract fun webDavConfigDao(): WebDavConfigDao
     abstract fun userProfileDao(): UserProfileDao
+    abstract fun translationCacheDao(): TranslationCacheDao
+    abstract fun translationGlossaryDao(): TranslationGlossaryDao
 
     companion object {
         private val instances = ConcurrentHashMap<String, YuukaDatabase>()
@@ -118,6 +122,24 @@ abstract class YuukaDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS translation_cache (cacheKey TEXT NOT NULL, sourceLang TEXT NOT NULL, targetLang TEXT NOT NULL, translatedText TEXT NOT NULL, updatedAt INTEGER NOT NULL, lastAccessedAt INTEGER NOT NULL, PRIMARY KEY(cacheKey))",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_translation_cache_lastAccessedAt ON translation_cache (lastAccessedAt)",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS translation_glossary (id TEXT NOT NULL, domain TEXT NOT NULL, sourceTerm TEXT NOT NULL, targetTerm TEXT NOT NULL, caseSensitive INTEGER NOT NULL, updatedAt INTEGER NOT NULL, deletedAt INTEGER, PRIMARY KEY(id))",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_translation_glossary_domain_deletedAt ON translation_glossary (domain, deletedAt)",
+                )
+                db.execSQL("ALTER TABLE webdav_config ADD COLUMN syncProfileVault INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
         fun forAccount(context: Context, accountId: String): YuukaDatabase {
             require(AccountIds.isValid(accountId)) { "Invalid accountId: $accountId" }
             instances[accountId]?.let { return it }
@@ -131,6 +153,7 @@ abstract class YuukaDatabase : RoomDatabase() {
                         .addMigrations(
                             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
                             MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
+                            MIGRATION_9_10,
                         )
                         .fallbackToDestructiveMigration(false)
                         .build()
