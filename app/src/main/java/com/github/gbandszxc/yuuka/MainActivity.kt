@@ -54,6 +54,7 @@ import com.github.gbandszxc.yuuka.data.repository.UserAccount
 import com.github.gbandszxc.yuuka.data.repository.UserProfile
 import com.github.gbandszxc.yuuka.data.repository.WallpaperSlot
 import com.github.gbandszxc.yuuka.i18n.currentUserscriptLocaleTag
+import com.github.gbandszxc.yuuka.plugin.PluginIds
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserTool
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
@@ -798,6 +799,15 @@ private fun YuukaRootHost(
                     onTranslateStylePreset = { preset ->
                         app.tabManager.activeTab?.id?.let { app.pageTranslateController.setStylePreset(it, preset) }
                     },
+                    onTranslateColorTheme = { theme ->
+                        app.tabManager.activeTab?.id?.let { app.pageTranslateController.setColorTheme(it, theme) }
+                    },
+                    onTranslateScope = { translateScope ->
+                        app.tabManager.activeTab?.id?.let { app.pageTranslateController.setScope(it, translateScope) }
+                    },
+                    onTranslateGlossaryPass = { enabled ->
+                        app.tabManager.activeTab?.id?.let { app.pageTranslateController.setUseGlossaryPass(it, enabled) }
+                    },
                     onTranslateTargetLang = { lang ->
                         app.tabManager.activeTab?.id?.let { app.pageTranslateController.setTargetLang(it, lang) }
                     },
@@ -939,6 +949,7 @@ private fun YuukaRootHost(
                     enabledPluginsCount = pluginStates.values.count { it.enabled },
                     aiModelBadge = aiConfigState.activeProfile?.let { it.name.ifBlank { it.model } },
                     autofillProfileCount = profileVaultState.profiles.size,
+                    autofillPluginEnabled = pluginStates[PluginIds.AI_AUTOFILL]?.enabled == true,
                     backups = app.repository.backups,
                     notificationSettings = {
                         val access by app.repository.notificationAccess.collectAsStateWithLifecycle()
@@ -1069,22 +1080,26 @@ private fun YuukaRootHost(
                         },
                         onShowToast = { app.showToast(it) },
                         onBack = { navigator.popIfTop(entry.id) },
-                        onOpenAiCreate = {
-                            if (activeTab?.isHome != false) {
-                                app.showToast(app.getString(R.string.userscript_ai_open_page_first))
-                            } else {
-                                pendingBrowserTool = System.nanoTime() to BrowserTool.AiUserscript()
-                                navigator.resetToBrowser(animate = true)
+                        onOpenAiCreate = if (pluginStates[PluginIds.AI_USERSCRIPT]?.enabled == true) {
+                            {
+                                if (activeTab?.isHome != false) {
+                                    app.showToast(app.getString(R.string.userscript_ai_open_page_first))
+                                } else {
+                                    pendingBrowserTool = System.nanoTime() to BrowserTool.AiUserscript()
+                                    navigator.resetToBrowser(animate = true)
+                                }
                             }
-                        },
-                        onOpenAiRepair = { scriptId ->
-                            if (activeTab?.isHome != false) {
-                                app.showToast(app.getString(R.string.userscript_ai_open_page_first))
-                            } else {
-                                pendingBrowserTool = System.nanoTime() to BrowserTool.AiUserscript(scriptId)
-                                navigator.resetToBrowser(animate = true)
+                        } else null,
+                        onOpenAiRepair = if (pluginStates[PluginIds.AI_USERSCRIPT]?.enabled == true) {
+                            { scriptId ->
+                                if (activeTab?.isHome != false) {
+                                    app.showToast(app.getString(R.string.userscript_ai_open_page_first))
+                                } else {
+                                    pendingBrowserTool = System.nanoTime() to BrowserTool.AiUserscript(scriptId)
+                                    navigator.resetToBrowser(animate = true)
+                                }
                             }
-                        },
+                        } else null,
                     )
 
                     AppRoute.Plugins, AppRoute.AdBlock -> PluginsScreen(
@@ -1099,6 +1114,7 @@ private fun YuukaRootHost(
                         onShowToast = { app.showToast(it) },
                         onBack = { navigator.popIfTop(entry.id) },
                         onOpenAdBlock = { navigator.push(AppRoute.AdBlock, RouteTransitionStyle.Settings) },
+                        onOpenAutofillProfiles = { navigator.push(AppRoute.AutofillProfiles, RouteTransitionStyle.Settings) },
                     )
 
                     AppRoute.AiModels -> AiModelsScreen(
@@ -1106,6 +1122,10 @@ private fun YuukaRootHost(
                         aiConfigs = app.repository.aiConfigs,
                         llmClient = app.aiLlmClient,
                         aiSyncEnabled = webDavSummary?.syncAiVault == true,
+                        anyAiPluginEnabled = PluginIds.AI_FEATURE_IDS.any { pluginStates[it]?.enabled == true },
+                        onOpenPlugins = {
+                            navigator.push(AppRoute.Plugins, RouteTransitionStyle.Settings)
+                        },
                         onOpenSyncSettings = {
                             navigator.push(AppRoute.ProfileSync, RouteTransitionStyle.Settings)
                         },

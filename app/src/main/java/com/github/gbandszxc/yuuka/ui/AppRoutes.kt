@@ -13,7 +13,9 @@ import com.github.gbandszxc.yuuka.ai.autofill.TabAutofillState
 import com.github.gbandszxc.yuuka.ai.summary.SummaryMode
 import com.github.gbandszxc.yuuka.ai.summary.TabSummaryState
 import com.github.gbandszxc.yuuka.ai.translate.TabTranslateState
+import com.github.gbandszxc.yuuka.ai.translate.TranslateColorTheme
 import com.github.gbandszxc.yuuka.ai.translate.TranslateDisplayMode
+import com.github.gbandszxc.yuuka.ai.translate.TranslateScope
 import com.github.gbandszxc.yuuka.ai.translate.TranslateStylePreset
 import com.github.gbandszxc.yuuka.ai.translate.TranslateTargetLang
 import com.github.gbandszxc.yuuka.ai.userscript.AiUserscriptMode
@@ -187,6 +189,9 @@ class BrowserWorkspaceActions(
     val onTranslateClear: () -> Unit = {},
     val onTranslateDisplayMode: (TranslateDisplayMode) -> Unit = {},
     val onTranslateStylePreset: (TranslateStylePreset) -> Unit = {},
+    val onTranslateColorTheme: (TranslateColorTheme) -> Unit = {},
+    val onTranslateScope: (TranslateScope) -> Unit = {},
+    val onTranslateGlossaryPass: (Boolean) -> Unit = {},
     val onTranslateTargetLang: (TranslateTargetLang) -> Unit = {},
     val onTranslateInput: () -> Unit = {},
     val onTranslateAddGlossary: (source: String, target: String) -> Unit = { _, _ -> },

@@ -6,33 +6,55 @@ import org.json.JSONObject
 object PageTranslateJs {
     private val RUNTIME_JS = """
 (() => {
-  if (window.__yuukaTranslate && window.__yuukaTranslate.version === 1) {
+  if (window.__yuukaTranslate && window.__yuukaTranslate.version === 2) {
     return "ok";
+  }
+  if (window.__yuukaTranslate && typeof window.__yuukaTranslate.clear === "function") {
+    window.__yuukaTranslate.clear();
   }
 
   const BLOCK_SELECTOR = "p,h1,h2,h3,h4,h5,h6,li,blockquote,td,th,figcaption,dt,dd,summary";
   const LEAF_SELECTOR = "div,article,section";
+  const DIRECT_POST_SELECTOR = '[data-testid="tweetText"], shreddit-comment [slot="comment"], [slot="text-body"], [data-test-id="post-content"], .commtext';
+  const DIRECT_NOVEL_ROOT_SELECTOR = '#novel_honbun, .novel_view, [class*="novel-body"], .markdown-body, .comment-body';
   const SKIP_TAGS = new Set([
     "SCRIPT", "STYLE", "NOSCRIPT", "CODE", "PRE", "KBD", "SAMP",
     "SVG", "MATH", "INPUT", "TEXTAREA", "SELECT", "BUTTON",
     "NAV", "FOOTER", "CANVAS", "IFRAME", "VIDEO", "AUDIO"
   ]);
+  const CHROME_TAGS = new Set(["HEADER", "ASIDE", "NAV", "FOOTER"]);
+  const CHROME_ROLES = new Set([
+    "navigation", "banner", "complementary", "menubar", "toolbar",
+    "tablist", "tab", "menuitem", "dialog"
+  ]);
+  const CHROME_CLASS_RE = /(^|[\s_-])(nav|navbar|header|footer|sidebar|menu|menubar|toolbar|breadcrumb|pagination|pager|tabbar|toc|ad|ads|promo|recommend|related|share)([\s_-]|$)/i;
   const INLINE_TAGS = new Set([
     "A", "CODE", "STRONG", "B", "EM", "I", "MARK", "SPAN",
     "ABBR", "CITE", "Q", "SUB", "SUP", "SMALL"
   ]);
+  const NESTED_BLOCK_RE = /^(P|DIV|LI|BLOCKQUOTE|H[1-6])$/;
   const SAFE_ATTRS = new Set(["class", "style", "title", "target", "rel"]);
   const URL_ONLY_RE = /^(?:https?:\/\/|www\.)\S+$/i;
   const LETTER_RE = /[\p{L}]/u;
   const TAG_SPLIT_RE = /<(\/?)t(\d+)>/g;
   const STYLE_ID = "yuuka-translate-style";
   const MAX_INLINE_TAGS = 16;
+  const DEFAULT_THEME = {
+    lightFg: "#1D56C8",
+    darkFg: "#7BB3FF",
+    lightBg: "rgba(37, 99, 235, 0.08)",
+    darkBg: "rgba(99, 155, 255, 0.14)",
+    lightUl: "rgba(37, 99, 235, 0.42)",
+    darkUl: "rgba(123, 179, 255, 0.50)",
+  };
 
   const state = {
-    version: 1,
+    version: 2,
     nextId: 1,
     displayMode: "bilingual",
-    stylePreset: "bar",
+    stylePreset: "color",
+    scope: "main",
+    theme: Object.assign({}, DEFAULT_THEME),
     blocks: new Map(),
     order: [],
     pending: new Set(),
@@ -67,6 +89,24 @@ object PageTranslateJs {
     return lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("mailto:");
   }
 
+  function parseTheme(themeJson) {
+    if (!themeJson) return null;
+    try {
+      const parsed = typeof themeJson === "string" ? JSON.parse(themeJson) : themeJson;
+      if (!parsed || typeof parsed !== "object") return null;
+      return {
+        lightFg: typeof parsed.lightFg === "string" ? parsed.lightFg : DEFAULT_THEME.lightFg,
+        darkFg: typeof parsed.darkFg === "string" ? parsed.darkFg : DEFAULT_THEME.darkFg,
+        lightBg: typeof parsed.lightBg === "string" ? parsed.lightBg : DEFAULT_THEME.lightBg,
+        darkBg: typeof parsed.darkBg === "string" ? parsed.darkBg : DEFAULT_THEME.darkBg,
+        lightUl: typeof parsed.lightUl === "string" ? parsed.lightUl : DEFAULT_THEME.lightUl,
+        darkUl: typeof parsed.darkUl === "string" ? parsed.darkUl : DEFAULT_THEME.darkUl,
+      };
+    } catch (_e) {
+      return null;
+    }
+  }
+
   function ensureStyle() {
     let style = document.getElementById(STYLE_ID);
     if (style) return style;
@@ -75,13 +115,12 @@ object PageTranslateJs {
     style.textContent = [
       ".yuuka-tr-orig{display:contents;}",
       ".yuuka-tr-orig.yuuka-tr-hide{display:none!important;}",
-      ".yuuka-tr-inline{display:block;margin-top:0.24em;margin-bottom:0.12em;white-space:pre-wrap;word-break:break-word;font-family:inherit;line-height:1.58;border-radius:4px;box-sizing:border-box;}",
+      ".yuuka-tr-inline{display:block;margin:0.30em 0 0 0;padding:0;border:none;border-radius:0;background:none;white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:inherit;line-height:inherit;font-weight:inherit;text-indent:0;box-sizing:border-box;}",
       ".yuuka-tr-inline.yuuka-tr-hide{display:none!important;}",
-      ".yuuka-tr-inline.yuuka-tr-only{margin-top:0;margin-bottom:0;line-height:inherit;font-size:inherit;font-weight:inherit;}",
-      ".yuuka-tr-inline.yuuka-tr-bar{border-left:2.5px solid var(--yuuka-tr-bar,rgba(37,99,235,0.58));padding-left:0.55em;color:var(--yuuka-tr-fg,inherit);}",
-      ".yuuka-tr-inline.yuuka-tr-tint{background:var(--yuuka-tr-bg,rgba(37,99,235,0.065));padding:0.2em 0.45em;color:var(--yuuka-tr-fg,inherit);}",
-      ".yuuka-tr-inline.yuuka-tr-underline{text-decoration:underline;text-decoration-style:dashed;text-decoration-color:var(--yuuka-tr-ul,rgba(37,99,235,0.38));text-underline-offset:0.24em;text-decoration-thickness:1.5px;color:var(--yuuka-tr-fg,inherit);}",
-      ".yuuka-tr-inline.yuuka-tr-only.yuuka-tr-bar,.yuuka-tr-inline.yuuka-tr-only.yuuka-tr-tint,.yuuka-tr-inline.yuuka-tr-only.yuuka-tr-underline{border-left:none;background:none;padding:0;text-decoration:none;color:inherit;}",
+      ".yuuka-tr-inline.yuuka-tr-color{color:var(--yuuka-tr-fg,#1D56C8);}",
+      ".yuuka-tr-inline.yuuka-tr-underline{color:var(--yuuka-tr-fg,#1D56C8);text-decoration:underline;text-decoration-style:dashed;text-decoration-color:var(--yuuka-tr-ul,rgba(37,99,235,0.42));text-underline-offset:0.22em;text-decoration-thickness:1px;}",
+      ".yuuka-tr-inline.yuuka-tr-tint{color:var(--yuuka-tr-fg,#1D56C8);background:var(--yuuka-tr-bg,rgba(37,99,235,0.08));padding:0.16em 0.38em;border-radius:5px;}",
+      ".yuuka-tr-inline.yuuka-tr-only,.yuuka-tr-inline.yuuka-tr-only.yuuka-tr-color,.yuuka-tr-inline.yuuka-tr-only.yuuka-tr-underline,.yuuka-tr-inline.yuuka-tr-only.yuuka-tr-tint{margin-top:0;color:inherit;background:none;padding:0;text-decoration:none;}",
       ".yuuka-tr-inline a{color:inherit;text-decoration:underline;}",
     ].join("\n");
     (document.head || document.documentElement).appendChild(style);
@@ -108,7 +147,7 @@ object PageTranslateJs {
     return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
   }
 
-  function effectiveColors(el) {
+  function isDarkBackground(el) {
     let cur = el;
     let bg = null;
     while (cur && cur.nodeType === 1) {
@@ -119,31 +158,44 @@ object PageTranslateJs {
       }
       cur = cur.parentElement;
     }
-    const darkBg = bg
+    return bg
       ? relativeLuminance(bg) < 0.42
       : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
-    if (darkBg) {
-      return {
-        fg: "rgba(226, 232, 240, 0.92)",
-        bar: "rgba(99, 155, 255, 0.74)",
-        bg: "rgba(99, 155, 255, 0.13)",
-        ul: "rgba(99, 155, 255, 0.48)",
-      };
-    }
-    return {
-      fg: "rgba(30, 41, 59, 0.92)",
-      bar: "rgba(37, 99, 235, 0.58)",
-      bg: "rgba(37, 99, 235, 0.065)",
-      ul: "rgba(37, 99, 235, 0.38)",
-    };
   }
 
-  function isSkippedNodeOrAncestor(el) {
+  function applyThemeVars(node, el) {
+    const t = state.theme || DEFAULT_THEME;
+    const dark = isDarkBackground(el);
+    node.style.setProperty("--yuuka-tr-fg", dark ? t.darkFg : t.lightFg);
+    node.style.setProperty("--yuuka-tr-bg", dark ? t.darkBg : t.lightBg);
+    node.style.setProperty("--yuuka-tr-ul", dark ? t.darkUl : t.lightUl);
+  }
+
+  function isChromeElement(el) {
+    if (!el || el.nodeType !== 1 || el === document.body || el === document.documentElement) return false;
+    if (CHROME_TAGS.has(el.tagName)) return true;
+    const role = (el.getAttribute("role") || "").trim().toLowerCase();
+    if (role && CHROME_ROLES.has(role)) return true;
+    const cls = typeof el.className === "string" ? el.className : "";
+    return cls.length > 0 && CHROME_CLASS_RE.test(cls);
+  }
+
+  function isChromeAncestor(el, stopAt) {
+    let cur = el;
+    while (cur && cur.nodeType === 1 && cur !== stopAt) {
+      if (isChromeElement(cur)) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  function isSkippedNodeOrAncestor(el, skipChrome, stopAt) {
     let cur = el;
     while (cur && cur.nodeType === 1) {
       if (SKIP_TAGS.has(cur.tagName)) return true;
       if (cur.hasAttribute("data-yuuka-tr-node") || cur.hasAttribute("data-yuuka-tr-skip")) return true;
       if (cur.isContentEditable) return true;
+      if (skipChrome && cur !== stopAt && isChromeElement(cur)) return true;
       cur = cur.parentElement;
     }
     return false;
@@ -163,6 +215,20 @@ object PageTranslateJs {
     return LETTER_RE.test(trimmed);
   }
 
+  function compactTextLength(el) {
+    return (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim().length;
+  }
+
+  function isShortLinkOnly(el, normalizedText) {
+    const totalLen = (normalizedText || "").length;
+    if (totalLen <= 0 || totalLen >= 36) return false;
+    let linkLen = 0;
+    for (const a of el.querySelectorAll("a")) {
+      linkLen += (a.textContent || "").replace(/\s+/g, " ").trim().length;
+    }
+    return linkLen >= totalLen * 0.85;
+  }
+
   function containsBlockChild(el) {
     return !!el.querySelector(BLOCK_SELECTOR);
   }
@@ -177,6 +243,61 @@ object PageTranslateJs {
       }
     }
     return hasMeaningfulText(directText);
+  }
+
+  function isDirectLeafRoot(el) {
+    if (el.querySelector(BLOCK_SELECTOR)) return false;
+    if (el.querySelector("div,article,section,ul,ol,table,form,nav,footer")) return false;
+    return hasMeaningfulText(serializeElement(el).text);
+  }
+
+  function dedupeRoots(candidates) {
+    return candidates.filter((el) => !candidates.some((other) => other !== el && other.contains(el)));
+  }
+
+  function resolveDirectPosts() {
+    const raw = Array.from(document.querySelectorAll(DIRECT_POST_SELECTOR));
+    const filtered = raw.filter((el) => isVisibleLayout(el) && !isSkippedNodeOrAncestor(el, false, null));
+    return dedupeRoots(filtered);
+  }
+
+  function resolveMainRoots() {
+    const novelCandidates = Array.from(document.querySelectorAll(DIRECT_NOVEL_ROOT_SELECTOR)).filter(
+      (el) => isVisibleLayout(el) && !isSkippedNodeOrAncestor(el, false, el) && compactTextLength(el) >= 20
+    );
+    const novelRoots = dedupeRoots(novelCandidates);
+    if (novelRoots.length > 0) return { roots: novelRoots, trustedDirect: true };
+
+    const semanticCandidates = Array.from(document.querySelectorAll('main, [role="main"], article')).filter((el) => {
+      if (!isVisibleLayout(el)) return false;
+      if (isSkippedNodeOrAncestor(el, false, el)) return false;
+      return compactTextLength(el) >= 80;
+    });
+    const semanticRoots = dedupeRoots(semanticCandidates);
+    if (semanticRoots.length > 0) return { roots: semanticRoots, trustedDirect: false };
+
+    let bestEl = null;
+    let bestScore = -Infinity;
+    for (const el of document.querySelectorAll("section, div")) {
+      if (!isVisibleLayout(el)) continue;
+      if (isSkippedNodeOrAncestor(el, true, null)) continue;
+      const textLen = compactTextLength(el);
+      if (textLen < 120) continue;
+      let linkLen = 0;
+      for (const a of el.querySelectorAll("a")) {
+        linkLen += (a.textContent || "").replace(/\s+/g, " ").trim().length;
+      }
+      const pCount = el.querySelectorAll("p").length;
+      const score = textLen - Math.min(linkLen, textLen) * 1.6 + pCount * 45;
+      if (score >= bestScore) {
+        bestScore = score;
+        bestEl = el;
+      }
+    }
+    if (bestEl && bestScore > 80) {
+      return { roots: [bestEl], trustedDirect: false };
+    }
+    return { roots: [document.body], trustedDirect: false };
   }
 
   function serializeElement(el) {
@@ -222,15 +343,27 @@ object PageTranslateJs {
         }
         return;
       }
+      const isNestedBlock = NESTED_BLOCK_RE.test(tag);
+      if (isNestedBlock && out.length > 0 && !out.endsWith("\n")) {
+        out += "\n\n";
+      }
       for (const child of node.childNodes) {
         walk(child, depth + 1);
+      }
+      if (isNestedBlock && out.length > 0 && !out.endsWith("\n")) {
+        out += "\n\n";
       }
     }
 
     for (const child of el.childNodes) {
       walk(child, 0);
     }
-    const normalized = out.replace(/[ \t\r\f]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+    const normalized = out
+      .replace(/\r\n?/g, "\n")
+      .replace(/[ \t\f]+/g, " ")
+      .replace(/ *\n */g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .replace(/^\s+|\s+$/g, "");
     return { text: normalized, tags };
   }
 
@@ -337,13 +470,15 @@ object PageTranslateJs {
     document.addEventListener("touchcancel", cancelTouch, { passive: true });
   }
 
-  function registerBlock(el) {
+  function registerBlock(el, isDirectRoot, rootBoundary) {
     if (el.hasAttribute("data-yuuka-tr-id")) return;
-    if (isSkippedNodeOrAncestor(el)) return;
+    if (state.scope === "main" && !isDirectRoot && isChromeAncestor(el, rootBoundary)) return;
+    if (isSkippedNodeOrAncestor(el, false, rootBoundary)) return;
     if (!isVisibleLayout(el)) return;
     if (el.closest("[data-yuuka-tr-id]")) return;
     const serialized = serializeElement(el);
     if (!hasMeaningfulText(serialized.text)) return;
+    if (state.scope === "main" && !isDirectRoot && isShortLinkOnly(el, serialized.text)) return;
     const id = "t" + state.nextId++;
     const hash = hashText(serialized.text);
     el.setAttribute("data-yuuka-tr-id", id);
@@ -367,19 +502,46 @@ object PageTranslateJs {
     }
   }
 
-  function scanNewNodes() {
-    ensureStyle();
-    ensureListeners();
-    const semantic = document.querySelectorAll(BLOCK_SELECTOR);
+  function scanRoot(root, trustedDirect) {
+    if (!root) return;
+    if (trustedDirect && isDirectLeafRoot(root)) {
+      registerBlock(root, true, root);
+      return;
+    }
+    const semantic = root.querySelectorAll(BLOCK_SELECTOR);
     for (const el of semantic) {
       if (containsBlockChild(el)) continue;
-      registerBlock(el);
+      registerBlock(el, false, root);
     }
-    const leaves = document.querySelectorAll(LEAF_SELECTOR);
+    const leaves = root.querySelectorAll(LEAF_SELECTOR);
     for (const el of leaves) {
       if (el.hasAttribute("data-yuuka-tr-id")) continue;
       if (!isLeafContainer(el)) continue;
-      registerBlock(el);
+      registerBlock(el, false, root);
+    }
+    if (root !== document.body && !root.hasAttribute("data-yuuka-tr-id") && isLeafContainer(root)) {
+      registerBlock(root, trustedDirect, root);
+    }
+  }
+
+  function scanNewNodes() {
+    ensureStyle();
+    ensureListeners();
+    if (!document.body) return;
+    if (state.scope === "full") {
+      scanRoot(document.body, false);
+      return;
+    }
+    const directPosts = resolveDirectPosts();
+    if (directPosts.length > 0) {
+      for (const post of directPosts) {
+        registerBlock(post, true, post);
+      }
+      return;
+    }
+    const resolved = resolveMainRoots();
+    for (const root of resolved.roots) {
+      scanRoot(root, resolved.trustedDirect);
     }
   }
 
@@ -388,7 +550,7 @@ object PageTranslateJs {
     const effective = state.perBlockOverride.get(rec.id) || state.displayMode;
     const presetClass = state.stylePreset === "tint"
       ? "yuuka-tr-tint"
-      : (state.stylePreset === "underline" ? "yuuka-tr-underline" : "yuuka-tr-bar");
+      : (state.stylePreset === "underline" ? "yuuka-tr-underline" : "yuuka-tr-color");
     rec.trNode.className = "yuuka-tr-inline " + presetClass;
     if (effective === "original") {
       rec.origWrap.classList.remove("yuuka-tr-hide");
@@ -422,13 +584,14 @@ object PageTranslateJs {
   }
 
   function appendSafeTranslatedContent(container, text, tags) {
+    const trimmed = String(text || "").replace(/^\s+|\s+$/g, "");
     const stack = [container];
     let lastIndex = 0;
     TAG_SPLIT_RE.lastIndex = 0;
     let m;
-    while ((m = TAG_SPLIT_RE.exec(text)) !== null) {
+    while ((m = TAG_SPLIT_RE.exec(trimmed)) !== null) {
       if (m.index > lastIndex) {
-        stack[stack.length - 1].appendChild(document.createTextNode(text.slice(lastIndex, m.index)));
+        stack[stack.length - 1].appendChild(document.createTextNode(trimmed.slice(lastIndex, m.index)));
       }
       const isClose = m[1] === "/";
       const idx = Number(m[2]);
@@ -441,13 +604,26 @@ object PageTranslateJs {
       }
       lastIndex = TAG_SPLIT_RE.lastIndex;
     }
-    if (lastIndex < text.length) {
-      stack[stack.length - 1].appendChild(document.createTextNode(text.slice(lastIndex)));
+    if (lastIndex < trimmed.length) {
+      stack[stack.length - 1].appendChild(document.createTextNode(trimmed.slice(lastIndex)));
     }
+  }
+
+  function isTrailingSpacer(node) {
+    if (!node) return false;
+    if (node.nodeType === 3) {
+      return /^[\s\u00A0]*$/.test(node.nodeValue || "");
+    }
+    return node.nodeType === 1 && node.tagName === "BR";
   }
 
   function ensureOriginalWrapped(rec) {
     if (rec.origWrap) return;
+    const trailing = [];
+    while (rec.el.lastChild && isTrailingSpacer(rec.el.lastChild)) {
+      trailing.unshift(rec.el.lastChild);
+      rec.el.removeChild(rec.el.lastChild);
+    }
     const wrap = document.createElement("span");
     wrap.className = "yuuka-tr-orig";
     wrap.setAttribute("data-yuuka-tr-orig", "1");
@@ -455,28 +631,56 @@ object PageTranslateJs {
       wrap.appendChild(rec.el.firstChild);
     }
     rec.el.appendChild(wrap);
+    for (const spacer of trailing) {
+      rec.el.appendChild(spacer);
+    }
     rec.origWrap = wrap;
   }
 
   function collectPass1Sample() {
     const headings = [];
-    for (const h of document.querySelectorAll("h1,h2,h3")) {
-      if (headings.length >= 10) break;
-      if (isSkippedNodeOrAncestor(h)) continue;
-      const t = (h.innerText || h.textContent || "").replace(/\s+/g, " ").trim();
-      if (hasMeaningfulText(t)) headings.push(t.slice(0, 140));
-    }
     const samples = [];
-    let totalChars = headings.reduce((acc, s) => acc + s.length, 0);
-    for (const p of document.querySelectorAll("p,li,blockquote,figcaption,dd")) {
+    let totalChars = 0;
+    const roots = state.scope === "main"
+      ? (resolveDirectPosts().length > 0 ? resolveDirectPosts() : resolveMainRoots().roots)
+      : [document.body];
+    for (const root of roots) {
+      if (!root) continue;
+      for (const h of root.querySelectorAll("h1,h2,h3")) {
+        if (headings.length >= 10) break;
+        if (isSkippedNodeOrAncestor(h, false, root)) continue;
+        if (state.scope === "main" && isChromeAncestor(h, root)) continue;
+        const t = (h.innerText || h.textContent || "").replace(/\s+/g, " ").trim();
+        if (hasMeaningfulText(t)) {
+          const slice = t.slice(0, 140);
+          headings.push(slice);
+          totalChars += slice.length;
+        }
+      }
       if (samples.length >= 20 || totalChars >= 3500) break;
-      if (isSkippedNodeOrAncestor(p) || !isVisibleLayout(p)) continue;
-      const t = (p.innerText || p.textContent || "").replace(/\s+/g, " ").trim();
-      if (!hasMeaningfulText(t) || t.length < 12) continue;
-      const slice = t.slice(0, Math.min(360, 3500 - totalChars));
-      if (!slice) break;
-      samples.push(slice);
-      totalChars += slice.length;
+      const candidates = root.querySelectorAll("p,li,blockquote,figcaption,dd");
+      if (candidates.length === 0) {
+        const t = (root.innerText || root.textContent || "").replace(/\s+/g, " ").trim();
+        if (hasMeaningfulText(t) && t.length >= 12) {
+          const slice = t.slice(0, Math.min(360, 3500 - totalChars));
+          if (slice) {
+            samples.push(slice);
+            totalChars += slice.length;
+          }
+        }
+      } else {
+        for (const p of candidates) {
+          if (samples.length >= 20 || totalChars >= 3500) break;
+          if (isSkippedNodeOrAncestor(p, false, root) || !isVisibleLayout(p)) continue;
+          if (state.scope === "main" && isChromeAncestor(p, root)) continue;
+          const t = (p.innerText || p.textContent || "").replace(/\s+/g, " ").trim();
+          if (!hasMeaningfulText(t) || t.length < 12) continue;
+          const slice = t.slice(0, Math.min(360, 3500 - totalChars));
+          if (!slice) break;
+          samples.push(slice);
+          totalChars += slice.length;
+        }
+      }
     }
     return JSON.stringify({
       url: location.href,
@@ -487,9 +691,12 @@ object PageTranslateJs {
     });
   }
 
-  function scanBlocks(displayMode, stylePreset) {
+  function scanBlocks(displayMode, stylePreset, scope, themeJson) {
     if (displayMode) state.displayMode = displayMode;
     if (stylePreset) state.stylePreset = stylePreset;
+    if (scope === "main" || scope === "full") state.scope = scope;
+    const parsedTheme = parseTheme(themeJson);
+    if (parsedTheme) state.theme = parsedTheme;
     scanNewNodes();
     return JSON.stringify({
       total: state.order.length,
@@ -543,10 +750,12 @@ object PageTranslateJs {
     });
   }
 
-  function applyTranslations(itemsJson, displayMode, stylePreset) {
+  function applyTranslations(itemsJson, displayMode, stylePreset, themeJson) {
     ensureStyle();
     if (displayMode) state.displayMode = displayMode;
     if (stylePreset) state.stylePreset = stylePreset;
+    const parsedTheme = parseTheme(themeJson);
+    if (parsedTheme) state.theme = parsedTheme;
     let items = [];
     try {
       items = typeof itemsJson === "string" ? JSON.parse(itemsJson) : (itemsJson || []);
@@ -564,14 +773,10 @@ object PageTranslateJs {
       if (!rec.trNode) {
         const node = document.createElement("span");
         node.setAttribute("data-yuuka-tr-node", "1");
-        const c = effectiveColors(rec.el);
-        node.style.setProperty("--yuuka-tr-fg", c.fg);
-        node.style.setProperty("--yuuka-tr-bar", c.bar);
-        node.style.setProperty("--yuuka-tr-bg", c.bg);
-        node.style.setProperty("--yuuka-tr-ul", c.ul);
-        rec.el.appendChild(node);
+        rec.el.insertBefore(node, rec.origWrap.nextSibling);
         rec.trNode = node;
       }
+      applyThemeVars(rec.trNode, rec.el);
       while (rec.trNode.firstChild) rec.trNode.removeChild(rec.trNode.firstChild);
       appendSafeTranslatedContent(rec.trNode, item.text, rec.tags);
       state.translated.add(item.id);
@@ -605,12 +810,17 @@ object PageTranslateJs {
     });
   }
 
-  function setDisplayMode(mode, stylePreset) {
+  function setDisplayMode(mode, stylePreset, themeJson) {
     if (mode) state.displayMode = mode;
     if (stylePreset) state.stylePreset = stylePreset;
+    const parsedTheme = parseTheme(themeJson);
+    if (parsedTheme) state.theme = parsedTheme;
     for (const id of state.translated) {
       const rec = state.blocks.get(id);
-      if (rec) applyBlockVisibility(rec);
+      if (rec && rec.trNode) {
+        applyThemeVars(rec.trNode, rec.el);
+        applyBlockVisibility(rec);
+      }
     }
     return "ok";
   }
@@ -708,7 +918,7 @@ object PageTranslateJs {
   }
 
   window.__yuukaTranslate = {
-    version: 1,
+    version: 2,
     collectPass1Sample,
     scanBlocks,
     drainPriorityBatch,
@@ -730,9 +940,14 @@ object PageTranslateJs {
     fun collectPass1Sample(): String =
         invoke("window.__yuukaTranslate.collectPass1Sample()")
 
-    fun scanBlocks(displayMode: TranslateDisplayMode, stylePreset: TranslateStylePreset): String =
+    fun scanBlocks(
+        displayMode: TranslateDisplayMode,
+        stylePreset: TranslateStylePreset,
+        scope: TranslateScope = TranslateScope.MainContent,
+        colorTheme: TranslateColorTheme = TranslateColorTheme.MillenniumBlue,
+    ): String =
         invoke(
-            "window.__yuukaTranslate.scanBlocks(${JSONObject.quote(displayMode.wireId)}, ${JSONObject.quote(stylePreset.wireId)})",
+            "window.__yuukaTranslate.scanBlocks(${JSONObject.quote(displayMode.wireId)}, ${JSONObject.quote(stylePreset.wireId)}, ${JSONObject.quote(scope.wireId)}, ${JSONObject.quote(colorTheme.toJsonString())})",
         )
 
     fun drainPriorityBatch(maxBlocks: Int = 12, maxChars: Int = 3200): String =
@@ -742,13 +957,14 @@ object PageTranslateJs {
         items: List<Pair<String, String>>,
         displayMode: TranslateDisplayMode,
         stylePreset: TranslateStylePreset,
+        colorTheme: TranslateColorTheme = TranslateColorTheme.MillenniumBlue,
     ): String {
         val array = JSONArray()
         for ((id, text) in items) {
             array.put(JSONObject().put("id", id).put("text", text))
         }
         return invoke(
-            "window.__yuukaTranslate.applyTranslations(${JSONObject.quote(array.toString())}, ${JSONObject.quote(displayMode.wireId)}, ${JSONObject.quote(stylePreset.wireId)})",
+            "window.__yuukaTranslate.applyTranslations(${JSONObject.quote(array.toString())}, ${JSONObject.quote(displayMode.wireId)}, ${JSONObject.quote(stylePreset.wireId)}, ${JSONObject.quote(colorTheme.toJsonString())})",
         )
     }
 
@@ -758,9 +974,13 @@ object PageTranslateJs {
         return invoke("window.__yuukaTranslate.skipIds(${JSONObject.quote(array.toString())})")
     }
 
-    fun setDisplayMode(displayMode: TranslateDisplayMode, stylePreset: TranslateStylePreset): String =
+    fun setDisplayMode(
+        displayMode: TranslateDisplayMode,
+        stylePreset: TranslateStylePreset,
+        colorTheme: TranslateColorTheme = TranslateColorTheme.MillenniumBlue,
+    ): String =
         invoke(
-            "window.__yuukaTranslate.setDisplayMode(${JSONObject.quote(displayMode.wireId)}, ${JSONObject.quote(stylePreset.wireId)})",
+            "window.__yuukaTranslate.setDisplayMode(${JSONObject.quote(displayMode.wireId)}, ${JSONObject.quote(stylePreset.wireId)}, ${JSONObject.quote(colorTheme.toJsonString())})",
         )
 
     fun clear(): String =

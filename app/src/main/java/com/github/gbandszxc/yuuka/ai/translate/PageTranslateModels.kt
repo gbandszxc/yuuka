@@ -19,10 +19,87 @@ enum class TranslateDisplayMode(val wireId: String) {
 }
 
 enum class TranslateStylePreset(val wireId: String) {
-    SubtleTint("tint"),
-    LeftBar("bar"),
+    ColorText("color"),
     Underline("underline"),
+    SubtleTint("tint"),
 }
+
+enum class TranslateScope(val wireId: String) {
+    MainContent("main"),
+    FullPage("full"),
+}
+
+enum class TranslateColorTheme(
+    val wireId: String,
+    val lightFg: String,
+    val darkFg: String,
+    val lightBg: String,
+    val darkBg: String,
+    val lightUl: String,
+    val darkUl: String,
+    val previewLightArgb: Long,
+    val previewDarkArgb: Long,
+    @param:StringRes val labelRes: Int,
+) {
+    MillenniumBlue(
+        wireId = "blue",
+        lightFg = "#1D56C8",
+        darkFg = "#7BB3FF",
+        lightBg = "rgba(37, 99, 235, 0.08)",
+        darkBg = "rgba(99, 155, 255, 0.14)",
+        lightUl = "rgba(37, 99, 235, 0.42)",
+        darkUl = "rgba(123, 179, 255, 0.50)",
+        previewLightArgb = 0xFF1D56C8,
+        previewDarkArgb = 0xFF7BB3FF,
+        labelRes = R.string.ai_translate_color_blue,
+    ),
+    HaloCyan(
+        wireId = "cyan",
+        lightFg = "#0A7B9C",
+        darkFg = "#56D4F5",
+        lightBg = "rgba(14, 165, 233, 0.08)",
+        darkBg = "rgba(56, 189, 248, 0.14)",
+        lightUl = "rgba(14, 165, 233, 0.42)",
+        darkUl = "rgba(86, 212, 245, 0.50)",
+        previewLightArgb = 0xFF0A7B9C,
+        previewDarkArgb = 0xFF56D4F5,
+        labelRes = R.string.ai_translate_color_cyan,
+    ),
+    MintGreen(
+        wireId = "mint",
+        lightFg = "#0F8A5F",
+        darkFg = "#5EEAD4",
+        lightBg = "rgba(16, 185, 129, 0.08)",
+        darkBg = "rgba(94, 234, 212, 0.13)",
+        lightUl = "rgba(16, 185, 129, 0.42)",
+        darkUl = "rgba(94, 234, 212, 0.48)",
+        previewLightArgb = 0xFF0F8A5F,
+        previewDarkArgb = 0xFF5EEAD4,
+        labelRes = R.string.ai_translate_color_mint,
+    ),
+    SoftSlate(
+        wireId = "slate",
+        lightFg = "#475569",
+        darkFg = "#94A3B8",
+        lightBg = "rgba(100, 116, 139, 0.09)",
+        darkBg = "rgba(148, 163, 184, 0.14)",
+        lightUl = "rgba(100, 116, 139, 0.40)",
+        darkUl = "rgba(148, 163, 184, 0.48)",
+        previewLightArgb = 0xFF475569,
+        previewDarkArgb = 0xFF94A3B8,
+        labelRes = R.string.ai_translate_color_slate,
+    ),
+}
+
+fun TranslateColorTheme.toJsonString(): String =
+    JSONObject()
+        .put("lightFg", lightFg)
+        .put("darkFg", darkFg)
+        .put("lightBg", lightBg)
+        .put("darkBg", darkBg)
+        .put("lightUl", lightUl)
+        .put("darkUl", darkUl)
+        .toString()
 
 enum class TranslateTargetLang(
     val code: String,
@@ -67,7 +144,10 @@ data class TabTranslateState(
     val active: Boolean = false,
     val phase: TranslatePhase = TranslatePhase.Idle,
     val displayMode: TranslateDisplayMode = TranslateDisplayMode.Bilingual,
-    val stylePreset: TranslateStylePreset = TranslateStylePreset.LeftBar,
+    val stylePreset: TranslateStylePreset = TranslateStylePreset.ColorText,
+    val colorTheme: TranslateColorTheme = TranslateColorTheme.MillenniumBlue,
+    val scope: TranslateScope = TranslateScope.MainContent,
+    val useGlossaryPass: Boolean = false,
     val targetLang: TranslateTargetLang = TranslateTargetLang.ZhCn,
     val brief: TranslationBrief? = null,
     val userGlossary: List<TranslationGlossaryEntity> = emptyList(),
@@ -82,6 +162,7 @@ data class TabTranslateState(
 object PageTranslateCodec {
     private val TAG_TOKEN_REGEX = Regex("""<(/?)([a-zA-Z][a-zA-Z0-9_-]*)([^<>]*)>""")
     private val PLACEHOLDER_NAME_REGEX = Regex("""^t(\d+)$""")
+    private val MULTI_NEWLINE_REGEX = Regex("""\n{3,}""")
 
     fun normalizeHost(url: String): String {
         val raw = url.trim()
@@ -96,6 +177,31 @@ object PageTranslateCodec {
                     .substringAfterLast('@').substringBefore(':')
             }
         return host.trim().lowercase(Locale.ROOT).removePrefix("www.").trimEnd('.')
+    }
+
+    fun cleanTranslatedText(raw: String): String {
+        if (raw.isEmpty()) return ""
+        return raw
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+            .trim()
+            .replace(MULTI_NEWLINE_REGEX, "\n\n")
+    }
+
+    fun parseJsonlLine(line: String, expectedIds: Set<String>): Pair<String, String>? {
+        if (expectedIds.isEmpty()) return null
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("```")) return null
+        val start = trimmed.indexOf('{')
+        val end = trimmed.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        val obj = runCatching { JSONObject(trimmed.substring(start, end + 1)) }.getOrNull() ?: return null
+        if (obj.isNull("id")) return null
+        val id = obj.optString("id", "").trim()
+        if (id !in expectedIds) return null
+        val cleaned = cleanTranslatedText(firstNonBlank(obj, "text", "translation", "translated"))
+        if (cleaned.isEmpty()) return null
+        return id to cleaned
     }
 
     fun cacheKey(
@@ -289,24 +395,25 @@ object PageTranslateCodec {
             append(targetLang.englishName)
             append(" (")
             append(targetLang.code)
-            append("). Follow the brief tone, glossary, and keepOriginal list strictly.")
+            append("). Obey the glossary, tone, and keepOriginal list when present.")
             append(" Preserve exact <tN>...</tN> placeholder tags around corresponding translated phrases;")
             append(" never introduce HTML tags, rename IDs, or omit placeholders.")
-            append(" Return strict JSON only: ")
-            append("""{"items":[{"id":"...","text":"..."}]}.""")
+            append(" Emit JSONL strictly: ONE compact JSON object per line like ")
+            append("""{"id":"...","text":"..."}""")
+            append(". NO outer array or object wrapper, NO markdown fences, NO blank lines.")
+            append(""" Escape internal newlines as \n inside JSON strings and omit leading or trailing blank lines.""")
         }
         val blockArray = JSONArray()
         for (block in blocks) {
             blockArray.put(JSONObject().put("id", block.id).put("text", block.text))
         }
-        val userPayload = JSONObject()
-            .put("targetLang", targetLang.code)
-            .put("detectedLang", brief.detectedLang)
-            .put("domainTone", brief.domainTone)
-            .put("glossary", JSONObject(brief.glossary))
-            .put("keepOriginal", JSONArray(brief.keepOriginal))
-            .put("blocks", blockArray)
-            .toString()
+        val userPayload = JSONObject().put("targetLang", targetLang.code).apply {
+            if (brief.detectedLang.isNotBlank()) put("detectedLang", brief.detectedLang)
+            if (brief.domainTone.isNotBlank()) put("domainTone", brief.domainTone)
+            if (brief.glossary.isNotEmpty()) put("glossary", JSONObject(brief.glossary))
+            if (brief.keepOriginal.isNotEmpty()) put("keepOriginal", JSONArray(brief.keepOriginal))
+            put("blocks", blockArray)
+        }.toString()
         return system to userPayload
     }
 
@@ -374,7 +481,7 @@ object PageTranslateCodec {
             val item = array.optJSONObject(i) ?: continue
             val id = if (item.isNull("id")) "" else item.optString("id", "").trim()
             if (id !in expectedIds) continue
-            val text = firstNonBlank(item, "text", "translation", "translated")
+            val text = cleanTranslatedText(firstNonBlank(item, "text", "translation", "translated"))
             if (text.isNotEmpty()) out[id] = text
         }
     }
@@ -390,8 +497,8 @@ object PageTranslateCodec {
             if (key !in expectedIds || obj.isNull(key)) continue
             val value = obj.opt(key)
             if (value is String) {
-                val trimmed = value.trim()
-                if (trimmed.isNotEmpty()) out[key] = trimmed
+                val cleaned = cleanTranslatedText(value)
+                if (cleaned.isNotEmpty()) out[key] = cleaned
             }
         }
     }

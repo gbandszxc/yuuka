@@ -19,11 +19,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PageTranslateTest {
@@ -57,6 +59,26 @@ class PageTranslateTest {
             val (reply, usage) = responder(sessionId, userText)
             onEvent(StreamEvent.TextDelta(reply))
             if (usage != null) onEvent(StreamEvent.Usage(usage))
+            onEvent(StreamEvent.Finished("stop"))
+        }
+    }
+
+    private class StreamingFakeTransport(
+        private val emitter: suspend (sessionId: String, onEvent: suspend (StreamEvent) -> Unit) -> Unit,
+    ) : AiStreamTransport {
+        val calls = mutableListOf<String>()
+
+        override suspend fun stream(
+            profile: AiProviderProfile,
+            sessionId: String,
+            systemPrompt: String,
+            tools: List<ToolSpec>,
+            messages: List<AgentMessage>,
+            options: AiRequestOptions,
+            onEvent: suspend (StreamEvent) -> Unit,
+        ) {
+            synchronized(calls) { calls.add(sessionId) }
+            emitter(sessionId, onEvent)
             onEvent(StreamEvent.Finished("stop"))
         }
     }
@@ -120,14 +142,35 @@ class PageTranslateTest {
     }
 
     @Test
+    fun cleanTranslatedTextAndParseJsonlLineHandleFencesBlankLinesAndEscapes() {
+        assertEquals(
+            "第一行\n\n第二行",
+            PageTranslateCodec.cleanTranslatedText("\r\n\n  第一行\r\n\r\n\r\n第二行  \n\n"),
+        )
+        val expected = setOf("t1", "t2")
+        assertNull(PageTranslateCodec.parseJsonlLine("", expected))
+        assertNull(PageTranslateCodec.parseJsonlLine("```jsonl", expected))
+        assertNull(PageTranslateCodec.parseJsonlLine("```", expected))
+        assertNull(PageTranslateCodec.parseJsonlLine("""{"id":"t9","text":"ignored"}""", expected))
+        assertEquals(
+            "t1" to "第一行\n\n第二行",
+            PageTranslateCodec.parseJsonlLine("""{"id":"t1","text":"\n第一行\n\n\n第二行\n"}""", expected),
+        )
+        assertEquals(
+            "t2" to "译文",
+            PageTranslateCodec.parseJsonlLine("""{"id":"t2","translation":"  译文  "}""", expected),
+        )
+    }
+
+    @Test
     fun parsePass2ItemsSupportsItemsArrayMapRawArrayAndFiltersUnknownIds() {
         val expected = setOf("t1", "t2")
 
         val fromItems = PageTranslateCodec.parsePass2Items(
-            """{"items":[{"id":"t1","text":"一"},{"id":"t2","text":"二"},{"id":"t9","text":"ignore"}]}""",
+            """{"items":[{"id":"t1","text":"\n一\n"},{"id":"t2","text":"二\n\n\n三"},{"id":"t9","text":"ignore"}]}""",
             expected,
         )
-        assertEquals(mapOf("t1" to "一", "t2" to "二"), fromItems)
+        assertEquals(mapOf("t1" to "一", "t2" to "二\n\n三"), fromItems)
 
         val fromTranslations = PageTranslateCodec.parsePass2Items(
             """{"translations":{"t1":"甲","t2":"乙","extra":"丙"}}""",
@@ -164,7 +207,7 @@ class PageTranslateTest {
     }
 
     @Test
-    fun controllerRunsPass1ThenPass2AndWritesCacheForRegularTab() = runBlocking {
+    fun controllerDirectStreamsPass2WithoutPass1AndWritesCacheForRegularTab() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val applied = mutableListOf<String>()
@@ -173,12 +216,10 @@ class PageTranslateTest {
 
             val transport = FakeTransport { sessionId, _ ->
                 if (sessionId.startsWith("tr-p1-")) {
-                    """{"detectedLang":"en","domainTone":"neutral","glossary":{"Yuuka":"优香"},"keepOriginal":[]}""" to
-                        AiUsage(inputTokens = 100, outputTokens = 20)
-                } else {
-                    """{"items":[{"id":"t1","text":"你好 <t0>优香</t0>"}]}""" to
-                        AiUsage(inputTokens = 50, outputTokens = 15)
+                    error("Pass 1 LLM must be skipped when useGlossaryPass is false")
                 }
+                """{"id":"t1","text":"你好 <t0>优香</t0>"}""" to
+                    AiUsage(inputTokens = 50, outputTokens = 15)
             }
 
             val controller = PageTranslateController(
@@ -188,7 +229,6 @@ class PageTranslateTest {
                 evalJs = { _, script ->
                     val tail = script.substringAfterLast("window.__yuukaTranslate.")
                     when {
-                        tail.startsWith("collectPass1Sample(") -> JSONObject.quote("""{"url":"https://example.com","title":"Demo","lang":"en","headings":[],"samples":["Hello Yuuka"]}""")
                         tail.startsWith("scanBlocks(") -> JSONObject.quote("""{"total":1,"translated":0,"remaining":1}""")
                         tail.startsWith("drainPriorityBatch(") -> {
                             if (!batchDrained) {
@@ -238,12 +278,201 @@ class PageTranslateTest {
             assertEquals("example.com", state.host)
             assertEquals(1, state.translatedCount)
             assertEquals(1, state.totalCount)
+            assertEquals(50, state.usage?.inputTokens)
+            assertEquals(15, state.usage?.outputTokens)
+            assertEquals(1, applied.size)
+            assertEquals(1, cache.size)
+            assertEquals(0, transport.calls.count { it.first.startsWith("tr-p1-") })
+            assertEquals(1, transport.calls.count { it.first.startsWith("tr-p2-") })
+            controller.clearAll()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun controllerRunsPass1ThenPass2WhenGlossaryPassEnabled() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val applied = mutableListOf<String>()
+            var batchDrained = false
+
+            val transport = FakeTransport { sessionId, _ ->
+                if (sessionId.startsWith("tr-p1-")) {
+                    """{"detectedLang":"en","domainTone":"neutral","glossary":{"Yuuka":"优香"},"keepOriginal":[]}""" to
+                        AiUsage(inputTokens = 100, outputTokens = 20)
+                } else {
+                    """{"id":"t1","text":"你好 <t0>优香</t0>"}""" to
+                        AiUsage(inputTokens = 50, outputTokens = 15)
+                }
+            }
+
+            val controller = PageTranslateController(
+                scope = scope,
+                profileForRole = { testProfile },
+                llmClient = transport,
+                evalJs = { _, script ->
+                    val tail = script.substringAfterLast("window.__yuukaTranslate.")
+                    when {
+                        tail.startsWith("collectPass1Sample(") -> JSONObject.quote("""{"url":"https://example.com","title":"Demo","lang":"en","headings":[],"samples":["Hello Yuuka"]}""")
+                        tail.startsWith("scanBlocks(") -> JSONObject.quote("""{"total":1,"translated":0,"remaining":1}""")
+                        tail.startsWith("drainPriorityBatch(") -> {
+                            if (!batchDrained) {
+                                batchDrained = true
+                                JSONObject.quote("""{"total":1,"translated":0,"remaining":0,"items":[{"id":"t1","text":"Hello <t0>Yuuka</t0>","hash":"abc","tagCount":1}]}""")
+                            } else {
+                                JSONObject.quote("""{"total":1,"translated":1,"remaining":0,"items":[]}""")
+                            }
+                        }
+                        tail.startsWith("applyTranslations(") -> {
+                            applied.add(script)
+                            JSONObject.quote("""{"applied":1,"total":1,"translated":1,"remaining":0}""")
+                        }
+                        else -> JSONObject.quote("ok")
+                    }
+                },
+                isIncognitoProvider = { false },
+                tabUrlProvider = { "https://www.example.com/post" },
+                cacheGet = { emptyMap() },
+                cachePut = { },
+                glossaryGet = { emptyList() },
+                glossaryUpsert = { _, _, _ -> },
+                glossaryDelete = { },
+                pollIntervalMs = 20L,
+            )
+
+            controller.setUseGlossaryPass("tab-g", true)
+            controller.startOrResume("tab-g")
+            awaitUntil { controller.tabStates.value["tab-g"]?.phase == TranslatePhase.Ready }
+
+            val state = controller.tabStates.value.getValue("tab-g")
             assertEquals(150, state.usage?.inputTokens)
             assertEquals(35, state.usage?.outputTokens)
             assertEquals(1, applied.size)
-            assertEquals(1, cache.size)
             assertEquals(1, transport.calls.count { it.first.startsWith("tr-p1-") })
             assertEquals(1, transport.calls.count { it.first.startsWith("tr-p2-") })
+            controller.clearAll()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun controllerStreamsJsonlLineByLineAndAppliesBeforeNextDelta() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val firstApplied = CompletableDeferred<Unit>()
+            val appliedPayloads = mutableListOf<String>()
+            var batchDrained = false
+
+            val transport = StreamingFakeTransport { _, onEvent ->
+                onEvent(StreamEvent.TextDelta("{\"id\":\"t1\",\"text\":\"第一行\\n"))
+                onEvent(StreamEvent.TextDelta("第二行\"}\n"))
+                withTimeout(2_000L) { firstApplied.await() }
+                onEvent(StreamEvent.TextDelta("{\"id\":\"t2\",\"text\":\"第二段\"}"))
+                onEvent(StreamEvent.Usage(AiUsage(inputTokens = 40, outputTokens = 18)))
+            }
+
+            val controller = PageTranslateController(
+                scope = scope,
+                profileForRole = { testProfile },
+                llmClient = transport,
+                evalJs = { _, script ->
+                    val tail = script.substringAfterLast("window.__yuukaTranslate.")
+                    when {
+                        tail.startsWith("scanBlocks(") -> JSONObject.quote("""{"total":2,"translated":0,"remaining":2}""")
+                        tail.startsWith("drainPriorityBatch(") -> {
+                            if (!batchDrained) {
+                                batchDrained = true
+                                JSONObject.quote(
+                                    """{"total":2,"translated":0,"remaining":0,"items":[{"id":"t1","text":"Line 1\nLine 2","hash":"h1","tagCount":0},{"id":"t2","text":"Para 2","hash":"h2","tagCount":0}]}""",
+                                )
+                            } else {
+                                JSONObject.quote("""{"total":2,"translated":2,"remaining":0,"items":[]}""")
+                            }
+                        }
+                        tail.startsWith("applyTranslations(") -> {
+                            synchronized(appliedPayloads) { appliedPayloads.add(tail) }
+                            if (tail.contains("t1")) firstApplied.complete(Unit)
+                            val count = synchronized(appliedPayloads) { appliedPayloads.size }
+                            JSONObject.quote("""{"applied":1,"total":2,"translated":$count,"remaining":${2 - count}}""")
+                        }
+                        else -> JSONObject.quote("ok")
+                    }
+                },
+                isIncognitoProvider = { false },
+                tabUrlProvider = { "https://example.com/novel" },
+                cacheGet = { emptyMap() },
+                cachePut = { },
+                glossaryGet = { emptyList() },
+                glossaryUpsert = { _, _, _ -> },
+                glossaryDelete = { },
+                pollIntervalMs = 20L,
+            )
+
+            controller.startOrResume("tab-stream")
+            awaitUntil { controller.tabStates.value["tab-stream"]?.phase == TranslatePhase.Ready }
+
+            assertEquals(2, appliedPayloads.size)
+            assertTrue(appliedPayloads[0].contains("第一行\\\\n第二行"))
+            assertTrue(appliedPayloads[1].contains("第二段"))
+            controller.clearAll()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun controllerFallsBackToJsonObjectWhenModelIgnoresJsonl() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val appliedPayloads = mutableListOf<String>()
+            var batchDrained = false
+
+            val transport = FakeTransport { _, _ ->
+                """{"items":[{"id":"t1","text":"甲"},{"id":"t2","text":"乙"}]}""" to null
+            }
+
+            val controller = PageTranslateController(
+                scope = scope,
+                profileForRole = { testProfile },
+                llmClient = transport,
+                evalJs = { _, script ->
+                    val tail = script.substringAfterLast("window.__yuukaTranslate.")
+                    when {
+                        tail.startsWith("scanBlocks(") -> JSONObject.quote("""{"total":2,"translated":0,"remaining":2}""")
+                        tail.startsWith("drainPriorityBatch(") -> {
+                            if (!batchDrained) {
+                                batchDrained = true
+                                JSONObject.quote(
+                                    """{"total":2,"translated":0,"remaining":0,"items":[{"id":"t1","text":"A","hash":"h1","tagCount":0},{"id":"t2","text":"B","hash":"h2","tagCount":0}]}""",
+                                )
+                            } else {
+                                JSONObject.quote("""{"total":2,"translated":2,"remaining":0,"items":[]}""")
+                            }
+                        }
+                        tail.startsWith("applyTranslations(") -> {
+                            appliedPayloads.add(tail)
+                            JSONObject.quote("""{"applied":2,"total":2,"translated":2,"remaining":0}""")
+                        }
+                        else -> JSONObject.quote("ok")
+                    }
+                },
+                isIncognitoProvider = { false },
+                tabUrlProvider = { "https://example.com" },
+                cacheGet = { emptyMap() },
+                cachePut = { },
+                glossaryGet = { emptyList() },
+                glossaryUpsert = { _, _, _ -> },
+                glossaryDelete = { },
+                pollIntervalMs = 20L,
+            )
+
+            controller.startOrResume("tab-fallback")
+            awaitUntil { controller.tabStates.value["tab-fallback"]?.phase == TranslatePhase.Ready }
+
+            assertEquals(1, appliedPayloads.size)
+            assertTrue(appliedPayloads[0].contains("甲") && appliedPayloads[0].contains("乙"))
             controller.clearAll()
         } finally {
             scope.cancel()
@@ -276,12 +505,8 @@ class PageTranslateTest {
             val cacheWrites = AtomicInteger(0)
             var hitDrained = false
 
-            val hitTransport = FakeTransport { sessionId, _ ->
-                if (sessionId.startsWith("tr-p1-")) {
-                    """{"detectedLang":"en","domainTone":"casual","glossary":{},"keepOriginal":[]}""" to AiUsage(inputTokens = 10)
-                } else {
-                    error("Pass 2 LLM must be skipped on cache hit")
-                }
+            val hitTransport = FakeTransport { _, _ ->
+                error("LLM must be skipped on cache hit with default direct streaming")
             }
             val hitController = PageTranslateController(
                 scope = scope,
@@ -290,7 +515,6 @@ class PageTranslateTest {
                 evalJs = { _, script ->
                     val tail = script.substringAfterLast("window.__yuukaTranslate.")
                     when {
-                        tail.startsWith("collectPass1Sample(") -> JSONObject.quote("""{"url":"https://example.com","title":"T","lang":"en","headings":[],"samples":["Hello world"]}""")
                         tail.startsWith("scanBlocks(") -> JSONObject.quote("""{"total":1,"translated":0,"remaining":1}""")
                         tail.startsWith("drainPriorityBatch(") -> {
                             if (!hitDrained) {
@@ -316,17 +540,13 @@ class PageTranslateTest {
 
             hitController.startOrResume("tab-hit")
             awaitUntil { hitController.tabStates.value["tab-hit"]?.phase == TranslatePhase.Ready }
-            assertEquals(0, hitTransport.calls.count { it.first.startsWith("tr-p2-") })
+            assertEquals(0, hitTransport.calls.size)
             assertEquals(0, cacheWrites.get())
             hitController.clearAll()
 
             var incDrained = false
-            val incTransport = FakeTransport { sessionId, _ ->
-                if (sessionId.startsWith("tr-p1-")) {
-                    """{"detectedLang":"en","domainTone":"casual","glossary":{},"keepOriginal":[]}""" to null
-                } else {
-                    """{"items":[{"id":"t1","text":"秘密译文"}]}""" to null
-                }
+            val incTransport = FakeTransport { _, _ ->
+                """{"id":"t1","text":"秘密译文"}""" to null
             }
             val incController = PageTranslateController(
                 scope = scope,
@@ -335,7 +555,6 @@ class PageTranslateTest {
                 evalJs = { _, script ->
                     val tail = script.substringAfterLast("window.__yuukaTranslate.")
                     when {
-                        tail.startsWith("collectPass1Sample(") -> JSONObject.quote("""{"url":"https://example.com","title":"T","lang":"en","headings":[],"samples":["Secret text"]}""")
                         tail.startsWith("scanBlocks(") -> JSONObject.quote("""{"total":1,"translated":0,"remaining":1}""")
                         tail.startsWith("drainPriorityBatch(") -> {
                             if (!incDrained) {
@@ -361,6 +580,7 @@ class PageTranslateTest {
 
             incController.startOrResume("tab-inc")
             awaitUntil { incController.tabStates.value["tab-inc"]?.phase == TranslatePhase.Ready }
+            assertEquals(0, incTransport.calls.count { it.first.startsWith("tr-p1-") })
             assertEquals(1, incTransport.calls.count { it.first.startsWith("tr-p2-") })
             assertEquals(0, cacheWrites.get())
             incController.clearAll()
@@ -375,14 +595,10 @@ class PageTranslateTest {
         try {
             val pass2Started = CompletableDeferred<Unit>()
             val pollCount = AtomicInteger(0)
-            val transport = FakeTransport { sessionId, _ ->
-                if (sessionId.startsWith("tr-p1-")) {
-                    """{"detectedLang":"en","domainTone":"neutral","glossary":{},"keepOriginal":[]}""" to null
-                } else {
-                    pass2Started.complete(Unit)
-                    delay(5_000L)
-                    """{"items":[{"id":"t1","text":"never"}]}""" to null
-                }
+            val transport = FakeTransport { _, _ ->
+                pass2Started.complete(Unit)
+                delay(5_000L)
+                """{"id":"t1","text":"never"}""" to null
             }
             val controller = PageTranslateController(
                 scope = scope,
@@ -391,7 +607,6 @@ class PageTranslateTest {
                 evalJs = { _, script ->
                     val tail = script.substringAfterLast("window.__yuukaTranslate.")
                     when {
-                        tail.startsWith("collectPass1Sample(") -> JSONObject.quote("""{"url":"https://example.com","title":"T","lang":"en","headings":[],"samples":["Line"]}""")
                         tail.startsWith("scanBlocks(") -> JSONObject.quote("""{"total":1,"translated":0,"remaining":1}""")
                         tail.startsWith("drainPriorityBatch(") -> {
                             pollCount.incrementAndGet()
@@ -411,7 +626,7 @@ class PageTranslateTest {
             )
 
             controller.startOrResume("tab-c")
-            kotlinx.coroutines.withTimeout(2_000L) { pass2Started.await() }
+            withTimeout(2_000L) { pass2Started.await() }
             val callsBeforeClear = pollCount.get()
             controller.clearTab("tab-c")
             delay(80L)

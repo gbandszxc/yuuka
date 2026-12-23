@@ -88,6 +88,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.ai.translate.TabTranslateState
 import com.github.gbandszxc.yuuka.browser.BrowserTabState
+import com.github.gbandszxc.yuuka.plugin.PluginIds
 import com.github.gbandszxc.yuuka.browser.WebJsDialogRequest
 import com.github.gbandszxc.yuuka.browser.WebJsDialogType
 import com.github.gbandszxc.yuuka.plugin.ReaderArticle
@@ -468,18 +469,6 @@ fun BrowserWorkspace(
             },
             onOpenDevTools = { activeTool = BrowserTool.DevTools() },
             onOpenMediaSniffer = { activeTool = BrowserTool.MediaSniffer },
-            onOpenTranslate = { activeTool = BrowserTool.Translate },
-            onOpenSummary = {
-                activeTool = BrowserTool.PageSummary
-                if (state.tabSummaryState == null ||
-                    state.tabSummaryState.url != activeTab?.url.orEmpty() ||
-                    state.tabSummaryState.summaryMarkdown.isBlank() && !state.tabSummaryState.isStreaming
-                ) {
-                    actions.onSummaryGenerate(false)
-                }
-            },
-            onOpenAutofill = { activeTool = BrowserTool.Autofill },
-            onOpenAiUserscript = { activeTool = BrowserTool.AiUserscript() },
             onOpenHomeCustomize = actions.onEditHome,
             onOpenClearData = { clearDataVisible = true },
         )
@@ -489,6 +478,7 @@ fun BrowserWorkspace(
             progress = readerProgress,
             loading = readerLoading,
             article = readerArticle,
+            showAiSummary = state.pluginStates[PluginIds.AI_SUMMARY]?.enabled == true,
             summaryState = state.tabSummaryState,
             hasConfiguredAiModel = state.aiConfigState.activeProfile != null,
             onSummarize = { actions.onSummaryGenerate(false) },
@@ -539,6 +529,9 @@ fun BrowserWorkspace(
             onClear = actions.onTranslateClear,
             onSelectDisplayMode = actions.onTranslateDisplayMode,
             onSelectStylePreset = actions.onTranslateStylePreset,
+            onSelectColorTheme = actions.onTranslateColorTheme,
+            onSelectScope = actions.onTranslateScope,
+            onToggleGlossaryPass = actions.onTranslateGlossaryPass,
             onSelectTargetLang = actions.onTranslateTargetLang,
             onTranslateInput = actions.onTranslateInput,
             onAddGlossaryTerm = actions.onTranslateAddGlossary,
@@ -654,7 +647,23 @@ fun BrowserWorkspace(
         }
 
         if (siteVisible && !isHome) {
-            SiteDialog(state, actions) { siteVisible = false }
+            SiteDialog(
+                state = state,
+                actions = actions,
+                dismiss = { siteVisible = false },
+                onOpenTranslate = { activeTool = BrowserTool.Translate },
+                onOpenSummary = {
+                    activeTool = BrowserTool.PageSummary
+                    if (state.tabSummaryState == null ||
+                        state.tabSummaryState.url != activeTab.url ||
+                        state.tabSummaryState.summaryMarkdown.isBlank() && !state.tabSummaryState.isStreaming
+                    ) {
+                        actions.onSummaryGenerate(false)
+                    }
+                },
+                onOpenAutofill = { activeTool = BrowserTool.Autofill },
+                onOpenAiUserscript = { activeTool = BrowserTool.AiUserscript() },
+            )
         }
 
         LinkContextDialog(state, actions)

@@ -18,12 +18,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -40,17 +41,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.ai.translate.PageTranslateController
 import com.github.gbandszxc.yuuka.ai.translate.TabTranslateState
+import com.github.gbandszxc.yuuka.ai.translate.TranslateColorTheme
 import com.github.gbandszxc.yuuka.ai.translate.TranslateDisplayMode
 import com.github.gbandszxc.yuuka.ai.translate.TranslatePhase
+import com.github.gbandszxc.yuuka.ai.translate.TranslateScope
 import com.github.gbandszxc.yuuka.ai.translate.TranslateStylePreset
 import com.github.gbandszxc.yuuka.ai.translate.TranslateTargetLang
 import com.github.gbandszxc.yuuka.ui.components.GlassAnchoredSheet
@@ -82,6 +88,9 @@ fun TranslateSheet(
     onClear: () -> Unit,
     onSelectDisplayMode: (TranslateDisplayMode) -> Unit,
     onSelectStylePreset: (TranslateStylePreset) -> Unit,
+    onSelectColorTheme: (TranslateColorTheme) -> Unit,
+    onSelectScope: (TranslateScope) -> Unit,
+    onToggleGlossaryPass: (Boolean) -> Unit,
     onSelectTargetLang: (TranslateTargetLang) -> Unit,
     onTranslateInput: () -> Unit,
     onAddGlossaryTerm: (source: String, target: String) -> Unit,
@@ -97,7 +106,7 @@ fun TranslateSheet(
         alignment = Alignment.BottomCenter,
         modifier = Modifier
             .browserToolSheetBounds(isCompactWidth)
-            .heightIn(max = if (isCompactWidth) 620.dp else 660.dp),
+            .heightIn(max = if (isCompactWidth) 640.dp else 680.dp),
         progress = progress,
     ) {
         TranslateSheetContent(
@@ -108,6 +117,9 @@ fun TranslateSheet(
             onClear = onClear,
             onSelectDisplayMode = onSelectDisplayMode,
             onSelectStylePreset = onSelectStylePreset,
+            onSelectColorTheme = onSelectColorTheme,
+            onSelectScope = onSelectScope,
+            onToggleGlossaryPass = onToggleGlossaryPass,
             onSelectTargetLang = onSelectTargetLang,
             onTranslateInput = onTranslateInput,
             onAddGlossaryTerm = onAddGlossaryTerm,
@@ -127,6 +139,9 @@ private fun TranslateSheetContent(
     onClear: () -> Unit,
     onSelectDisplayMode: (TranslateDisplayMode) -> Unit,
     onSelectStylePreset: (TranslateStylePreset) -> Unit,
+    onSelectColorTheme: (TranslateColorTheme) -> Unit,
+    onSelectScope: (TranslateScope) -> Unit,
+    onToggleGlossaryPass: (Boolean) -> Unit,
     onSelectTargetLang: (TranslateTargetLang) -> Unit,
     onTranslateInput: () -> Unit,
     onAddGlossaryTerm: (source: String, target: String) -> Unit,
@@ -138,9 +153,11 @@ private fun TranslateSheetContent(
     val modeOriginal = stringResource(R.string.ai_translate_mode_original)
     val modeBilingual = stringResource(R.string.ai_translate_mode_bilingual)
     val modeTranslated = stringResource(R.string.ai_translate_mode_translated)
-    val styleTint = stringResource(R.string.ai_translate_style_tint)
-    val styleBar = stringResource(R.string.ai_translate_style_bar)
+    val scopeMain = stringResource(R.string.ai_translate_scope_main)
+    val scopeFull = stringResource(R.string.ai_translate_scope_full)
+    val styleColor = stringResource(R.string.ai_translate_style_color)
     val styleUnderline = stringResource(R.string.ai_translate_style_underline)
+    val styleTint = stringResource(R.string.ai_translate_style_tint)
 
     val phaseText = when (state.phase) {
         TranslatePhase.Idle -> stringResource(R.string.ai_translate_phase_idle)
@@ -285,6 +302,57 @@ private fun TranslateSheetContent(
             modifier = Modifier.fillMaxWidth(),
         )
 
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+        ) {
+            GlassSegmentedPill(
+                options = TranslateScope.entries,
+                selected = state.scope,
+                labelOf = { scope ->
+                    when (scope) {
+                        TranslateScope.MainContent -> scopeMain
+                        TranslateScope.FullPage -> scopeFull
+                    }
+                },
+                onSelect = onSelectScope,
+                modifier = Modifier.weight(1f),
+            )
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 40.dp)
+                    .clip(YuukaShapes.pill)
+                    .background(if (state.useGlossaryPass) colors.accentSoft else colors.surfaceElevated)
+                    .border(
+                        width = 0.75.dp,
+                        color = if (state.useGlossaryPass) colors.accent else colors.divider,
+                        shape = YuukaShapes.pill,
+                    )
+                    .toggleable(
+                        value = state.useGlossaryPass,
+                        role = Role.Switch,
+                        onValueChange = onToggleGlossaryPass,
+                    )
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = if (state.useGlossaryPass) YuukaIcons.Check else YuukaIcons.Reader,
+                    contentDescription = null,
+                    tint = if (state.useGlossaryPass) colors.accent else colors.textSecondary,
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = stringResource(R.string.ai_translate_glossary_first),
+                    color = if (state.useGlossaryPass) colors.accent else colors.textSecondary,
+                    style = YuukaType.label,
+                    maxLines = 1,
+                )
+            }
+        }
+
         LazyRow(
             modifier = Modifier.fillMaxWidth().selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
@@ -318,14 +386,64 @@ private fun TranslateSheetContent(
             selected = state.stylePreset,
             labelOf = { preset ->
                 when (preset) {
-                    TranslateStylePreset.SubtleTint -> styleTint
-                    TranslateStylePreset.LeftBar -> styleBar
+                    TranslateStylePreset.ColorText -> styleColor
                     TranslateStylePreset.Underline -> styleUnderline
+                    TranslateStylePreset.SubtleTint -> styleTint
                 }
             },
             onSelect = onSelectStylePreset,
             modifier = Modifier.fillMaxWidth(),
         )
+
+        Row(
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+        ) {
+            TranslateColorTheme.entries.forEach { theme ->
+                val selected = theme == state.colorTheme
+                val swatchColor = Color(if (colors.isDark) theme.previewDarkArgb else theme.previewLightArgb)
+                val themeLabel = stringResource(theme.labelRes)
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .semantics { contentDescription = themeLabel }
+                        .selectable(selected = selected, role = Role.RadioButton) {
+                            onSelectColorTheme(theme)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .then(
+                                if (selected) {
+                                    Modifier.border(2.dp, swatchColor, CircleShape)
+                                } else {
+                                    Modifier.border(0.75.dp, colors.divider, CircleShape)
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(swatchColor),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            ValueChip(
+                text = stringResource(state.colorTheme.labelRes),
+                tint = Color(if (colors.isDark) state.colorTheme.previewDarkArgb else state.colorTheme.previewLightArgb)
+                    .copy(alpha = if (colors.isDark) 0.16f else 0.10f),
+                textColor = Color(if (colors.isDark) state.colorTheme.previewDarkArgb else state.colorTheme.previewLightArgb),
+            )
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),

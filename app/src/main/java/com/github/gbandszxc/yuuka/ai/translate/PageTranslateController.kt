@@ -15,10 +15,13 @@ import com.github.gbandszxc.yuuka.data.repository.AiConfigStore
 import com.github.gbandszxc.yuuka.data.repository.YuukaRepository
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -116,8 +119,13 @@ class PageTranslateController internal constructor(
         if (!clearDomFirst && existingJob?.isActive == true && current.active && current.phase != TranslatePhase.Error) {
             return
         }
-        val pass1Profile = profileForRole(AiModelRole.Smart) ?: profileForRole(AiModelRole.Default)
+        val useGlossaryPass = current.useGlossaryPass
         val pass2Profile = profileForRole(AiModelRole.Fast) ?: profileForRole(AiModelRole.Default)
+        val pass1Profile = if (useGlossaryPass) {
+            profileForRole(AiModelRole.Smart) ?: profileForRole(AiModelRole.Default)
+        } else {
+            pass2Profile
+        }
         if (pass1Profile == null || pass2Profile == null) {
             if (clearDomFirst) {
                 activeJobs.remove(tabId)?.cancel()
@@ -138,13 +146,15 @@ class PageTranslateController internal constructor(
         val targetLang = current.targetLang
         val displayMode = current.displayMode
         val stylePreset = current.stylePreset
+        val colorTheme = current.colorTheme
+        val translateScope = current.scope
 
         updateState(tabId) {
             it.copy(
                 url = url,
                 host = host,
                 active = true,
-                phase = TranslatePhase.Pass1,
+                phase = if (useGlossaryPass) TranslatePhase.Pass1 else TranslatePhase.Pass2,
                 brief = if (clearDomFirst) null else it.brief,
                 translatedCount = if (clearDomFirst) 0 else it.translatedCount,
                 totalCount = if (clearDomFirst) 0 else it.totalCount,
@@ -164,6 +174,9 @@ class PageTranslateController internal constructor(
                     targetLang = targetLang,
                     initialDisplayMode = displayMode,
                     initialStylePreset = stylePreset,
+                    initialColorTheme = colorTheme,
+                    initialScope = translateScope,
+                    useGlossaryPass = useGlossaryPass,
                     pass1Profile = pass1Profile,
                     pass2Profile = pass2Profile,
                 )
@@ -194,51 +207,61 @@ class PageTranslateController internal constructor(
         targetLang: TranslateTargetLang,
         initialDisplayMode: TranslateDisplayMode,
         initialStylePreset: TranslateStylePreset,
+        initialColorTheme: TranslateColorTheme,
+        initialScope: TranslateScope,
+        useGlossaryPass: Boolean,
         pass1Profile: AiProviderProfile,
         pass2Profile: AiProviderProfile,
     ) {
         val userGlossaryEntities = glossaryGet(host)
         val userGlossaryMap = userGlossaryEntities.associate { it.sourceTerm to it.targetTerm }
         val userGlossaryFp = PageTranslateCodec.glossaryFingerprint(userGlossaryMap)
-        val pass1Sig = "$url|${targetLang.code}|${pass1Profile.model}|$userGlossaryFp"
 
         updateState(tabId) { it.copy(userGlossary = userGlossaryEntities) }
 
-        val cached = pass1Cache[tabId]?.takeIf { it.signature == pass1Sig }
-        val brief = if (cached != null) {
-            cached.brief.copy(glossary = PageTranslateCodec.mergeGlossary(cached.brief.glossary, userGlossaryMap))
+        val brief = if (!useGlossaryPass) {
+            TranslationBrief(glossary = PageTranslateCodec.mergeGlossary(emptyMap(), userGlossaryMap))
         } else {
-            val sampleRaw = evalJs(tabId, PageTranslateJs.collectPass1Sample())
-            val sampleJson = PageTranslateCodec.decodeJsString(sampleRaw)
-            if (sampleJson == null) {
-                updateState(tabId) {
-                    it.copy(active = false, phase = TranslatePhase.Error, error = "Page unavailable")
+            val pass1Sig = "$url|${targetLang.code}|${pass1Profile.model}|$userGlossaryFp"
+            val cached = pass1Cache[tabId]?.takeIf { it.signature == pass1Sig }
+            if (cached != null) {
+                cached.brief.copy(glossary = PageTranslateCodec.mergeGlossary(cached.brief.glossary, userGlossaryMap))
+            } else {
+                val sampleRaw = evalJs(tabId, PageTranslateJs.collectPass1Sample())
+                val sampleJson = PageTranslateCodec.decodeJsString(sampleRaw)
+                if (sampleJson == null) {
+                    updateState(tabId) {
+                        it.copy(active = false, phase = TranslatePhase.Error, error = "Page unavailable")
+                    }
+                    return
                 }
-                return
+                val (sysPrompt, userPrompt) = PageTranslateCodec.buildPass1Prompt(
+                    sampleJson = sampleJson,
+                    targetLang = targetLang,
+                    userGlossary = userGlossaryMap,
+                )
+                val pass1Result = llmClient.collectCompletion(
+                    profile = pass1Profile,
+                    sessionId = "tr-p1-$tabId-${UUID.randomUUID().toString().take(8)}",
+                    systemPrompt = sysPrompt,
+                    messages = listOf(AgentMessage.User(id = "u-${UUID.randomUUID()}", text = userPrompt)),
+                    options = TRANSLATE_REQUEST_OPTIONS,
+                )
+                addUsage(tabId, pass1Result.usage)
+                val parsed = PageTranslateCodec.parseBriefJson(pass1Result.text, userGlossaryMap)
+                pass1Cache[tabId] = CachedBrief(pass1Sig, parsed)
+                parsed
             }
-            val (sysPrompt, userPrompt) = PageTranslateCodec.buildPass1Prompt(
-                sampleJson = sampleJson,
-                targetLang = targetLang,
-                userGlossary = userGlossaryMap,
-            )
-            val pass1Result = llmClient.collectCompletion(
-                profile = pass1Profile,
-                sessionId = "tr-p1-$tabId-${UUID.randomUUID().toString().take(8)}",
-                systemPrompt = sysPrompt,
-                messages = listOf(AgentMessage.User(id = "u-${UUID.randomUUID()}", text = userPrompt)),
-                options = TRANSLATE_REQUEST_OPTIONS,
-            )
-            addUsage(tabId, pass1Result.usage)
-            val parsed = PageTranslateCodec.parseBriefJson(pass1Result.text, userGlossaryMap)
-            pass1Cache[tabId] = CachedBrief(pass1Sig, parsed)
-            parsed
         }
 
         updateState(tabId) {
             it.copy(brief = brief, phase = TranslatePhase.Pass2)
         }
 
-        val scanRaw = evalJs(tabId, PageTranslateJs.scanBlocks(initialDisplayMode, initialStylePreset))
+        val scanRaw = evalJs(
+            tabId,
+            PageTranslateJs.scanBlocks(initialDisplayMode, initialStylePreset, initialScope, initialColorTheme),
+        )
         val scanObj = PageTranslateCodec.decodeJsObject(scanRaw)
         if (scanObj == null) {
             updateState(tabId) {
@@ -253,11 +276,14 @@ class PageTranslateController internal constructor(
             )
         }
 
+        var isFirstBatch = true
         while (coroutineContext.isActive) {
             val latest = _tabStates.value[tabId] ?: return
             if (!latest.active) return
 
-            val batchRaw = evalJs(tabId, PageTranslateJs.drainPriorityBatch(BATCH_MAX_BLOCKS, BATCH_MAX_CHARS))
+            val maxBlocks = if (isFirstBatch) FIRST_BATCH_MAX_BLOCKS else BATCH_MAX_BLOCKS
+            val maxChars = if (isFirstBatch) FIRST_BATCH_MAX_CHARS else BATCH_MAX_CHARS
+            val batchRaw = evalJs(tabId, PageTranslateJs.drainPriorityBatch(maxBlocks, maxChars))
             val batchObj = PageTranslateCodec.decodeJsObject(batchRaw) ?: return
             val total = batchObj.optInt("total", latest.totalCount)
             val translated = batchObj.optInt("translated", latest.translatedCount)
@@ -278,6 +304,7 @@ class PageTranslateController internal constructor(
                 continue
             }
 
+            isFirstBatch = false
             updateState(tabId) {
                 if (it.phase == TranslatePhase.Pass2) it else it.copy(phase = TranslatePhase.Pass2)
             }
@@ -299,7 +326,9 @@ class PageTranslateController internal constructor(
             for (item in items) {
                 val entry = cacheHits[keyById[item.id]]
                 if (entry != null) {
-                    val sanitized = PageTranslateCodec.sanitizeInlinePlaceholderResult(entry.translatedText, item.tagCount)
+                    val sanitized = PageTranslateCodec.cleanTranslatedText(
+                        PageTranslateCodec.sanitizeInlinePlaceholderResult(entry.translatedText, item.tagCount),
+                    )
                     hitPairs.add(item.id to sanitized)
                 } else {
                     misses.add(item)
@@ -311,7 +340,7 @@ class PageTranslateController internal constructor(
                 if (!live.active) return
                 val applyRaw = evalJs(
                     tabId,
-                    PageTranslateJs.applyTranslations(hitPairs, live.displayMode, live.stylePreset),
+                    PageTranslateJs.applyTranslations(hitPairs, live.displayMode, live.stylePreset, live.colorTheme),
                 )
                 PageTranslateCodec.decodeJsObject(applyRaw)?.let { obj ->
                     updateState(tabId) {
@@ -329,48 +358,79 @@ class PageTranslateController internal constructor(
                     targetLang = targetLang,
                     blocks = misses,
                 )
-                val pass2Result = llmClient.collectCompletion(
-                    profile = pass2Profile,
-                    sessionId = "tr-p2-$tabId-${UUID.randomUUID().toString().take(8)}",
-                    systemPrompt = sysPrompt,
-                    messages = listOf(AgentMessage.User(id = "u-${UUID.randomUUID()}", text = userPrompt)),
-                    options = TRANSLATE_REQUEST_OPTIONS,
+                streamPass2Batch(
+                    tabId = tabId,
+                    pass2Profile = pass2Profile,
+                    sysPrompt = sysPrompt,
+                    userPrompt = userPrompt,
+                    misses = misses,
+                    keyById = keyById,
+                    currentBrief = currentBrief,
+                    targetLang = targetLang,
                 )
-                addUsage(tabId, pass2Result.usage)
+            }
+        }
+    }
 
-                val missById = misses.associateBy { it.id }
-                val parsedMap = PageTranslateCodec.parsePass2Items(pass2Result.text, missById.keys)
-                val now = System.currentTimeMillis()
-                val applyPairs = ArrayList<Pair<String, String>>(parsedMap.size)
-                val cacheEntries = ArrayList<TranslationCacheEntity>(parsedMap.size)
-                val missingIds = ArrayList<String>()
+    private suspend fun streamPass2Batch(
+        tabId: String,
+        pass2Profile: AiProviderProfile,
+        sysPrompt: String,
+        userPrompt: String,
+        misses: List<TranslateBlockItem>,
+        keyById: Map<String, String>,
+        currentBrief: TranslationBrief,
+        targetLang: TranslateTargetLang,
+    ) {
+        val missById = misses.associateBy { it.id }
+        val appliedIds = ConcurrentHashMap.newKeySet<String>()
+        val cacheEntries = ConcurrentLinkedQueue<TranslationCacheEntity>()
+        val now = System.currentTimeMillis()
+        val lineBuf = StringBuilder()
 
-                for (item in misses) {
-                    val translatedText = parsedMap[item.id]
-                    if (translatedText == null) {
-                        missingIds.add(item.id)
-                        continue
+        fun emitTranslated(id: String, rawText: String, channel: Channel<Pair<String, String>>) {
+            val item = missById[id] ?: return
+            if (!appliedIds.add(id)) return
+            val sanitized = PageTranslateCodec.cleanTranslatedText(
+                PageTranslateCodec.sanitizeInlinePlaceholderResult(rawText, item.tagCount),
+            )
+            if (sanitized.isEmpty()) {
+                appliedIds.remove(id)
+                return
+            }
+            cacheEntries.add(
+                TranslationCacheEntity(
+                    cacheKey = requireNotNull(keyById[id]),
+                    sourceLang = currentBrief.detectedLang,
+                    targetLang = targetLang.code,
+                    translatedText = sanitized,
+                    updatedAt = now,
+                    lastAccessedAt = now,
+                ),
+            )
+            channel.trySend(id to sanitized)
+        }
+
+        coroutineScope {
+            val channel = Channel<Pair<String, String>>(Channel.UNLIMITED)
+            val consumerJob = launch {
+                for (first in channel) {
+                    val batch = ArrayList<Pair<String, String>>()
+                    batch.add(first)
+                    while (true) {
+                        val next = channel.tryReceive().getOrNull() ?: break
+                        batch.add(next)
                     }
-                    val sanitized = PageTranslateCodec.sanitizeInlinePlaceholderResult(translatedText, item.tagCount)
-                    applyPairs.add(item.id to sanitized)
-                    cacheEntries.add(
-                        TranslationCacheEntity(
-                            cacheKey = requireNotNull(keyById[item.id]),
-                            sourceLang = currentBrief.detectedLang,
-                            targetLang = targetLang.code,
-                            translatedText = sanitized,
-                            updatedAt = now,
-                            lastAccessedAt = now,
-                        ),
-                    )
-                }
-
-                if (applyPairs.isNotEmpty()) {
-                    val live = _tabStates.value[tabId] ?: return
-                    if (!live.active) return
+                    val live = _tabStates.value[tabId] ?: break
+                    if (!live.active) break
                     val applyRaw = evalJs(
                         tabId,
-                        PageTranslateJs.applyTranslations(applyPairs, live.displayMode, live.stylePreset),
+                        PageTranslateJs.applyTranslations(
+                            items = batch,
+                            displayMode = live.displayMode,
+                            stylePreset = live.stylePreset,
+                            colorTheme = live.colorTheme,
+                        ),
                     )
                     PageTranslateCodec.decodeJsObject(applyRaw)?.let { obj ->
                         updateState(tabId) {
@@ -381,15 +441,62 @@ class PageTranslateController internal constructor(
                         }
                     }
                 }
-
-                if (missingIds.isNotEmpty()) {
-                    evalJs(tabId, PageTranslateJs.skipIds(missingIds))
-                }
-
-                if (cacheEntries.isNotEmpty() && !isIncognitoProvider(tabId)) {
-                    cachePut(cacheEntries)
-                }
             }
+
+            try {
+                val pass2Result = llmClient.collectCompletion(
+                    profile = pass2Profile,
+                    sessionId = "tr-p2-$tabId-${UUID.randomUUID().toString().take(8)}",
+                    systemPrompt = sysPrompt,
+                    messages = listOf(AgentMessage.User(id = "u-${UUID.randomUUID()}", text = userPrompt)),
+                    options = TRANSLATE_REQUEST_OPTIONS,
+                    onTextDelta = { delta ->
+                        lineBuf.append(delta)
+                        while (true) {
+                            val nl = lineBuf.indexOf("\n")
+                            if (nl < 0) break
+                            val line = lineBuf.substring(0, nl)
+                            lineBuf.delete(0, nl + 1)
+                            val parsed = PageTranslateCodec.parseJsonlLine(line, missById.keys)
+                            if (parsed != null) {
+                                emitTranslated(parsed.first, parsed.second, channel)
+                            }
+                        }
+                    },
+                )
+                addUsage(tabId, pass2Result.usage)
+
+                if (lineBuf.isNotEmpty()) {
+                    val tail = lineBuf.toString()
+                    lineBuf.setLength(0)
+                    val parsed = PageTranslateCodec.parseJsonlLine(tail, missById.keys)
+                    if (parsed != null) {
+                        emitTranslated(parsed.first, parsed.second, channel)
+                    }
+                }
+
+                val remainingIds = missById.keys - appliedIds
+                if (remainingIds.isNotEmpty()) {
+                    val fallbackMap = PageTranslateCodec.parsePass2Items(pass2Result.text, remainingIds)
+                    for ((id, text) in fallbackMap) {
+                        emitTranslated(id, text, channel)
+                    }
+                }
+            } finally {
+                channel.close()
+            }
+            consumerJob.join()
+        }
+
+        if (_tabStates.value[tabId]?.active != true) return
+
+        val missingIds = misses.map { it.id }.filter { it !in appliedIds }
+        if (missingIds.isNotEmpty()) {
+            evalJs(tabId, PageTranslateJs.skipIds(missingIds))
+        }
+
+        if (cacheEntries.isNotEmpty() && !isIncognitoProvider(tabId)) {
+            cachePut(cacheEntries.toList())
         }
     }
 
@@ -397,7 +504,7 @@ class PageTranslateController internal constructor(
         val updated = updateState(tabId) { it.copy(displayMode = mode) }
         if (updated.active || updated.translatedCount > 0) {
             scope.launch {
-                evalJs(tabId, PageTranslateJs.setDisplayMode(mode, updated.stylePreset))
+                evalJs(tabId, PageTranslateJs.setDisplayMode(mode, updated.stylePreset, updated.colorTheme))
             }
         }
     }
@@ -406,9 +513,36 @@ class PageTranslateController internal constructor(
         val updated = updateState(tabId) { it.copy(stylePreset = preset) }
         if (updated.active || updated.translatedCount > 0) {
             scope.launch {
-                evalJs(tabId, PageTranslateJs.setDisplayMode(updated.displayMode, preset))
+                evalJs(tabId, PageTranslateJs.setDisplayMode(updated.displayMode, preset, updated.colorTheme))
             }
         }
+    }
+
+    fun setColorTheme(tabId: String, theme: TranslateColorTheme) {
+        val updated = updateState(tabId) { it.copy(colorTheme = theme) }
+        if (updated.active || updated.translatedCount > 0) {
+            scope.launch {
+                evalJs(tabId, PageTranslateJs.setDisplayMode(updated.displayMode, updated.stylePreset, theme))
+            }
+        }
+    }
+
+    fun setScope(tabId: String, scope: TranslateScope) {
+        val current = ensureState(tabId)
+        if (current.scope == scope) return
+        val shouldRestart = current.active ||
+            current.translatedCount > 0 ||
+            current.phase == TranslatePhase.Ready ||
+            current.phase == TranslatePhase.Pass1 ||
+            current.phase == TranslatePhase.Pass2
+        updateState(tabId) { it.copy(scope = scope, error = null) }
+        if (shouldRestart) {
+            retranslate(tabId)
+        }
+    }
+
+    fun setUseGlossaryPass(tabId: String, enabled: Boolean) {
+        updateState(tabId) { it.copy(useGlossaryPass = enabled) }
     }
 
     fun setTargetLang(tabId: String, lang: TranslateTargetLang) {
@@ -659,6 +793,8 @@ class PageTranslateController internal constructor(
         const val INPUT_STATUS_DONE = "done"
         const val INPUT_STATUS_NO_INPUT = "no_input"
         const val INPUT_STATUS_ERROR = "error"
+        private const val FIRST_BATCH_MAX_BLOCKS = 6
+        private const val FIRST_BATCH_MAX_CHARS = 1800
         private const val BATCH_MAX_BLOCKS = 12
         private const val BATCH_MAX_CHARS = 3200
         private const val DEFAULT_POLL_INTERVAL_MS = 500L
