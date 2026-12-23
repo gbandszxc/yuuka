@@ -1,5 +1,6 @@
 package com.github.gbandszxc.yuuka.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -192,6 +193,7 @@ data class WebDavConfigEntity(
     val syncUserscripts: Boolean,
     val syncHome: Boolean = true,
     val syncHistory: Boolean = true,
+    @ColumnInfo(defaultValue = "1") val syncAiVault: Boolean = true,
     val lastSyncAt: Long?,
     val lastSyncStatus: String?,
 )

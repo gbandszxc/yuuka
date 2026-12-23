@@ -167,25 +167,26 @@ class BackupManager internal constructor(
         } else index
         if (!manual) repo.applyBackup(combined.accounts, local.accounts, parts - Tabs)
         meta.upsert(RegistryMetaEntity(config.endpoint(), next.generation))
-        var vaultPending = false
-        for (account in combined.active) {
+        val pendingVaults = mutableSetOf<BackupPart>()
+        suspend fun syncVault(part: BackupPart, sync: suspend () -> SyncResult) {
             try {
-                if (!repo.passwords.sync(account.record.id, config).success) vaultPending = true
+                if (!sync().success) pendingVaults.add(part)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                vaultPending = true
+                pendingVaults.add(part)
             }
-            try {
-                if (!repo.aiConfigs.sync(account.record.id, config).success) vaultPending = true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                vaultPending = true
+        }
+        for (account in combined.active) {
+            syncVault(Vault) { repo.passwords.sync(account.record.id, config) }
+            if (settings.syncAiVault) {
+                syncVault(AiVault) { repo.aiConfigs.sync(account.record.id, config) }
             }
         }
         result(settings, when {
-            vaultPending -> R.string.snapshot_vault_pending
+            pendingVaults.size > 1 -> R.string.snapshot_vault_pending
+            Vault in pendingVaults -> R.string.snapshot_password_vault_pending
+            AiVault in pendingVaults -> R.string.snapshot_ai_vault_pending
             overwrite -> R.string.snapshot_overwritten
             manual -> R.string.snapshot_created
             else -> R.string.snapshot_synced

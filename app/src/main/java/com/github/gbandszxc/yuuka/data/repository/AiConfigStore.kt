@@ -210,7 +210,7 @@ class AiConfigStore internal constructor(
             val file = SealedAiVault.seal(id, sealed.file.salt, key, updated)
             dao(id).upsert(LocalAiVault(file, sealed.wrapped, pending = true).entity())
             try {
-                val cred = credentials() ?: return@run SyncResult(true, context.getString(R.string.pw_saved_locally_sync_failed))
+                val cred = credentials() ?: return@run SyncResult(true, "")
                 sync(id, cred)
                 SyncResult(true, context.getString(R.string.pw_synced))
             } catch (e: CancellationException) {

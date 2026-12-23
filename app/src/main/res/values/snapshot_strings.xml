@@ -1,7 +1,9 @@
 <resources>
     <string name="snapshot_local_restore">Local backup restored</string>
     <string name="snapshot_failed">Backup failed. Check the file format, integrity and free space.</string>
-    <string name="snapshot_vault_pending">Browser data synced. Password vault or AI keys need setup or unlock before syncing.</string>
+    <string name="snapshot_vault_pending">Browser data synced. Password vault and AI keys pending.</string>
+    <string name="snapshot_password_vault_pending">Browser data synced. Password vault pending.</string>
+    <string name="snapshot_ai_vault_pending">Browser data synced. Key sync pending. Check AI Models.</string>
     <string name="snapshot_overwritten">Cloud data replaced</string>
     <string name="snapshot_created">Cloud backup created</string>
     <string name="snapshot_synced">Sync complete</string>

@@ -93,7 +93,8 @@ class YuukaRepository(context: Context) {
     val aiConfigs by lazy {
         AiConfigStore(
             appContext, scope, activeAccountId, { dbFor(it).settingDao() },
-            ::getResolvedWebDavCredentials, passwords::unlockedKey, webDavClient, syncMutex,
+            { backupConfig().get()?.takeIf { it.syncAiVault }?.resolveCredentials() },
+            passwords::unlockedKey, webDavClient, syncMutex,
         )
     }
     val backups by lazy {
@@ -773,6 +774,7 @@ class YuukaRepository(context: Context) {
                     syncUserscripts = it.syncUserscripts,
                     syncHome = it.syncHome,
                     syncHistory = it.syncHistory,
+                    syncAiVault = it.syncAiVault,
                     lastSyncAt = it.lastSyncAt,
                     lastSyncStatus = it.lastSyncStatus,
                 )
@@ -784,14 +786,15 @@ class YuukaRepository(context: Context) {
         this?.takeIf { it.serverUrl == serverUrl.trim() && it.username == username.trim() }
             ?.encryptedPassword.orEmpty()
 
-    internal suspend fun getResolvedWebDavCredentials(): ResolvedWebDavCredentials? {
-        val entity = globalDb().webDavConfigDao().get() ?: return null
-        if (entity.serverUrl.isBlank()) return null
+    internal suspend fun getResolvedWebDavCredentials() = backupConfig().get()?.resolveCredentials()
+
+    private fun WebDavConfigEntity.resolveCredentials(): ResolvedWebDavCredentials? {
+        if (serverUrl.isBlank()) return null
         return ResolvedWebDavCredentials(
-            serverUrl = entity.serverUrl,
-            remotePath = entity.remotePath,
-            username = entity.username,
-            password = SecretCrypto.webDav.decrypt(entity.encryptedPassword),
+            serverUrl = serverUrl,
+            remotePath = remotePath,
+            username = username,
+            password = SecretCrypto.webDav.decrypt(encryptedPassword),
         )
     }
 
@@ -817,6 +820,7 @@ class YuukaRepository(context: Context) {
                 syncUserscripts = input.syncUserscripts,
                 syncHome = input.syncHome,
                 syncHistory = input.syncHistory,
+                syncAiVault = input.syncAiVault,
                 lastSyncAt = existing?.lastSyncAt,
                 lastSyncStatus = existing?.lastSyncStatus,
             ),

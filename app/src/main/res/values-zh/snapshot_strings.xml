@@ -1,7 +1,9 @@
 <resources>
     <string name="snapshot_local_restore">本机已从备份恢复</string>
     <string name="snapshot_failed">备份操作失败，请检查文件完整性、格式和可用空间</string>
-    <string name="snapshot_vault_pending">浏览数据同步完成，密码库或 AI 密钥待设置或解锁后同步。</string>
+    <string name="snapshot_vault_pending">浏览数据已同步，密码库和 AI 密钥待同步</string>
+    <string name="snapshot_password_vault_pending">浏览数据已同步，密码库待同步</string>
+    <string name="snapshot_ai_vault_pending">浏览数据已同步，密钥待同步，请检查「AI 模型」</string>
     <string name="snapshot_overwritten">已用本机数据覆盖云端</string>
     <string name="snapshot_created">已创建云端备份</string>
     <string name="snapshot_synced">同步完成</string>

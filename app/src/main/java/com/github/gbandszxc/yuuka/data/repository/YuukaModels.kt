@@ -287,6 +287,7 @@ data class WebDavConfigInput(
     val syncUserscripts: Boolean,
     val syncHome: Boolean = true,
     val syncHistory: Boolean = true,
+    val syncAiVault: Boolean = true,
 )
 
 data class SyncResult(
@@ -327,6 +328,7 @@ data class WebDavConfigSummary(
     val syncUserscripts: Boolean,
     val syncHome: Boolean = true,
     val syncHistory: Boolean = true,
+    val syncAiVault: Boolean = true,
     val lastSyncAt: Long?,
     val lastSyncStatus: String?,
 )
