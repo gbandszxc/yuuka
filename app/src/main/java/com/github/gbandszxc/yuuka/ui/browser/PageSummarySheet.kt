@@ -18,13 +18,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -66,7 +64,6 @@ import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCard
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassIconActionButton
-import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
@@ -122,67 +119,41 @@ fun PageSummarySheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(
-                    horizontal = if (compact) YuukaSpacing.md else YuukaSpacing.lg,
-                    vertical = if (compact) YuukaSpacing.md else YuukaSpacing.lg,
-                ),
-            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(colors.accentSoft),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = YuukaIcons.Ai,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                Spacer(Modifier.width(YuukaSpacing.xs))
-                Text(
-                    text = stringResource(R.string.ai_summary_title),
-                    color = colors.textPrimary,
-                    style = YuukaType.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (summaryText.isNotBlank()) {
-                    GlassIconActionButton(
-                        icon = YuukaIcons.Copy,
-                        contentDescription = stringResource(R.string.common_copy),
-                        onClick = { onCopy(summaryText) },
-                    )
-                }
-                if (hasConfiguredModel) {
-                    GlassIconActionButton(
-                        icon = if (isSummaryStreaming) YuukaIcons.Pause else YuukaIcons.Refresh,
-                        contentDescription = stringResource(
-                            if (isSummaryStreaming) R.string.common_stop else R.string.ai_summary_regenerate,
-                        ),
-                        tint = if (isSummaryStreaming) colors.danger else colors.textSecondary,
-                        onClick = { if (isSummaryStreaming) onCancel() else onGenerate() },
-                    )
-                }
-                GlassIconActionButton(
-                    icon = YuukaIcons.Close,
-                    contentDescription = stringResource(R.string.common_close),
-                    onClick = onDismiss,
-                )
-            }
+            AiSheetHeader(
+                icon = YuukaIcons.Ai,
+                title = stringResource(R.string.ai_summary_title),
+                onDismiss = onDismiss,
+                actions = {
+                    if (summaryText.isNotBlank()) {
+                        GlassIconActionButton(
+                            icon = YuukaIcons.Copy,
+                            contentDescription = stringResource(R.string.common_copy),
+                            onClick = { onCopy(summaryText) },
+                            iconSize = 18.dp,
+                            modifier = Modifier.size(36.dp),
+                        )
+                    }
+                    if (hasConfiguredModel) {
+                        GlassIconActionButton(
+                            icon = if (isSummaryStreaming) YuukaIcons.Pause else YuukaIcons.Refresh,
+                            contentDescription = stringResource(
+                                if (isSummaryStreaming) R.string.common_stop else R.string.ai_summary_regenerate,
+                            ),
+                            tint = if (isSummaryStreaming) colors.danger else colors.textSecondary,
+                            onClick = { if (isSummaryStreaming) onCancel() else onGenerate() },
+                            iconSize = 18.dp,
+                            modifier = Modifier.size(36.dp),
+                        )
+                    }
+                },
+            )
 
             if (hasConfiguredModel) {
                 val modeLabels = SummaryMode.entries.associateWith { modeLabel(it) }
-                GlassSegmentedPill(
+                AiCompactSegment(
                     options = SummaryMode.entries,
                     selected = selectedMode,
                     labelOf = modeLabels::getValue,
@@ -193,8 +164,8 @@ fun PageSummarySheet(
 
             if (state != null && (state.url.isNotBlank() || totalTokens > 0 || summaryText.isNotBlank())) {
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     ValueChip(
                         text = modeLabel(state.detectedKind),
@@ -211,10 +182,15 @@ fun PageSummarySheet(
                 }
             }
 
-            HorizontalDivider(color = colors.divider, thickness = 0.75.dp)
+            AiSheetDividerOrProgress(active = isAnyStreaming)
 
             if (!hasConfiguredModel) {
-                SummaryEmptyModelCard(onOpenAiModels = onOpenAiModels)
+                AiUnconfiguredCard(
+                    icon = YuukaIcons.Ai,
+                    message = stringResource(R.string.ai_summary_no_model),
+                    buttonText = stringResource(R.string.ai_summary_configure_model),
+                    onConfigure = onOpenAiModels,
+                )
             } else {
                 val scrollState = rememberScrollState()
                 Column(
@@ -222,7 +198,7 @@ fun PageSummarySheet(
                         .fillMaxWidth()
                         .weight(1f, fill = false)
                         .verticalScroll(scrollState),
-                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     state?.error?.let { errorMessage ->
                         SummaryErrorCard(
@@ -280,10 +256,10 @@ fun PageSummarySheet(
                     }
 
                     if (state != null && state.qaTurns.isNotEmpty()) {
-                        HorizontalDivider(color = colors.divider, thickness = 0.75.dp)
+                        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
                         Column(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             state.qaTurns.forEach { turn ->
                                 SummaryQaTurnCard(
@@ -309,7 +285,7 @@ fun PageSummarySheet(
                             onAskFollowUp(trimmed)
                         }
                     }
-                    HorizontalDivider(color = colors.divider, thickness = 0.75.dp)
+                    HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -536,39 +512,6 @@ fun ReaderSummaryCard(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun SummaryEmptyModelCard(onOpenAiModels: () -> Unit) {
-    val colors = LocalYuukaColors.current
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        backgroundColor = colors.surfaceSunken.copy(alpha = 0.6f),
-        contentPadding = PaddingValues(YuukaSpacing.xl),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-        ) {
-            Icon(
-                imageVector = YuukaIcons.Ai,
-                contentDescription = null,
-                tint = colors.accent,
-                modifier = Modifier.size(30.dp),
-            )
-            Text(
-                text = stringResource(R.string.ai_summary_no_model),
-                color = colors.textPrimary,
-                style = YuukaType.bodyMedium,
-            )
-            GlassButton(
-                text = stringResource(R.string.ai_summary_configure_model),
-                leadingIcon = YuukaIcons.Settings,
-                onClick = onOpenAiModels,
-            )
         }
     }
 }

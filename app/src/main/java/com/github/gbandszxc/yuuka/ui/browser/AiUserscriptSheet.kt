@@ -11,17 +11,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -55,10 +56,7 @@ import com.github.gbandszxc.yuuka.data.repository.AiConfigState
 import com.github.gbandszxc.yuuka.ui.components.GlassAnchoredSheet
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
-import com.github.gbandszxc.yuuka.ui.components.GlassCard
-import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassIconActionButton
-import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
@@ -132,102 +130,30 @@ fun AiUserscriptSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(
-                    horizontal = if (isCompactWidth) 12.dp else YuukaSpacing.lg,
-                    vertical = if (isCompactWidth) 12.dp else YuukaSpacing.lg,
-                ),
-            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(YuukaShapes.chip)
-                        .background(colors.accentSoft),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = YuukaIcons.Script,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                Text(
-                    text = stringResource(R.string.ai_userscript_title),
-                    color = colors.textPrimary,
-                    style = YuukaType.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (activeProfile != null) {
-                    ValueChip(
-                        text = activeProfile.model.ifBlank { activeProfile.name },
-                        tint = colors.accentSoft,
-                        textColor = colors.accent,
-                        modifier = Modifier
-                            .clip(YuukaShapes.pill)
-                            .clickable(role = Role.Button, onClick = onOpenAiModels),
-                    )
-                }
-                GlassCircleButton(
-                    icon = YuukaIcons.Close,
-                    contentDescription = stringResource(R.string.common_close),
-                    onClick = onDismiss,
-                    size = 40.dp,
-                )
-            }
+            AiSheetHeader(
+                icon = YuukaIcons.Script,
+                title = stringResource(R.string.ai_userscript_title),
+                onDismiss = onDismiss,
+            )
 
-            HorizontalDivider(color = colors.divider, thickness = 0.75.dp)
+            AiSheetDividerOrProgress(active = state.isRunning)
 
             if (activeProfile == null) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 240.dp),
+                        .heightIn(min = 200.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    GlassCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(YuukaSpacing.xl),
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.accentSoft),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = YuukaIcons.Ai,
-                                    contentDescription = null,
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                            Text(
-                                text = stringResource(R.string.ai_userscript_no_model),
-                                color = colors.textPrimary,
-                                style = YuukaType.bodyMedium,
-                            )
-                            GlassButton(
-                                text = stringResource(R.string.ai_userscript_open_models),
-                                onClick = onOpenAiModels,
-                                tone = GlassButtonTone.Primary,
-                                leadingIcon = YuukaIcons.Settings,
-                            )
-                        }
-                    }
+                    AiUnconfiguredCard(
+                        icon = YuukaIcons.Ai,
+                        message = stringResource(R.string.ai_userscript_no_model),
+                        buttonText = stringResource(R.string.ai_userscript_open_models),
+                        onConfigure = onOpenAiModels,
+                    )
                 }
                 return@GlassAnchoredSheet
             }
@@ -237,11 +163,11 @@ fun AiUserscriptSheet(
                     .weight(1f, fill = false)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 val createLabel = stringResource(R.string.ai_userscript_mode_create)
                 val repairLabel = stringResource(R.string.ai_userscript_mode_repair)
-                GlassSegmentedPill(
+                AiCompactSegment(
                     options = AiUserscriptMode.entries,
                     selected = state.mode,
                     labelOf = { mode -> if (mode == AiUserscriptMode.Create) createLabel else repairLabel },
@@ -250,27 +176,34 @@ fun AiUserscriptSheet(
                 )
 
                 val totalTokens = state.usage?.let { it.inputTokens + it.outputTokens + it.cacheReadTokens } ?: 0
-                if (pageHost.isNotBlank() || state.isRunning || totalTokens > 0) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-                        verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-                    ) {
-                        if (pageHost.isNotBlank()) {
-                            ValueChip(text = pageHost)
-                        }
-                        if (state.isRunning) {
-                            StatusChip(label = localizedStatusMessage(state.statusMessage))
-                        }
-                        if (totalTokens > 0) {
-                            ValueChip(
-                                text = stringResource(
-                                    R.string.ai_userscript_tokens_format,
-                                    formatCompactTokens(totalTokens),
-                                ),
-                                tint = colors.surfaceSunken,
-                                textColor = colors.textMuted,
-                            )
-                        }
+                val activeModelLabel = activeProfile.model.ifBlank { activeProfile.name }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (pageHost.isNotBlank()) {
+                        ValueChip(text = pageHost)
+                    }
+                    ValueChip(
+                        text = activeModelLabel,
+                        tint = colors.accentSoft,
+                        textColor = colors.accent,
+                        modifier = Modifier
+                            .clip(YuukaShapes.pill)
+                            .clickable(role = Role.Button, onClick = onOpenAiModels),
+                    )
+                    if (state.isRunning) {
+                        StatusChip(label = localizedStatusMessage(state.statusMessage))
+                    }
+                    if (totalTokens > 0) {
+                        ValueChip(
+                            text = stringResource(
+                                R.string.ai_userscript_tokens_format,
+                                formatCompactTokens(totalTokens),
+                            ),
+                            tint = colors.surfaceSunken,
+                            textColor = colors.textMuted,
+                        )
                     }
                 }
 
@@ -315,7 +248,7 @@ fun AiUserscriptSheet(
 
                 val draft = state.draft
                 if (draft != null || state.editableCode.isNotBlank()) {
-                    HorizontalDivider(color = colors.divider, thickness = 0.75.dp)
+                    HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -332,6 +265,7 @@ fun AiUserscriptSheet(
                             contentDescription = stringResource(R.string.ai_userscript_clear_draft),
                             onClick = onClearDraft,
                             tint = colors.textMuted,
+                            modifier = Modifier.size(36.dp),
                         )
                     }
 
@@ -413,7 +347,7 @@ fun AiUserscriptSheet(
                             tone = GlassButtonTone.Tonal,
                             leadingIcon = YuukaIcons.MediaPlay,
                             enabled = !state.isRunning && state.editableCode.isNotBlank(),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).heightIn(min = 42.dp),
                         )
                         GlassButton(
                             text = stringResource(
@@ -427,7 +361,7 @@ fun AiUserscriptSheet(
                             tone = GlassButtonTone.Primary,
                             leadingIcon = YuukaIcons.Check,
                             enabled = !state.isRunning && state.editableCode.isNotBlank(),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).heightIn(min = 42.dp),
                         )
                     }
                 }
@@ -436,7 +370,6 @@ fun AiUserscriptSheet(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CreateModeSection(
     prompt: String,
@@ -452,12 +385,12 @@ private fun CreateModeSection(
         stringResource(R.string.ai_userscript_tpl_width) to stringResource(R.string.ai_userscript_tpl_width_prompt),
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            templates.forEach { (label, text) ->
+            items(templates) { (label, text) ->
                 TemplateChip(
                     label = label,
                     selected = prompt == text,
@@ -474,7 +407,7 @@ private fun CreateModeSection(
             maxLines = 4,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 84.dp),
+                .heightIn(min = 76.dp),
         )
 
         GenerateActionButton(
@@ -503,7 +436,7 @@ private fun RepairModeSection(
     onCancel: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (matchedScripts.isEmpty() && otherScripts.isEmpty()) {
             Box(
                 modifier = Modifier
@@ -614,7 +547,7 @@ private fun GenerateActionButton(
             onClick = onCancel,
             tone = GlassButtonTone.Danger,
             leadingIcon = YuukaIcons.Close,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
         )
     } else {
         GlassButton(
@@ -623,7 +556,7 @@ private fun GenerateActionButton(
             tone = GlassButtonTone.Primary,
             leadingIcon = YuukaIcons.Ai,
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
         )
     }
 }
@@ -637,7 +570,7 @@ private fun TemplateChip(
     val colors = LocalYuukaColors.current
     Row(
         modifier = Modifier
-            .defaultMinSize(minHeight = 36.dp)
+            .height(30.dp)
             .clip(YuukaShapes.pill)
             .background(if (selected) colors.accentSoft else colors.surfaceElevated)
             .border(
@@ -646,7 +579,7 @@ private fun TemplateChip(
                 YuukaShapes.pill,
             )
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

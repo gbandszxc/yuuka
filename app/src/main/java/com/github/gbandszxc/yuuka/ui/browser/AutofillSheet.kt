@@ -14,8 +14,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,9 +50,7 @@ import com.github.gbandszxc.yuuka.ui.components.EmptyListCard
 import com.github.gbandszxc.yuuka.ui.components.GlassAnchoredSheet
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
-import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassIconActionButton
-import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.GroupedListRow
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
@@ -145,61 +142,37 @@ private fun AutofillSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(
-                horizontal = if (compact) 12.dp else YuukaSpacing.lg,
-                vertical = if (compact) 12.dp else YuukaSpacing.lg,
-            ),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else YuukaSpacing.md),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(YuukaShapes.chip)
-                    .background(colors.accentSoft),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = YuukaIcons.Ai,
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            Text(
-                text = stringResource(R.string.ai_autofill_title),
-                color = colors.textPrimary,
-                style = YuukaType.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            GlassCircleButton(
-                icon = YuukaIcons.Close,
-                contentDescription = stringResource(R.string.common_close),
-                onClick = onDismiss,
-                size = 40.dp,
-            )
-        }
+        AiSheetHeader(
+            icon = YuukaIcons.Edit,
+            title = stringResource(R.string.ai_autofill_title),
+            onDismiss = onDismiss,
+            actions = {
+                if (hasModel && profiles.isNotEmpty()) {
+                    GlassIconActionButton(
+                        icon = YuukaIcons.Edit,
+                        contentDescription = stringResource(R.string.ai_autofill_profiles_title),
+                        onClick = onOpenProfiles,
+                        iconSize = 18.dp,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
+            },
+        )
 
-        HorizontalDivider(color = colors.divider, thickness = 0.75.dp)
+        AiSheetDividerOrProgress(active = isScanning || isApplying)
 
         when {
             !hasModel -> {
-                EmptyListCard(
+                AiUnconfiguredCard(
                     icon = YuukaIcons.Ai,
-                    title = stringResource(R.string.ai_autofill_no_model),
-                ) {
-                    GlassButton(
-                        text = stringResource(R.string.ai_autofill_configure_model),
-                        onClick = onOpenAiModels,
-                        leadingIcon = YuukaIcons.Settings,
-                    )
-                }
+                    message = stringResource(R.string.ai_autofill_no_model),
+                    buttonText = stringResource(R.string.ai_autofill_configure_model),
+                    onConfigure = onOpenAiModels,
+                )
             }
             profiles.isEmpty() -> {
                 EmptyListCard(
@@ -210,6 +183,7 @@ private fun AutofillSheetContent(
                         text = stringResource(R.string.ai_autofill_add_profile),
                         onClick = onOpenProfiles,
                         leadingIcon = YuukaIcons.Plus,
+                        modifier = Modifier.heightIn(min = 42.dp),
                     )
                 }
             }
@@ -218,10 +192,9 @@ private fun AutofillSheetContent(
                     profiles = profiles,
                     selectedProfileId = selectedProfileId,
                     onSelectProfile = onSelectProfile,
-                    onOpenProfiles = onOpenProfiles,
                 )
 
-                GlassSegmentedPill(
+                AiCompactSegment(
                     options = AutofillPrivacyMode.entries,
                     selected = privacyMode,
                     labelOf = { mode ->
@@ -338,7 +311,7 @@ private fun AutofillSheetContent(
                         tone = if (proposals.isEmpty()) GlassButtonTone.Primary else GlassButtonTone.Tonal,
                         enabled = !isScanning && !isApplying,
                         leadingIcon = if (proposals.isEmpty()) YuukaIcons.Scan else YuukaIcons.Refresh,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 42.dp),
                     )
                     GlassButton(
                         text = if (isApplying) {
@@ -350,7 +323,7 @@ private fun AutofillSheetContent(
                         tone = GlassButtonTone.Primary,
                         enabled = !isScanning && !isApplying && selectedCount > 0,
                         leadingIcon = if (isApplying) null else YuukaIcons.Check,
-                        modifier = Modifier.weight(1.25f).heightIn(min = 48.dp),
+                        modifier = Modifier.weight(1.15f).heightIn(min = 42.dp),
                     )
                 }
             }
@@ -363,53 +336,40 @@ private fun PersonaSelectorRow(
     profiles: List<AutofillProfile>,
     selectedProfileId: String?,
     onSelectProfile: (String) -> Unit,
-    onOpenProfiles: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
     ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            profiles.forEach { profile ->
-                val selected = profile.id == selectedProfileId
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 40.dp)
-                        .clip(YuukaShapes.pill)
-                        .background(if (selected) colors.accentSoft else colors.surfaceElevated)
-                        .border(
-                            0.75.dp,
-                            if (selected) colors.accent else colors.divider,
-                            YuukaShapes.pill,
-                        )
-                        .clickable(role = Role.RadioButton) { onSelectProfile(profile.id) }
-                        .padding(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.sm),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = profile.label,
-                        color = if (selected) colors.accent else colors.textPrimary,
-                        style = YuukaType.label,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+        profiles.forEach { profile ->
+            val selected = profile.id == selectedProfileId
+            Box(
+                modifier = Modifier
+                    .height(32.dp)
+                    .clip(YuukaShapes.pill)
+                    .background(if (selected) colors.accentSoft else colors.surfaceElevated)
+                    .border(
+                        0.75.dp,
+                        if (selected) colors.accent else colors.divider,
+                        YuukaShapes.pill,
                     )
-                }
+                    .clickable(role = Role.RadioButton) { onSelectProfile(profile.id) }
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = profile.label,
+                    color = if (selected) colors.accent else colors.textPrimary,
+                    style = YuukaType.caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
-        GlassIconActionButton(
-            icon = YuukaIcons.Edit,
-            contentDescription = stringResource(R.string.ai_autofill_profiles_title),
-            onClick = onOpenProfiles,
-            tint = colors.textSecondary,
-        )
     }
 }
 
