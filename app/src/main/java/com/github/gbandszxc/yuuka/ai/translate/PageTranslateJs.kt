@@ -64,7 +64,6 @@ object PageTranslateJs {
     visibleIds: new Set(),
     perBlockOverride: new Map(),
     observer: null,
-    lastEditable: null,
     listenersInstalled: false,
     touchTimer: null,
     touchStart: null,
@@ -385,16 +384,6 @@ object PageTranslateJs {
     );
   }
 
-  function isEditableInput(el) {
-    if (!el || el.nodeType !== 1) return false;
-    if (el.tagName === "TEXTAREA") return !el.readOnly && !el.disabled;
-    if (el.tagName === "INPUT") {
-      const type = (el.getAttribute("type") || "text").toLowerCase();
-      return ["text", "search", "email", "url", "tel"].includes(type) && !el.readOnly && !el.disabled;
-    }
-    return !!el.isContentEditable;
-  }
-
   function toggleBlockOverride(blockId) {
     const rec = state.blocks.get(blockId);
     if (!rec || !state.translated.has(blockId)) return;
@@ -416,12 +405,6 @@ object PageTranslateJs {
       cur = cur.parentElement;
     }
     return null;
-  }
-
-  function onFocusIn(ev) {
-    if (isEditableInput(ev.target)) {
-      state.lastEditable = ev.target;
-    }
   }
 
   function onDblClick(ev) {
@@ -462,7 +445,6 @@ object PageTranslateJs {
   function ensureListeners() {
     if (state.listenersInstalled) return;
     state.listenersInstalled = true;
-    document.addEventListener("focusin", onFocusIn, true);
     document.addEventListener("dblclick", onDblClick, false);
     document.addEventListener("touchstart", onTouchStart, { passive: true });
     document.addEventListener("touchmove", onTouchMove, { passive: true });
@@ -846,7 +828,6 @@ object PageTranslateJs {
     const style = document.getElementById(STYLE_ID);
     if (style && style.parentNode) style.parentNode.removeChild(style);
     if (state.listenersInstalled) {
-      document.removeEventListener("focusin", onFocusIn, true);
       document.removeEventListener("dblclick", onDblClick, false);
       document.removeEventListener("touchstart", onTouchStart);
       document.removeEventListener("touchmove", onTouchMove);
@@ -866,57 +847,6 @@ object PageTranslateJs {
     return "ok";
   }
 
-  function resolveEditable() {
-    // Opening the bottom sheet blurs the WebView input, so keep lastEditable from focusin.
-    if (isEditableInput(document.activeElement)) return document.activeElement;
-    if (state.lastEditable && document.contains(state.lastEditable) && isEditableInput(state.lastEditable)) {
-      return state.lastEditable;
-    }
-    return null;
-  }
-
-  function readActiveInput() {
-    const el = resolveEditable();
-    if (!el) return JSON.stringify({ ok: false, reason: "no_input", text: "" });
-    const text = el.isContentEditable ? (el.innerText || el.textContent || "") : (el.value || "");
-    return JSON.stringify({ ok: true, text });
-  }
-
-  function writeActiveInput(text) {
-    const el = resolveEditable();
-    if (!el) return JSON.stringify({ ok: false, reason: "no_input" });
-    const value = String(text || "");
-    if (el.tagName === "TEXTAREA") {
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set;
-      if (setter) setter.call(el, value); else el.value = value;
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      el.dispatchEvent(new Event("change", { bubbles: true }));
-      return JSON.stringify({ ok: true });
-    }
-    if (el.tagName === "INPUT") {
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
-      if (setter) setter.call(el, value); else el.value = value;
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      el.dispatchEvent(new Event("change", { bubbles: true }));
-      return JSON.stringify({ ok: true });
-    }
-    if (el.isContentEditable) {
-      el.focus();
-      let inserted = false;
-      try {
-        document.execCommand("selectAll", false, null);
-        inserted = document.execCommand("insertText", false, value);
-      } catch (_e) {
-        inserted = false;
-      }
-      if (!inserted) el.textContent = value;
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      el.dispatchEvent(new Event("change", { bubbles: true }));
-      return JSON.stringify({ ok: true });
-    }
-    return JSON.stringify({ ok: false, reason: "unsupported" });
-  }
-
   window.__yuukaTranslate = {
     version: 2,
     collectPass1Sample,
@@ -926,8 +856,6 @@ object PageTranslateJs {
     skipIds,
     setDisplayMode,
     clear,
-    readActiveInput,
-    writeActiveInput,
   };
   return "ok";
 })();
@@ -985,10 +913,4 @@ object PageTranslateJs {
 
     fun clear(): String =
         invoke("window.__yuukaTranslate.clear()")
-
-    fun readActiveInput(): String =
-        invoke("window.__yuukaTranslate.readActiveInput()")
-
-    fun writeActiveInput(text: String): String =
-        invoke("window.__yuukaTranslate.writeActiveInput(${JSONObject.quote(text)})")
 }

@@ -193,7 +193,7 @@ class BrowserWorkspaceActions(
     val onTranslateScope: (TranslateScope) -> Unit = {},
     val onTranslateGlossaryPass: (Boolean) -> Unit = {},
     val onTranslateTargetLang: (TranslateTargetLang) -> Unit = {},
-    val onTranslateInput: () -> Unit = {},
+    val onTranslateStop: () -> Unit = {},
     val onTranslateAddGlossary: (source: String, target: String) -> Unit = { _, _ -> },
     val onTranslateDeleteGlossary: (termId: String) -> Unit = {},
     val onSummarySelectMode: (SummaryMode) -> Unit = {},

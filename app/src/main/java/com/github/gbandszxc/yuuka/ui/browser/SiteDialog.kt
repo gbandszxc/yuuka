@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -35,6 +36,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.R
+import com.github.gbandszxc.yuuka.ai.translate.TranslateDisplayMode
+import com.github.gbandszxc.yuuka.ai.translate.TranslatePhase
 import com.github.gbandszxc.yuuka.data.repository.SiteSettings
 import com.github.gbandszxc.yuuka.i18n.currentAppLocale
 import com.github.gbandszxc.yuuka.plugin.PluginIds
@@ -60,8 +63,9 @@ import kotlin.math.roundToInt
 
 private data class SiteAiAction(
     val icon: ImageVector,
-    val labelRes: Int,
+    val label: String,
     val active: Boolean = false,
+    val loading: Boolean = false,
     val onClick: () -> Unit,
 )
 
@@ -145,11 +149,34 @@ internal fun SiteDialog(
             if (!details) {
                 val aiActions = buildList {
                     if (state.pluginStates[PluginIds.AI_TRANSLATE]?.enabled == true) {
+                        val translateState = state.tabTranslateState
+                        val translateLabel = when {
+                            translateState == null -> stringResource(R.string.menu_ai_translate)
+                            translateState.isTranslating && translateState.totalCount > 0 -> stringResource(
+                                R.string.ai_translate_status_translating,
+                                translateState.translatedCount,
+                                translateState.totalCount,
+                            )
+                            translateState.isTranslating ->
+                                stringResource(R.string.ai_translate_status_translating_init)
+                            translateState.phase == TranslatePhase.Ready &&
+                                translateState.displayMode != TranslateDisplayMode.Original ->
+                                stringResource(R.string.ai_translate_status_done_short)
+                            translateState.phase == TranslatePhase.Paused ->
+                                stringResource(R.string.ai_translate_phase_paused)
+                            else -> stringResource(R.string.menu_ai_translate)
+                        }
+                        val translateActive = translateState != null && (
+                            translateState.isTranslating ||
+                                (translateState.phase == TranslatePhase.Ready &&
+                                    translateState.displayMode != TranslateDisplayMode.Original)
+                            )
                         add(
                             SiteAiAction(
                                 icon = YuukaIcons.Language,
-                                labelRes = R.string.menu_ai_translate,
-                                active = state.tabTranslateState?.active == true,
+                                label = translateLabel,
+                                active = translateActive,
+                                loading = translateState?.isTranslating == true,
                                 onClick = { dismiss(); onOpenTranslate() },
                             ),
                         )
@@ -158,7 +185,7 @@ internal fun SiteDialog(
                         add(
                             SiteAiAction(
                                 icon = YuukaIcons.Ai,
-                                labelRes = R.string.menu_ai_summary,
+                                label = stringResource(R.string.menu_ai_summary),
                                 active = state.tabSummaryState?.isStreaming == true,
                                 onClick = { dismiss(); onOpenSummary() },
                             ),
@@ -168,7 +195,7 @@ internal fun SiteDialog(
                         add(
                             SiteAiAction(
                                 icon = YuukaIcons.Edit,
-                                labelRes = R.string.menu_ai_autofill,
+                                label = stringResource(R.string.menu_ai_autofill),
                                 onClick = { dismiss(); onOpenAutofill() },
                             ),
                         )
@@ -177,7 +204,7 @@ internal fun SiteDialog(
                         add(
                             SiteAiAction(
                                 icon = YuukaIcons.Code,
-                                labelRes = R.string.menu_ai_userscript,
+                                label = stringResource(R.string.menu_ai_userscript),
                                 onClick = { dismiss(); onOpenAiUserscript() },
                             ),
                         )
@@ -283,14 +310,22 @@ private fun SiteAiActionTile(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm, Alignment.CenterHorizontally),
     ) {
-        Icon(
-            imageVector = action.icon,
-            contentDescription = null,
-            tint = contentColor,
-            modifier = Modifier.size(18.dp),
-        )
+        if (action.loading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(15.dp),
+                strokeWidth = 1.8.dp,
+                color = colors.accent,
+            )
+        } else {
+            Icon(
+                imageVector = action.icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp),
+            )
+        }
         Text(
-            text = stringResource(action.labelRes),
+            text = action.label,
             color = contentColor,
             style = YuukaType.label,
             maxLines = 1,

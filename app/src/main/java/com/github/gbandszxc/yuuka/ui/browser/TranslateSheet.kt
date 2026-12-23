@@ -11,19 +11,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,11 +47,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.github.gbandszxc.yuuka.R
-import com.github.gbandszxc.yuuka.ai.translate.PageTranslateController
 import com.github.gbandszxc.yuuka.ai.translate.TabTranslateState
 import com.github.gbandszxc.yuuka.ai.translate.TranslateColorTheme
 import com.github.gbandszxc.yuuka.ai.translate.TranslateDisplayMode
@@ -65,7 +66,7 @@ import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCard
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassIconActionButton
-import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
+import com.github.gbandszxc.yuuka.ui.components.GlassSwitch
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
@@ -84,6 +85,7 @@ fun TranslateSheet(
     hasAiProfile: Boolean,
     state: TabTranslateState,
     onStartOrResume: () -> Unit,
+    onStop: () -> Unit,
     onRetranslate: () -> Unit,
     onClear: () -> Unit,
     onSelectDisplayMode: (TranslateDisplayMode) -> Unit,
@@ -92,7 +94,6 @@ fun TranslateSheet(
     onSelectScope: (TranslateScope) -> Unit,
     onToggleGlossaryPass: (Boolean) -> Unit,
     onSelectTargetLang: (TranslateTargetLang) -> Unit,
-    onTranslateInput: () -> Unit,
     onAddGlossaryTerm: (source: String, target: String) -> Unit,
     onDeleteGlossaryTerm: (termId: String) -> Unit,
     onOpenAiModels: () -> Unit,
@@ -113,6 +114,7 @@ fun TranslateSheet(
             hasAiProfile = hasAiProfile,
             state = state,
             onStartOrResume = onStartOrResume,
+            onStop = onStop,
             onRetranslate = onRetranslate,
             onClear = onClear,
             onSelectDisplayMode = onSelectDisplayMode,
@@ -121,7 +123,6 @@ fun TranslateSheet(
             onSelectScope = onSelectScope,
             onToggleGlossaryPass = onToggleGlossaryPass,
             onSelectTargetLang = onSelectTargetLang,
-            onTranslateInput = onTranslateInput,
             onAddGlossaryTerm = onAddGlossaryTerm,
             onDeleteGlossaryTerm = onDeleteGlossaryTerm,
             onOpenAiModels = onOpenAiModels,
@@ -135,6 +136,7 @@ private fun TranslateSheetContent(
     hasAiProfile: Boolean,
     state: TabTranslateState,
     onStartOrResume: () -> Unit,
+    onStop: () -> Unit,
     onRetranslate: () -> Unit,
     onClear: () -> Unit,
     onSelectDisplayMode: (TranslateDisplayMode) -> Unit,
@@ -143,7 +145,6 @@ private fun TranslateSheetContent(
     onSelectScope: (TranslateScope) -> Unit,
     onToggleGlossaryPass: (Boolean) -> Unit,
     onSelectTargetLang: (TranslateTargetLang) -> Unit,
-    onTranslateInput: () -> Unit,
     onAddGlossaryTerm: (source: String, target: String) -> Unit,
     onDeleteGlossaryTerm: (termId: String) -> Unit,
     onOpenAiModels: () -> Unit,
@@ -158,114 +159,52 @@ private fun TranslateSheetContent(
     val styleColor = stringResource(R.string.ai_translate_style_color)
     val styleUnderline = stringResource(R.string.ai_translate_style_underline)
     val styleTint = stringResource(R.string.ai_translate_style_tint)
-
-    val phaseText = when (state.phase) {
-        TranslatePhase.Idle -> stringResource(R.string.ai_translate_phase_idle)
-        TranslatePhase.Pass1 -> stringResource(R.string.ai_translate_phase_pass1)
-        TranslatePhase.Pass2 -> if (state.totalCount > 0) {
-            "${state.translatedCount}/${state.totalCount}"
-        } else {
-            stringResource(R.string.ai_translate_phase_pass2)
-        }
-        TranslatePhase.Ready -> if (state.totalCount > 0) {
-            "${state.translatedCount}/${state.totalCount}"
-        } else {
-            stringResource(R.string.ai_translate_phase_ready)
-        }
-        TranslatePhase.Error -> stringResource(R.string.ai_translate_phase_error)
-    }
-    val phaseTint = when (state.phase) {
-        TranslatePhase.Ready -> colors.success.copy(alpha = 0.16f)
-        TranslatePhase.Pass1, TranslatePhase.Pass2 -> colors.accentSoft
-        TranslatePhase.Error -> colors.dangerSoft
-        TranslatePhase.Idle -> colors.surfaceElevated
-    }
-    val phaseTextColor = when (state.phase) {
-        TranslatePhase.Ready -> colors.success
-        TranslatePhase.Pass1, TranslatePhase.Pass2 -> colors.accent
-        TranslatePhase.Error -> colors.danger
-        TranslatePhase.Idle -> colors.textSecondary
-    }
     val totalTokens = state.usage?.let { it.inputTokens + it.outputTokens + it.cacheReadTokens } ?: 0
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(YuukaSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(YuukaShapes.chip)
-                    .background(colors.accentSoft),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = YuukaIcons.Language,
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            Text(
-                text = stringResource(R.string.ai_translate_title),
-                color = colors.textPrimary,
-                style = YuukaType.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            ValueChip(text = phaseText, tint = phaseTint, textColor = phaseTextColor)
-            if (totalTokens > 0) {
-                ValueChip(
-                    text = stringResource(R.string.ai_translate_usage_tokens, formatCompactTokens(totalTokens)),
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            GlassCircleButton(
-                icon = YuukaIcons.Close,
-                contentDescription = stringResource(R.string.common_close),
-                onClick = onDismiss,
-                size = 40.dp,
-            )
-        }
-
-        if (!hasAiProfile) {
-            GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(YuukaSpacing.xl),
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
-                ) {
-                    Icon(
-                        imageVector = YuukaIcons.Ai,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(30.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.ai_translate_no_model),
-                        color = colors.textPrimary,
-                        style = YuukaType.bodyMedium,
-                    )
-                    GlassButton(
-                        text = stringResource(R.string.ai_translate_configure_model),
-                        leadingIcon = YuukaIcons.Settings,
-                        onClick = onOpenAiModels,
-                        modifier = Modifier.heightIn(min = 48.dp),
+        AiSheetHeader(
+            icon = YuukaIcons.Language,
+            title = stringResource(R.string.ai_translate_title),
+            onDismiss = onDismiss,
+            badge = if (state.phase != TranslatePhase.Idle) {
+                { TranslateStatusBadge(state = state) }
+            } else {
+                null
+            },
+            actions = {
+                if (totalTokens > 0) {
+                    ValueChip(
+                        text = stringResource(
+                            R.string.ai_translate_usage_tokens,
+                            formatCompactTokens(totalTokens),
+                        ),
                     )
                 }
-            }
+            },
+        )
+
+        AiSheetDividerOrProgress(
+            active = state.isTranslating,
+            progress = if (state.phase == TranslatePhase.Pass2 && state.totalCount > 0) {
+                (state.translatedCount.toFloat() / state.totalCount).coerceIn(0.05f, 1f)
+            } else {
+                null
+            },
+        )
+
+        if (!hasAiProfile) {
+            AiUnconfiguredCard(
+                icon = YuukaIcons.Ai,
+                message = stringResource(R.string.ai_translate_no_model),
+                buttonText = stringResource(R.string.ai_translate_configure_model),
+                onConfigure = onOpenAiModels,
+            )
             return@Column
         }
 
@@ -288,7 +227,7 @@ private fun TranslateSheetContent(
             }
         }
 
-        GlassSegmentedPill(
+        AiCompactSegment(
             options = TranslateDisplayMode.entries,
             selected = state.displayMode,
             labelOf = { mode ->
@@ -302,229 +241,340 @@ private fun TranslateSheetContent(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-        ) {
-            GlassSegmentedPill(
-                options = TranslateScope.entries,
-                selected = state.scope,
-                labelOf = { scope ->
-                    when (scope) {
-                        TranslateScope.MainContent -> scopeMain
-                        TranslateScope.FullPage -> scopeFull
-                    }
-                },
-                onSelect = onSelectScope,
-                modifier = Modifier.weight(1f),
-            )
+        TranslateActionRow(
+            state = state,
+            onStartOrResume = onStartOrResume,
+            onStop = onStop,
+            onRetranslate = onRetranslate,
+            onClear = onClear,
+        )
+
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
-                    .heightIn(min = 40.dp)
-                    .clip(YuukaShapes.pill)
-                    .background(if (state.useGlossaryPass) colors.accentSoft else colors.surfaceElevated)
-                    .border(
-                        width = 0.75.dp,
-                        color = if (state.useGlossaryPass) colors.accent else colors.divider,
-                        shape = YuukaShapes.pill,
-                    )
-                    .toggleable(
-                        value = state.useGlossaryPass,
-                        role = Role.Switch,
-                        onValueChange = onToggleGlossaryPass,
-                    )
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = YuukaSpacing.md, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
             ) {
-                Icon(
-                    imageVector = if (state.useGlossaryPass) YuukaIcons.Check else YuukaIcons.Reader,
-                    contentDescription = null,
-                    tint = if (state.useGlossaryPass) colors.accent else colors.textSecondary,
-                    modifier = Modifier.size(15.dp),
-                )
                 Text(
-                    text = stringResource(R.string.ai_translate_glossary_first),
-                    color = if (state.useGlossaryPass) colors.accent else colors.textSecondary,
+                    text = stringResource(R.string.ai_translate_label_lang),
+                    color = colors.textSecondary,
                     style = YuukaType.label,
                     maxLines = 1,
                 )
+                LazyRow(
+                    modifier = Modifier.weight(1f).selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(TranslateTargetLang.entries, key = { it.code }) { lang ->
+                        val selected = lang == state.targetLang
+                        Box(
+                            modifier = Modifier
+                                .height(30.dp)
+                                .clip(YuukaShapes.pill)
+                                .background(if (selected) colors.accentSoft else colors.surfaceElevated)
+                                .border(
+                                    width = 0.75.dp,
+                                    color = if (selected) colors.accent else colors.divider,
+                                    shape = YuukaShapes.pill,
+                                )
+                                .selectable(selected = selected, role = Role.RadioButton) {
+                                    onSelectTargetLang(lang)
+                                }
+                                .padding(horizontal = 11.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(lang.labelRes),
+                                color = if (selected) colors.accent else colors.textSecondary,
+                                style = YuukaType.caption.copy(
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                ),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
-        }
 
-        LazyRow(
-            modifier = Modifier.fillMaxWidth().selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-        ) {
-            items(TranslateTargetLang.entries, key = { it.code }) { lang ->
-                val selected = lang == state.targetLang
+            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+
+            AiCompactOptionRow(label = stringResource(R.string.ai_translate_label_scope)) {
+                AiCompactSegment(
+                    options = TranslateScope.entries,
+                    selected = state.scope,
+                    labelOf = { scope ->
+                        when (scope) {
+                            TranslateScope.MainContent -> scopeMain
+                            TranslateScope.FullPage -> scopeFull
+                        }
+                    },
+                    onSelect = onSelectScope,
+                    modifier = Modifier.width(136.dp),
+                )
+            }
+
+            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+
+            AiCompactOptionRow(label = stringResource(R.string.ai_translate_glossary_first)) {
+                GlassSwitch(
+                    checked = state.useGlossaryPass,
+                    onCheckedChange = onToggleGlossaryPass,
+                    modifier = Modifier.height(32.dp),
+                )
+            }
+
+            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+
+            AiCompactOptionRow(label = stringResource(R.string.ai_translate_label_style)) {
+                AiCompactSegment(
+                    options = TranslateStylePreset.entries,
+                    selected = state.stylePreset,
+                    labelOf = { preset ->
+                        when (preset) {
+                            TranslateStylePreset.ColorText -> styleColor
+                            TranslateStylePreset.Underline -> styleUnderline
+                            TranslateStylePreset.SubtleTint -> styleTint
+                        }
+                    },
+                    onSelect = onSelectStylePreset,
+                    modifier = Modifier.width(180.dp),
+                )
+            }
+
+            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+
+            AiCompactOptionRow(label = stringResource(R.string.ai_translate_label_color)) {
+                val activeColor = Color(
+                    if (colors.isDark) state.colorTheme.previewDarkArgb else state.colorTheme.previewLightArgb,
+                )
+                Row(
+                    modifier = Modifier.selectableGroup(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    TranslateColorTheme.entries.forEach { theme ->
+                        val selected = theme == state.colorTheme
+                        val swatchColor = Color(
+                            if (colors.isDark) theme.previewDarkArgb else theme.previewLightArgb,
+                        )
+                        val themeLabel = stringResource(theme.labelRes)
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .semantics { contentDescription = themeLabel }
+                                .selectable(selected = selected, role = Role.RadioButton) {
+                                    onSelectColorTheme(theme)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .then(
+                                        if (selected) {
+                                            Modifier.border(1.8.dp, swatchColor, CircleShape)
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(swatchColor),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    ValueChip(
+                        text = stringResource(state.colorTheme.labelRes),
+                        tint = activeColor.copy(alpha = if (colors.isDark) 0.16f else 0.10f),
+                        textColor = activeColor,
+                    )
+                }
+            }
+
+            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+
+            TranslateGlossaryInlineSection(
+                state = state,
+                onAddGlossaryTerm = onAddGlossaryTerm,
+                onDeleteGlossaryTerm = onDeleteGlossaryTerm,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TranslateStatusBadge(state: TabTranslateState) {
+    val colors = LocalYuukaColors.current
+    val tint = when (state.phase) {
+        TranslatePhase.Ready -> colors.success.copy(alpha = 0.16f)
+        TranslatePhase.Pass1, TranslatePhase.Pass2 -> colors.accentSoft
+        TranslatePhase.Error -> colors.dangerSoft
+        TranslatePhase.Paused, TranslatePhase.Idle -> colors.surfaceElevated
+    }
+    val textColor = when (state.phase) {
+        TranslatePhase.Ready -> colors.success
+        TranslatePhase.Pass1, TranslatePhase.Pass2 -> colors.accent
+        TranslatePhase.Error -> colors.danger
+        TranslatePhase.Paused, TranslatePhase.Idle -> colors.textSecondary
+    }
+    val label = when (state.phase) {
+        TranslatePhase.Pass1 -> stringResource(R.string.ai_translate_phase_pass1_short)
+        TranslatePhase.Pass2 -> if (state.totalCount > 0) {
+            "${state.translatedCount}/${state.totalCount}"
+        } else {
+            stringResource(R.string.ai_translate_phase_pass2)
+        }
+        TranslatePhase.Ready -> if (state.totalCount > 0) {
+            "${state.translatedCount}/${state.totalCount}"
+        } else {
+            stringResource(R.string.ai_translate_status_done_short)
+        }
+        TranslatePhase.Paused -> if (state.totalCount > 0) {
+            "${stringResource(R.string.ai_translate_phase_paused)} ${state.translatedCount}/${state.totalCount}"
+        } else {
+            stringResource(R.string.ai_translate_phase_paused)
+        }
+        TranslatePhase.Error -> stringResource(R.string.ai_translate_phase_error)
+        TranslatePhase.Idle -> stringResource(R.string.ai_translate_phase_idle)
+    }
+
+    Row(
+        modifier = Modifier
+            .clip(YuukaShapes.pill)
+            .background(tint)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        when (state.phase) {
+            TranslatePhase.Pass1, TranslatePhase.Pass2 -> {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(11.dp),
+                    strokeWidth = 1.6.dp,
+                    color = textColor,
+                )
+            }
+            TranslatePhase.Ready -> {
+                Icon(
+                    imageVector = YuukaIcons.Check,
+                    contentDescription = null,
+                    tint = textColor,
+                    modifier = Modifier.size(12.dp),
+                )
+            }
+            else -> Unit
+        }
+        Text(
+            text = label,
+            color = textColor,
+            style = YuukaType.caption,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun TranslateActionRow(
+    state: TabTranslateState,
+    onStartOrResume: () -> Unit,
+    onStop: () -> Unit,
+    onRetranslate: () -> Unit,
+    onClear: () -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    when {
+        state.isTranslating -> {
+            GlassButton(
+                text = stringResource(R.string.ai_translate_action_stop),
+                leadingIcon = YuukaIcons.Pause,
+                tone = GlassButtonTone.Danger,
+                onClick = onStop,
+                modifier = Modifier.fillMaxWidth().height(42.dp),
+            )
+        }
+        state.phase == TranslatePhase.Paused -> {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassButton(
+                    text = stringResource(R.string.ai_translate_action_resume),
+                    onClick = onStartOrResume,
+                    modifier = Modifier.weight(1f).height(42.dp),
+                )
+                GlassButton(
+                    text = stringResource(R.string.ai_translate_action_retranslate_short),
+                    tone = GlassButtonTone.Tonal,
+                    onClick = onRetranslate,
+                    modifier = Modifier.weight(0.7f).height(42.dp),
+                )
                 Box(
                     modifier = Modifier
-                        .heightIn(min = 40.dp)
-                        .clip(YuukaShapes.pill)
-                        .background(if (selected) colors.accentSoft else colors.surfaceElevated)
-                        .border(0.75.dp, if (selected) colors.accent else colors.divider, YuukaShapes.pill)
-                        .selectable(selected = selected, role = Role.RadioButton) {
-                            onSelectTargetLang(lang)
-                        }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(colors.dangerSoft)
+                        .clickable(role = Role.Button, onClick = onClear),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = stringResource(lang.labelRes),
-                        color = if (selected) colors.accent else colors.textSecondary,
-                        style = YuukaType.label,
-                        maxLines = 1,
+                    Icon(
+                        imageVector = YuukaIcons.Trash,
+                        contentDescription = stringResource(R.string.ai_translate_action_clear),
+                        tint = colors.danger,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
         }
-
-        GlassSegmentedPill(
-            options = TranslateStylePreset.entries,
-            selected = state.stylePreset,
-            labelOf = { preset ->
-                when (preset) {
-                    TranslateStylePreset.ColorText -> styleColor
-                    TranslateStylePreset.Underline -> styleUnderline
-                    TranslateStylePreset.SubtleTint -> styleTint
-                }
-            },
-            onSelect = onSelectStylePreset,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth().selectableGroup(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-        ) {
-            TranslateColorTheme.entries.forEach { theme ->
-                val selected = theme == state.colorTheme
-                val swatchColor = Color(if (colors.isDark) theme.previewDarkArgb else theme.previewLightArgb)
-                val themeLabel = stringResource(theme.labelRes)
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .semantics { contentDescription = themeLabel }
-                        .selectable(selected = selected, role = Role.RadioButton) {
-                            onSelectColorTheme(theme)
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .then(
-                                if (selected) {
-                                    Modifier.border(2.dp, swatchColor, CircleShape)
-                                } else {
-                                    Modifier.border(0.75.dp, colors.divider, CircleShape)
-                                },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(20.dp)
-                                .clip(CircleShape)
-                                .background(swatchColor),
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            ValueChip(
-                text = stringResource(state.colorTheme.labelRes),
-                tint = Color(if (colors.isDark) state.colorTheme.previewDarkArgb else state.colorTheme.previewLightArgb)
-                    .copy(alpha = if (colors.isDark) 0.16f else 0.10f),
-                textColor = Color(if (colors.isDark) state.colorTheme.previewDarkArgb else state.colorTheme.previewLightArgb),
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val isRunningOrDone = state.active || state.translatedCount > 0 || state.phase == TranslatePhase.Ready
-            GlassButton(
-                text = stringResource(
-                    if (isRunningOrDone) R.string.ai_translate_action_retranslate else R.string.ai_translate_action_start,
-                ),
-                leadingIcon = if (isRunningOrDone) YuukaIcons.Refresh else YuukaIcons.Language,
-                onClick = if (isRunningOrDone) onRetranslate else onStartOrResume,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            )
-            GlassButton(
-                text = stringResource(R.string.ai_translate_action_input),
-                leadingIcon = if (state.inputTranslating) null else YuukaIcons.Edit,
-                tone = GlassButtonTone.Tonal,
-                enabled = !state.inputTranslating,
-                onClick = onTranslateInput,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            )
-            if (isRunningOrDone) {
-                GlassCircleButton(
-                    icon = YuukaIcons.Trash,
-                    contentDescription = stringResource(R.string.common_clear),
+        state.phase == TranslatePhase.Ready -> {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassButton(
+                    text = stringResource(R.string.ai_translate_action_retranslate),
+                    leadingIcon = YuukaIcons.Refresh,
+                    tone = GlassButtonTone.Tonal,
+                    onClick = onRetranslate,
+                    modifier = Modifier.weight(1f).height(42.dp),
+                )
+                GlassButton(
+                    text = stringResource(R.string.ai_translate_action_clear),
+                    leadingIcon = YuukaIcons.Trash,
+                    tone = GlassButtonTone.Danger,
                     onClick = onClear,
-                    size = 44.dp,
-                    tint = colors.dangerSoft,
-                    iconTint = colors.danger,
-                    shadowElevation = 2.dp,
+                    modifier = Modifier.weight(1f).height(42.dp),
                 )
             }
         }
-
-        if (state.inputTranslating || state.lastInputStatus != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-            ) {
-                if (state.inputTranslating) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 2.dp,
-                        color = colors.accent,
-                    )
-                }
-                state.lastInputStatus?.let { status ->
-                    val statusLabel = when (status) {
-                        PageTranslateController.INPUT_STATUS_DONE -> stringResource(R.string.ai_translate_input_done)
-                        PageTranslateController.INPUT_STATUS_NO_INPUT -> stringResource(R.string.ai_translate_input_missing)
-                        PageTranslateController.INPUT_STATUS_ERROR -> stringResource(R.string.ai_translate_input_error)
-                        else -> status
-                    }
-                    val statusTint = if (status == PageTranslateController.INPUT_STATUS_DONE) {
-                        colors.success.copy(alpha = 0.16f)
-                    } else {
-                        colors.dangerSoft
-                    }
-                    val statusColor = if (status == PageTranslateController.INPUT_STATUS_DONE) {
-                        colors.success
-                    } else {
-                        colors.danger
-                    }
-                    ValueChip(text = statusLabel, tint = statusTint, textColor = statusColor)
-                }
-            }
+        else -> {
+            GlassButton(
+                text = stringResource(R.string.ai_translate_action_start),
+                leadingIcon = YuukaIcons.Language,
+                onClick = onStartOrResume,
+                modifier = Modifier.fillMaxWidth().height(42.dp),
+            )
         }
-
-        TranslateBriefAndGlossaryCard(
-            state = state,
-            onAddGlossaryTerm = onAddGlossaryTerm,
-            onDeleteGlossaryTerm = onDeleteGlossaryTerm,
-        )
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TranslateBriefAndGlossaryCard(
+private fun TranslateGlossaryInlineSection(
     state: TabTranslateState,
     onAddGlossaryTerm: (source: String, target: String) -> Unit,
     onDeleteGlossaryTerm: (termId: String) -> Unit,
@@ -554,142 +604,140 @@ private fun TranslateBriefAndGlossaryCard(
         onAddGlossaryTerm(src, dst)
     }
 
-    GlassCard(modifier = Modifier.fillMaxWidth()) {
-        Row(
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .clickable(role = Role.Button) { expanded = !expanded }
+            .padding(horizontal = YuukaSpacing.md, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+    ) {
+        Icon(
+            imageVector = YuukaIcons.Reader,
+            contentDescription = null,
+            tint = colors.accent,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = stringResource(R.string.ai_translate_brief_title),
+            color = colors.textPrimary,
+            style = YuukaType.label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        brief?.detectedLang?.takeIf { it.isNotBlank() }?.let { lang ->
+            ValueChip(text = lang, tint = colors.accentSoft, textColor = colors.accent)
+        }
+        brief?.domainTone?.takeIf { it.isNotBlank() }?.let { tone ->
+            ValueChip(text = tone)
+        }
+        if (totalGlossaryCount > 0) {
+            ValueChip(text = totalGlossaryCount.toString())
+        }
+        Spacer(Modifier.weight(1f))
+        Icon(
+            imageVector = if (expanded) YuukaIcons.ChevronDown else YuukaIcons.ChevronRight,
+            contentDescription = null,
+            tint = colors.textMuted,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+
+    if (expanded) {
+        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .clickable(role = Role.Button) { expanded = !expanded }
-                .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                .padding(YuukaSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
         ) {
-            Icon(
-                imageVector = YuukaIcons.Reader,
-                contentDescription = null,
-                tint = colors.accent,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = stringResource(R.string.ai_translate_brief_title),
-                color = colors.textPrimary,
-                style = YuukaType.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            brief?.detectedLang?.takeIf { it.isNotBlank() }?.let { lang ->
-                ValueChip(text = lang, tint = colors.accentSoft, textColor = colors.accent)
-            }
-            brief?.domainTone?.takeIf { it.isNotBlank() }?.let { tone ->
-                ValueChip(text = tone)
-            }
-            if (totalGlossaryCount > 0) {
-                ValueChip(text = totalGlossaryCount.toString())
-            }
-            Spacer(Modifier.weight(1f))
-            Icon(
-                imageVector = if (expanded) YuukaIcons.ChevronDown else YuukaIcons.ChevronRight,
-                contentDescription = null,
-                tint = colors.textMuted,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-
-        if (expanded) {
-            HorizontalDivider(color = colors.divider, thickness = 0.75.dp)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(YuukaSpacing.md),
-                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-            ) {
-                brief?.keepOriginal?.takeIf { it.isNotEmpty() }?.let { keepList ->
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-                        verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-                    ) {
-                        ValueChip(
-                            text = stringResource(R.string.ai_translate_keep_original),
-                            tint = colors.accentSoft,
-                            textColor = colors.accent,
-                        )
-                        keepList.forEach { term ->
-                            ValueChip(text = term)
-                        }
-                    }
-                }
-
-                if (aiOnlyGlossary.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-                        verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-                    ) {
-                        aiOnlyGlossary.forEach { (src, dst) ->
-                            ValueChip(text = "$src → $dst")
-                        }
-                    }
-                }
-
-                state.userGlossary.forEach { entry ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(YuukaShapes.control)
-                            .background(colors.surfaceElevated)
-                            .padding(start = YuukaSpacing.md, end = YuukaSpacing.xs, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "${entry.sourceTerm} → ${entry.targetTerm}",
-                            color = colors.textPrimary,
-                            style = YuukaType.label,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        GlassIconActionButton(
-                            icon = YuukaIcons.Trash,
-                            contentDescription = stringResource(R.string.common_delete),
-                            onClick = { onDeleteGlossaryTerm(entry.id) },
-                            iconSize = 16.dp,
-                            tint = colors.danger,
-                            modifier = Modifier.size(40.dp),
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
+            brief?.keepOriginal?.takeIf { it.isNotEmpty() }?.let { keepList ->
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                ) {
+                    ValueChip(
+                        text = stringResource(R.string.ai_translate_keep_original),
+                        tint = colors.accentSoft,
+                        textColor = colors.accent,
+                    )
+                    keepList.forEach { term ->
+                        ValueChip(text = term)
+                    }
+                }
+            }
+
+            if (aiOnlyGlossary.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                ) {
+                    aiOnlyGlossary.forEach { (src, dst) ->
+                        ValueChip(text = "$src → $dst")
+                    }
+                }
+            }
+
+            state.userGlossary.forEach { entry ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(YuukaShapes.control)
+                        .background(colors.surfaceElevated)
+                        .padding(start = YuukaSpacing.md, end = YuukaSpacing.xs, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    GlassTextField(
-                        value = sourceInput,
-                        onValueChange = { sourceInput = it },
-                        placeholder = stringResource(R.string.ai_translate_glossary_source),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    Text(
+                        text = "${entry.sourceTerm} → ${entry.targetTerm}",
+                        color = colors.textPrimary,
+                        style = YuukaType.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    GlassTextField(
-                        value = targetInput,
-                        onValueChange = { targetInput = it },
-                        placeholder = stringResource(R.string.ai_translate_glossary_target),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { submitTerm() }),
-                        modifier = Modifier.weight(1f),
-                    )
-                    GlassCircleButton(
-                        icon = YuukaIcons.Plus,
-                        contentDescription = stringResource(R.string.common_add),
-                        enabled = sourceInput.isNotBlank() && targetInput.isNotBlank(),
-                        onClick = ::submitTerm,
-                        size = 42.dp,
-                        tint = colors.accent,
-                        iconTint = colors.onAccent,
-                        shadowElevation = 2.dp,
+                    GlassIconActionButton(
+                        icon = YuukaIcons.Trash,
+                        contentDescription = stringResource(R.string.common_delete),
+                        onClick = { onDeleteGlossaryTerm(entry.id) },
+                        iconSize = 15.dp,
+                        tint = colors.danger,
+                        modifier = Modifier.size(36.dp),
                     )
                 }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassTextField(
+                    value = sourceInput,
+                    onValueChange = { sourceInput = it },
+                    placeholder = stringResource(R.string.ai_translate_glossary_source),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    modifier = Modifier.weight(1f),
+                )
+                GlassTextField(
+                    value = targetInput,
+                    onValueChange = { targetInput = it },
+                    placeholder = stringResource(R.string.ai_translate_glossary_target),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submitTerm() }),
+                    modifier = Modifier.weight(1f),
+                )
+                GlassCircleButton(
+                    icon = YuukaIcons.Plus,
+                    contentDescription = stringResource(R.string.common_add),
+                    enabled = sourceInput.isNotBlank() && targetInput.isNotBlank(),
+                    onClick = ::submitTerm,
+                    size = 40.dp,
+                    tint = colors.accent,
+                    iconTint = colors.onAccent,
+                    shadowElevation = 2.dp,
+                )
             }
         }
     }

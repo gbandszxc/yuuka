@@ -562,6 +562,20 @@ class PageTranslateController internal constructor(
         startInternal(tabId, clearDomFirst = true)
     }
 
+    fun stop(tabId: String) {
+        activeJobs.remove(tabId)?.cancel()
+        updateState(tabId) {
+            if (!it.active && !it.isTranslating) {
+                it
+            } else {
+                it.copy(
+                    active = false,
+                    phase = if (it.translatedCount > 0) TranslatePhase.Paused else TranslatePhase.Idle,
+                )
+            }
+        }
+    }
+
     fun clearTab(tabId: String) {
         activeJobs.remove(tabId)?.cancel()
         pass1Cache.remove(tabId)
@@ -573,70 +587,10 @@ class PageTranslateController internal constructor(
                 translatedCount = 0,
                 totalCount = 0,
                 error = null,
-                lastInputStatus = null,
             )
         }
         scope.launch {
             evalJs(tabId, PageTranslateJs.clear())
-        }
-    }
-
-    fun translateFocusedInput(tabId: String, targetLang: TranslateTargetLang? = null) {
-        val state = ensureState(tabId)
-        if (state.inputTranslating) return
-        val profile = profileForRole(AiModelRole.Fast) ?: profileForRole(AiModelRole.Default)
-        if (profile == null) {
-            updateState(tabId) { it.copy(inputTranslating = false, lastInputStatus = INPUT_STATUS_ERROR) }
-            return
-        }
-        val lang = targetLang ?: state.targetLang
-        updateState(tabId) { it.copy(inputTranslating = true, lastInputStatus = null) }
-        scope.launch {
-            try {
-                val readObj = PageTranslateCodec.decodeJsObject(evalJs(tabId, PageTranslateJs.readActiveInput()))
-                val sourceText = if (readObj?.optBoolean("ok") == true) readObj.optString("text", "").trim() else ""
-                if (sourceText.isEmpty()) {
-                    updateState(tabId) { it.copy(inputTranslating = false, lastInputStatus = INPUT_STATUS_NO_INPUT) }
-                    return@launch
-                }
-                val glossaryJson = state.brief?.glossary?.takeIf { it.isNotEmpty() }?.let { JSONObject(it).toString() }
-                val systemPrompt = buildString {
-                    append("Translate the user text into natural ")
-                    append(lang.englishName)
-                    append(" (")
-                    append(lang.code)
-                    append("). Output only the translated text with no quotes, markdown fences, or explanations.")
-                    if (glossaryJson != null) {
-                        append(" Glossary: ")
-                        append(glossaryJson)
-                    }
-                }
-                val result = llmClient.collectCompletion(
-                    profile = profile,
-                    sessionId = "tr-in-$tabId-${UUID.randomUUID().toString().take(8)}",
-                    systemPrompt = systemPrompt,
-                    messages = listOf(AgentMessage.User(id = "u-${UUID.randomUUID()}", text = sourceText)),
-                    options = TRANSLATE_REQUEST_OPTIONS,
-                )
-                addUsage(tabId, result.usage)
-                val translated = AiJsonExtractor.stripThinkingAndFences(result.text).trim()
-                if (translated.isEmpty()) {
-                    updateState(tabId) { it.copy(inputTranslating = false, lastInputStatus = INPUT_STATUS_ERROR) }
-                    return@launch
-                }
-                val writeObj = PageTranslateCodec.decodeJsObject(evalJs(tabId, PageTranslateJs.writeActiveInput(translated)))
-                val ok = writeObj?.optBoolean("ok") == true
-                updateState(tabId) {
-                    it.copy(
-                        inputTranslating = false,
-                        lastInputStatus = if (ok) INPUT_STATUS_DONE else INPUT_STATUS_ERROR,
-                    )
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Exception) {
-                updateState(tabId) { it.copy(inputTranslating = false, lastInputStatus = INPUT_STATUS_ERROR) }
-            }
         }
     }
 
@@ -685,8 +639,6 @@ class PageTranslateController internal constructor(
                 translatedCount = 0,
                 totalCount = 0,
                 error = null,
-                inputTranslating = false,
-                lastInputStatus = null,
             )
         }
         scope.launch {
@@ -790,9 +742,6 @@ class PageTranslateController internal constructor(
     }
 
     companion object {
-        const val INPUT_STATUS_DONE = "done"
-        const val INPUT_STATUS_NO_INPUT = "no_input"
-        const val INPUT_STATUS_ERROR = "error"
         private const val FIRST_BATCH_MAX_BLOCKS = 6
         private const val FIRST_BATCH_MAX_CHARS = 1800
         private const val BATCH_MAX_BLOCKS = 12

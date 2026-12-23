@@ -119,6 +119,7 @@ enum class TranslatePhase {
     Idle,
     Pass1,
     Pass2,
+    Paused,
     Ready,
     Error,
 }
@@ -155,9 +156,13 @@ data class TabTranslateState(
     val totalCount: Int = 0,
     val usage: AiUsage? = null,
     val error: String? = null,
-    val inputTranslating: Boolean = false,
-    val lastInputStatus: String? = null,
-)
+) {
+    val isTranslating: Boolean
+        get() = phase == TranslatePhase.Pass1 || phase == TranslatePhase.Pass2
+
+    val hasTranslations: Boolean
+        get() = translatedCount > 0 || phase == TranslatePhase.Ready || phase == TranslatePhase.Paused
+}
 
 object PageTranslateCodec {
     private val TAG_TOKEN_REGEX = Regex("""<(/?)([a-zA-Z][a-zA-Z0-9_-]*)([^<>]*)>""")

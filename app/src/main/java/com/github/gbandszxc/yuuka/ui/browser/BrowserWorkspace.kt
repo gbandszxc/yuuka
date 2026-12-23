@@ -15,7 +15,12 @@ import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -51,6 +56,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -87,6 +93,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.ai.translate.TabTranslateState
+import com.github.gbandszxc.yuuka.ai.translate.TranslateDisplayMode
+import com.github.gbandszxc.yuuka.ai.translate.TranslatePhase
 import com.github.gbandszxc.yuuka.browser.BrowserTabState
 import com.github.gbandszxc.yuuka.plugin.PluginIds
 import com.github.gbandszxc.yuuka.browser.WebJsDialogRequest
@@ -105,6 +113,7 @@ import com.github.gbandszxc.yuuka.ui.components.GlassCapsule
 import com.github.gbandszxc.yuuka.ui.components.TabFaviconBadge
 import com.github.gbandszxc.yuuka.ui.components.GlassCircleButton
 import com.github.gbandszxc.yuuka.ui.components.GlassDialog
+import com.github.gbandszxc.yuuka.ui.components.GlassIconActionButton
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
@@ -165,6 +174,21 @@ fun BrowserWorkspace(
     var pickerReturnPanel by remember { mutableStateOf(DevToolsPanel.Elements) }
     var pickedElementJson by remember { mutableStateOf<String?>(null) }
     var clearDataVisible by remember { mutableStateOf(false) }
+    var lastTranslatePhase by remember(activeTab?.id) { mutableStateOf(state.tabTranslateState?.phase) }
+    var showTranslateDoneFlash by remember(activeTab?.id) { mutableStateOf(false) }
+
+    LaunchedEffect(activeTab?.id, state.tabTranslateState?.phase) {
+        val phase = state.tabTranslateState?.phase
+        val prev = lastTranslatePhase
+        lastTranslatePhase = phase
+        if ((prev == TranslatePhase.Pass1 || prev == TranslatePhase.Pass2) && phase == TranslatePhase.Ready) {
+            showTranslateDoneFlash = true
+            kotlinx.coroutines.delay(1400L)
+            showTranslateDoneFlash = false
+        } else if (phase != TranslatePhase.Ready) {
+            showTranslateDoneFlash = false
+        }
+    }
 
     LaunchedEffect(activeTab?.id, isHome) {
         if (findBarVisible) {
@@ -347,6 +371,7 @@ fun BrowserWorkspace(
                         actions = actions,
                         onOpenOmnibox = { omniboxVisible = true },
                         onOpenSite = { siteVisible = true },
+                        translateState = state.tabTranslateState,
                     )
                 }
 
@@ -394,6 +419,7 @@ fun BrowserWorkspace(
                         onOpenMenu = {
                             menuSheetVisible = true
                         },
+                        translateState = state.tabTranslateState,
                     )
                 }
             }
@@ -533,7 +559,7 @@ fun BrowserWorkspace(
             onSelectScope = actions.onTranslateScope,
             onToggleGlossaryPass = actions.onTranslateGlossaryPass,
             onSelectTargetLang = actions.onTranslateTargetLang,
-            onTranslateInput = actions.onTranslateInput,
+            onStop = actions.onTranslateStop,
             onAddGlossaryTerm = actions.onTranslateAddGlossary,
             onDeleteGlossaryTerm = actions.onTranslateDeleteGlossary,
             onOpenAiModels = { actions.onOpenRoute(AppRoute.AiModels) },
@@ -642,6 +668,97 @@ fun BrowserWorkspace(
                         size = 34.dp,
                         shadowElevation = 2.dp,
                     )
+                }
+            }
+        }
+
+        val translateState = state.tabTranslateState
+        GlassAnchoredReveal(
+            visible = !isHome && !anyModalOpen && !findBarVisible && !elementPickerActive &&
+                (translateState?.isTranslating == true || showTranslateDoneFlash),
+            origin = TransformOrigin(0.5f, 0f),
+            slideOffsetRatioY = -0.35f,
+            collapsedScale = 0.9f,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .yuukaBrowserInsets(topOnly = true)
+                .padding(
+                    top = webTopClearance + YuukaSpacing.xs,
+                    start = YuukaSpacing.md,
+                    end = YuukaSpacing.md,
+                ),
+        ) {
+            val isTranslating = translateState?.isTranslating == true
+            val pillText = when {
+                translateState == null ->
+                    stringResource(R.string.ai_translate_status_done_short)
+                translateState.phase == TranslatePhase.Pass1 ->
+                    stringResource(R.string.ai_translate_status_brief)
+                translateState.isTranslating && translateState.totalCount > 0 ->
+                    stringResource(
+                        R.string.ai_translate_status_translating,
+                        translateState.translatedCount,
+                        translateState.totalCount,
+                    )
+                translateState.isTranslating ->
+                    stringResource(R.string.ai_translate_status_translating_init)
+                translateState.totalCount > 0 ->
+                    stringResource(
+                        R.string.ai_translate_status_done,
+                        translateState.translatedCount,
+                        translateState.totalCount,
+                    )
+                else ->
+                    stringResource(R.string.ai_translate_status_done_short)
+            }
+            GlassCapsule(
+                tint = colors.glassStrong,
+                shadowElevation = 10.dp,
+                opticalSheen = true,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clickable(role = Role.Button) { activeTool = BrowserTool.Translate }
+                        .padding(
+                            start = YuukaSpacing.md,
+                            end = if (isTranslating) 4.dp else YuukaSpacing.md,
+                            top = 5.dp,
+                            bottom = 5.dp,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                ) {
+                    if (isTranslating) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(13.dp),
+                            strokeWidth = 1.8.dp,
+                            color = colors.accent,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = YuukaIcons.Check,
+                            contentDescription = null,
+                            tint = colors.success,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                    Text(
+                        text = pillText,
+                        color = colors.textPrimary,
+                        style = YuukaType.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (isTranslating) {
+                        GlassIconActionButton(
+                            icon = YuukaIcons.Close,
+                            contentDescription = stringResource(R.string.ai_translate_action_stop),
+                            onClick = actions.onTranslateStop,
+                            iconSize = 15.dp,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(30.dp),
+                        )
+                    }
                 }
             }
         }
@@ -760,11 +877,92 @@ private fun AddressRefresh(loading: Boolean, actions: BrowserWorkspaceActions) {
 }
 
 @Composable
+private fun BoxScope.AddressTranslateBar(translateState: TabTranslateState) {
+    val colors = LocalYuukaColors.current
+    val motion = LocalYuukaMotion.current
+    if (translateState.totalCount > 0) {
+        val fraction by animateFloatAsState(
+            targetValue = (translateState.translatedCount.toFloat() / translateState.totalCount).coerceIn(0.05f, 1f),
+            animationSpec = motion.effectsTween(220),
+            label = "address-translate-progress",
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = fraction
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                }
+                .height(2.dp)
+                .background(colors.accent),
+        )
+    } else {
+        val infinite = rememberInfiniteTransition(label = "address-translate-pulse")
+        val pulseAlpha by infinite.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 720),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "address-translate-alpha",
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .height(2.dp)
+                .graphicsLayer { alpha = pulseAlpha }
+                .background(colors.accent),
+        )
+    }
+}
+
+@Composable
+private fun SiteMenuButtonWithTranslateBadge(
+    translateState: TabTranslateState?,
+    buttonSize: Dp,
+    content: @Composable () -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    val dotColor = when {
+        translateState != null &&
+            translateState.phase == TranslatePhase.Ready &&
+            translateState.displayMode != TranslateDisplayMode.Original -> colors.accent
+        translateState?.phase == TranslatePhase.Error -> colors.danger
+        else -> null
+    }
+    Box(contentAlignment = Alignment.Center) {
+        content()
+        if (translateState?.isTranslating == true) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(buttonSize + 2.dp),
+                strokeWidth = 2.dp,
+                color = colors.accent,
+                trackColor = Color.Transparent,
+            )
+        } else if (dotColor != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = (-2).dp, y = 2.dp)
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+                    .border(1.5.dp, colors.canvas, CircleShape),
+            )
+        }
+    }
+}
+
+@Composable
 private fun PhoneTopAddressBar(
     state: BrowserWorkspaceState,
     actions: BrowserWorkspaceActions,
     onOpenOmnibox: () -> Unit,
     onOpenSite: () -> Unit,
+    translateState: TabTranslateState? = null,
 ) {
     val colors = LocalYuukaColors.current
     val motion = LocalYuukaMotion.current
@@ -834,17 +1032,26 @@ private fun PhoneTopAddressBar(
                     AddressRefresh(isLoading, actions)
                 }
 
-                if (isLoading) AddressLoadingBar(tab.progress, isIncognito)
+                if (isLoading) {
+                    AddressLoadingBar(tab.progress, isIncognito)
+                } else if (translateState != null && translateState.isTranslating) {
+                    AddressTranslateBar(translateState)
+                }
             }
         }
-        GlassCircleButton(
-            icon = YuukaIcons.MenuDots,
-            contentDescription = stringResource(R.string.browser_site_info_desc),
-            onClick = onOpenSite,
-            size = AddressBarHeight,
-            tint = capsuleTint,
-            shadowElevation = AddressBarShadow,
-        )
+        SiteMenuButtonWithTranslateBadge(
+            translateState = translateState,
+            buttonSize = AddressBarHeight,
+        ) {
+            GlassCircleButton(
+                icon = YuukaIcons.MenuDots,
+                contentDescription = stringResource(R.string.browser_site_info_desc),
+                onClick = onOpenSite,
+                size = AddressBarHeight,
+                tint = capsuleTint,
+                shadowElevation = AddressBarShadow,
+            )
+        }
     }
 }
 
@@ -930,6 +1137,7 @@ private fun TabletTopChrome(
     onOpenTabSwitcher: () -> Unit,
     onOpenSite: () -> Unit,
     onOpenMenu: () -> Unit,
+    translateState: TabTranslateState? = null,
 ) {
     val colors = LocalYuukaColors.current
     val motion = LocalYuukaMotion.current
@@ -1064,12 +1272,21 @@ private fun TabletTopChrome(
                         }
                         if (!isHome) AddressRefresh(isLoading, actions)
                     }
-                    if (isLoading) AddressLoadingBar(activeTab.progress, isIncognito)
+                    if (isLoading) {
+                        AddressLoadingBar(activeTab.progress, isIncognito)
+                    } else if (!isHome && translateState != null && translateState.isTranslating) {
+                        AddressTranslateBar(translateState)
+                    }
                 }
             }
             GlassCapsule(tint = barTint, shadowElevation = 4.dp) {
                 Row(Modifier.height(40.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    DockIconButton(YuukaIcons.MenuDots, stringResource(R.string.browser_site_info_desc), !isHome, onOpenSite)
+                    SiteMenuButtonWithTranslateBadge(
+                        translateState = if (isHome) null else translateState,
+                        buttonSize = 38.dp,
+                    ) {
+                        DockIconButton(YuukaIcons.MenuDots, stringResource(R.string.browser_site_info_desc), !isHome, onOpenSite)
+                    }
                     DockIconButton(YuukaIcons.Plus, stringResource(R.string.common_new_tab), true, {
                         actions.onCreateTab(null, isIncognito)
                     })

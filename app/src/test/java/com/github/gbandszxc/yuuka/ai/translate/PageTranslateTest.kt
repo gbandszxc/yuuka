@@ -639,6 +639,92 @@ class PageTranslateTest {
     }
 
     @Test
+    fun controllerStopTransitionsToPausedAndResumeContinues() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val firstApplied = CompletableDeferred<Unit>()
+            val resumeStarted = CompletableDeferred<Unit>()
+            var attempt = 0
+            var batchServed = 0
+            val transport = object : AiStreamTransport {
+                override suspend fun stream(
+                    profile: AiProviderProfile,
+                    sessionId: String,
+                    systemPrompt: String,
+                    tools: List<ToolSpec>,
+                    messages: List<AgentMessage>,
+                    options: AiRequestOptions,
+                    onEvent: suspend (StreamEvent) -> Unit,
+                ) {
+                    attempt++
+                    if (attempt == 1) {
+                        onEvent(StreamEvent.TextDelta("""{"id":"t1","text":"第一段"}""" + "\n"))
+                        firstApplied.await()
+                        delay(5_000L)
+                    } else {
+                        resumeStarted.complete(Unit)
+                        onEvent(StreamEvent.TextDelta("""{"id":"t2","text":"第二段"}""" + "\n"))
+                        onEvent(StreamEvent.Finished("stop"))
+                    }
+                }
+            }
+            val controller = PageTranslateController(
+                scope = scope,
+                profileForRole = { testProfile },
+                llmClient = transport,
+                evalJs = { _, script ->
+                    val tail = script.substringAfterLast("window.__yuukaTranslate.")
+                    when {
+                        tail.startsWith("scanBlocks(") -> JSONObject.quote("""{"total":2,"translated":0,"remaining":2}""")
+                        tail.startsWith("drainPriorityBatch(") -> {
+                            batchServed++
+                            when (batchServed) {
+                                1 -> JSONObject.quote("""{"total":2,"translated":0,"remaining":1,"items":[{"id":"t1","text":"One","hash":"h1","tagCount":0}]}""")
+                                2 -> JSONObject.quote("""{"total":2,"translated":1,"remaining":0,"items":[{"id":"t2","text":"Two","hash":"h2","tagCount":0}]}""")
+                                else -> JSONObject.quote("""{"total":2,"translated":2,"remaining":0,"items":[]}""")
+                            }
+                        }
+                        tail.startsWith("applyTranslations(") -> {
+                            if (batchServed == 1) {
+                                firstApplied.complete(Unit)
+                                JSONObject.quote("""{"applied":1,"total":2,"translated":1,"remaining":1}""")
+                            } else {
+                                JSONObject.quote("""{"applied":1,"total":2,"translated":2,"remaining":0}""")
+                            }
+                        }
+                        else -> JSONObject.quote("ok")
+                    }
+                },
+                isIncognitoProvider = { false },
+                tabUrlProvider = { "https://example.com" },
+                cacheGet = { emptyMap() },
+                cachePut = { },
+                glossaryGet = { emptyList() },
+                glossaryUpsert = { _, _, _ -> },
+                glossaryDelete = { },
+                pollIntervalMs = 20L,
+            )
+
+            controller.startOrResume("tab-p")
+            withTimeout(2_000L) { firstApplied.await() }
+            controller.stop("tab-p")
+
+            val paused = controller.tabStates.value.getValue("tab-p")
+            assertEquals(TranslatePhase.Paused, paused.phase)
+            assertEquals(false, paused.active)
+            assertEquals(1, paused.translatedCount)
+
+            controller.startOrResume("tab-p")
+            withTimeout(2_000L) { resumeStarted.await() }
+            awaitUntil { controller.tabStates.value["tab-p"]?.phase == TranslatePhase.Ready }
+            assertEquals(2, controller.tabStates.value.getValue("tab-p").translatedCount)
+            controller.clearAll()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun normalizeHostHandlesPrefixesAndNonWebSchemes() {
         assertEquals("example.com", PageTranslateCodec.normalizeHost("https://WWW.Example.COM/path?a=1#h"))
         assertEquals("", PageTranslateCodec.normalizeHost("about:blank"))

@@ -811,8 +811,8 @@ private fun YuukaRootHost(
                     onTranslateTargetLang = { lang ->
                         app.tabManager.activeTab?.id?.let { app.pageTranslateController.setTargetLang(it, lang) }
                     },
-                    onTranslateInput = {
-                        app.tabManager.activeTab?.id?.let { app.pageTranslateController.translateFocusedInput(it) }
+                    onTranslateStop = {
+                        app.tabManager.activeTab?.id?.let { app.pageTranslateController.stop(it) }
                     },
                     onTranslateAddGlossary = { source, target ->
                         app.tabManager.activeTab?.id?.let {
