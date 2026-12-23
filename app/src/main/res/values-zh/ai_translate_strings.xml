@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_translate_title">翻译</string>
+    <string name="ai_translate_mode_original">原文</string>
+    <string name="ai_translate_mode_bilingual">双语</string>
+    <string name="ai_translate_mode_translated">译文</string>
+    <string name="ai_translate_style_tint">淡底</string>
+    <string name="ai_translate_style_bar">侧边线</string>
+    <string name="ai_translate_style_underline">下划线</string>
+    <string name="ai_translate_lang_zh_cn">中文</string>
+    <string name="ai_translate_lang_en">English</string>
+    <string name="ai_translate_lang_ja">日本語</string>
+    <string name="ai_translate_lang_ko">한국어</string>
+    <string name="ai_translate_lang_fr">Français</string>
+    <string name="ai_translate_lang_de">Deutsch</string>
+    <string name="ai_translate_lang_es">Español</string>
+    <string name="ai_translate_phase_idle">未开始</string>
+    <string name="ai_translate_phase_pass1">分析语境</string>
+    <string name="ai_translate_phase_pass2">翻译中</string>
+    <string name="ai_translate_phase_ready">就绪</string>
+    <string name="ai_translate_phase_error">出错</string>
+    <string name="ai_translate_action_start">翻译</string>
+    <string name="ai_translate_action_retranslate">重译</string>
+    <string name="ai_translate_action_input">翻译输入框</string>
+    <string name="ai_translate_input_done">已替换</string>
+    <string name="ai_translate_input_missing">无输入框</string>
+    <string name="ai_translate_input_error">失败</string>
+    <string name="ai_translate_no_model">未配置 AI 模型</string>
+    <string name="ai_translate_configure_model">配置 AI 模型</string>
+    <string name="ai_translate_brief_title">语境与术语表</string>
+    <string name="ai_translate_keep_original">保留</string>
+    <string name="ai_translate_glossary_source">源术语</string>
+    <string name="ai_translate_glossary_target">译法</string>
+    <string name="ai_translate_usage_tokens">%1$s 词元</string>
+</resources>

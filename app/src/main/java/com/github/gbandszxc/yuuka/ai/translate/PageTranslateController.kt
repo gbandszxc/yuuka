@@ -1,0 +1,671 @@
+package com.github.gbandszxc.yuuka.ai.translate
+
+import com.github.gbandszxc.yuuka.ai.AgentMessage
+import com.github.gbandszxc.yuuka.ai.AiJsonExtractor
+import com.github.gbandszxc.yuuka.ai.AiModelRole
+import com.github.gbandszxc.yuuka.ai.AiProviderProfile
+import com.github.gbandszxc.yuuka.ai.AiRequestOptions
+import com.github.gbandszxc.yuuka.ai.AiStreamTransport
+import com.github.gbandszxc.yuuka.ai.AiUsage
+import com.github.gbandszxc.yuuka.ai.collectCompletion
+import com.github.gbandszxc.yuuka.browser.BrowserTabManager
+import com.github.gbandszxc.yuuka.data.db.TranslationCacheEntity
+import com.github.gbandszxc.yuuka.data.db.TranslationGlossaryEntity
+import com.github.gbandszxc.yuuka.data.repository.AiConfigStore
+import com.github.gbandszxc.yuuka.data.repository.YuukaRepository
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+class PageTranslateController internal constructor(
+    private val scope: CoroutineScope,
+    private val profileForRole: (AiModelRole) -> AiProviderProfile?,
+    private val llmClient: AiStreamTransport,
+    private val evalJs: suspend (tabId: String, script: String) -> String?,
+    private val isIncognitoProvider: (tabId: String) -> Boolean,
+    private val tabUrlProvider: (tabId: String) -> String?,
+    private val cacheGet: suspend (List<String>) -> Map<String, TranslationCacheEntity>,
+    private val cachePut: suspend (List<TranslationCacheEntity>) -> Unit,
+    private val glossaryGet: suspend (String) -> List<TranslationGlossaryEntity>,
+    private val glossaryUpsert: suspend (String, String, String) -> Unit,
+    private val glossaryDelete: suspend (String) -> Unit,
+    private val pollIntervalMs: Long,
+) {
+    constructor(
+        scope: CoroutineScope,
+        aiConfigs: AiConfigStore,
+        llmClient: AiStreamTransport,
+        evalJs: suspend (tabId: String, script: String) -> String?,
+        isIncognitoProvider: (tabId: String) -> Boolean,
+        tabUrlProvider: (tabId: String) -> String?,
+        cacheGet: suspend (List<String>) -> Map<String, TranslationCacheEntity>,
+        cachePut: suspend (List<TranslationCacheEntity>) -> Unit,
+        glossaryGet: suspend (String) -> List<TranslationGlossaryEntity>,
+        glossaryUpsert: suspend (String, String, String) -> Unit,
+        glossaryDelete: suspend (String) -> Unit,
+    ) : this(
+        scope = scope,
+        profileForRole = { role -> aiConfigs.states.value.profileFor(role) },
+        llmClient = llmClient,
+        evalJs = evalJs,
+        isIncognitoProvider = isIncognitoProvider,
+        tabUrlProvider = tabUrlProvider,
+        cacheGet = cacheGet,
+        cachePut = cachePut,
+        glossaryGet = glossaryGet,
+        glossaryUpsert = glossaryUpsert,
+        glossaryDelete = glossaryDelete,
+        pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
+    )
+
+    constructor(
+        scope: CoroutineScope,
+        aiConfigs: AiConfigStore,
+        llmClient: AiStreamTransport,
+        repository: YuukaRepository,
+        tabManager: BrowserTabManager,
+    ) : this(
+        scope = scope,
+        aiConfigs = aiConfigs,
+        llmClient = llmClient,
+        evalJs = { tabId, script -> tabManager.evaluateJs(tabId, script) },
+        isIncognitoProvider = { tabId ->
+            tabManager.tabs.value.firstOrNull { it.id == tabId }?.isIncognito == true
+        },
+        tabUrlProvider = { tabId ->
+            tabManager.tabs.value.firstOrNull { it.id == tabId }?.url
+        },
+        cacheGet = { keys -> repository.getTranslationCache(keys) },
+        cachePut = { entries -> repository.putTranslationCache(entries) },
+        glossaryGet = { domain -> repository.getGlossaryForDomain(domain) },
+        glossaryUpsert = { domain, source, target ->
+            repository.upsertGlossaryTerm(domain, source, target, caseSensitive = false)
+        },
+        glossaryDelete = { id -> repository.deleteGlossaryTerm(id) },
+    )
+
+    private data class CachedBrief(
+        val signature: String,
+        val brief: TranslationBrief,
+    )
+
+    private val _tabStates = MutableStateFlow<Map<String, TabTranslateState>>(emptyMap())
+    val tabStates: StateFlow<Map<String, TabTranslateState>> = _tabStates.asStateFlow()
+
+    private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val pass1Cache = ConcurrentHashMap<String, CachedBrief>()
+
+    fun startOrResume(tabId: String) {
+        startInternal(tabId, clearDomFirst = false)
+    }
+
+    private fun startInternal(tabId: String, clearDomFirst: Boolean) {
+        val current = ensureState(tabId)
+        val existingJob = activeJobs[tabId]
+        if (!clearDomFirst && existingJob?.isActive == true && current.active && current.phase != TranslatePhase.Error) {
+            return
+        }
+        val pass1Profile = profileForRole(AiModelRole.Smart) ?: profileForRole(AiModelRole.Default)
+        val pass2Profile = profileForRole(AiModelRole.Fast) ?: profileForRole(AiModelRole.Default)
+        if (pass1Profile == null || pass2Profile == null) {
+            if (clearDomFirst) {
+                activeJobs.remove(tabId)?.cancel()
+                scope.launch { evalJs(tabId, PageTranslateJs.clear()) }
+            }
+            updateState(tabId) {
+                it.copy(
+                    active = false,
+                    phase = TranslatePhase.Error,
+                    error = "No AI model configured",
+                )
+            }
+            return
+        }
+
+        val url = tabUrlProvider(tabId).orEmpty()
+        val host = PageTranslateCodec.normalizeHost(url)
+        val targetLang = current.targetLang
+        val displayMode = current.displayMode
+        val stylePreset = current.stylePreset
+
+        updateState(tabId) {
+            it.copy(
+                url = url,
+                host = host,
+                active = true,
+                phase = TranslatePhase.Pass1,
+                brief = if (clearDomFirst) null else it.brief,
+                translatedCount = if (clearDomFirst) 0 else it.translatedCount,
+                totalCount = if (clearDomFirst) 0 else it.totalCount,
+                error = null,
+            )
+        }
+
+        val job = scope.launch {
+            try {
+                if (clearDomFirst) {
+                    evalJs(tabId, PageTranslateJs.clear())
+                }
+                runTranslationLoop(
+                    tabId = tabId,
+                    url = url,
+                    host = host,
+                    targetLang = targetLang,
+                    initialDisplayMode = displayMode,
+                    initialStylePreset = stylePreset,
+                    pass1Profile = pass1Profile,
+                    pass2Profile = pass2Profile,
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                updateState(tabId) {
+                    it.copy(
+                        active = false,
+                        phase = TranslatePhase.Error,
+                        error = e.message?.take(200).orEmpty().ifBlank { "Translation failed" },
+                    )
+                }
+            } finally {
+                val myJob = coroutineContext[Job]
+                if (myJob != null) {
+                    activeJobs.remove(tabId, myJob)
+                }
+            }
+        }
+        activeJobs.put(tabId, job)?.cancel()
+    }
+
+    private suspend fun runTranslationLoop(
+        tabId: String,
+        url: String,
+        host: String,
+        targetLang: TranslateTargetLang,
+        initialDisplayMode: TranslateDisplayMode,
+        initialStylePreset: TranslateStylePreset,
+        pass1Profile: AiProviderProfile,
+        pass2Profile: AiProviderProfile,
+    ) {
+        val userGlossaryEntities = glossaryGet(host)
+        val userGlossaryMap = userGlossaryEntities.associate { it.sourceTerm to it.targetTerm }
+        val userGlossaryFp = PageTranslateCodec.glossaryFingerprint(userGlossaryMap)
+        val pass1Sig = "$url|${targetLang.code}|${pass1Profile.model}|$userGlossaryFp"
+
+        updateState(tabId) { it.copy(userGlossary = userGlossaryEntities) }
+
+        val cached = pass1Cache[tabId]?.takeIf { it.signature == pass1Sig }
+        val brief = if (cached != null) {
+            cached.brief.copy(glossary = PageTranslateCodec.mergeGlossary(cached.brief.glossary, userGlossaryMap))
+        } else {
+            val sampleRaw = evalJs(tabId, PageTranslateJs.collectPass1Sample())
+            val sampleJson = PageTranslateCodec.decodeJsString(sampleRaw)
+            if (sampleJson == null) {
+                updateState(tabId) {
+                    it.copy(active = false, phase = TranslatePhase.Error, error = "Page unavailable")
+                }
+                return
+            }
+            val (sysPrompt, userPrompt) = PageTranslateCodec.buildPass1Prompt(
+                sampleJson = sampleJson,
+                targetLang = targetLang,
+                userGlossary = userGlossaryMap,
+            )
+            val pass1Result = llmClient.collectCompletion(
+                profile = pass1Profile,
+                sessionId = "tr-p1-$tabId-${UUID.randomUUID().toString().take(8)}",
+                systemPrompt = sysPrompt,
+                messages = listOf(AgentMessage.User(id = "u-${UUID.randomUUID()}", text = userPrompt)),
+                options = TRANSLATE_REQUEST_OPTIONS,
+            )
+            addUsage(tabId, pass1Result.usage)
+            val parsed = PageTranslateCodec.parseBriefJson(pass1Result.text, userGlossaryMap)
+            pass1Cache[tabId] = CachedBrief(pass1Sig, parsed)
+            parsed
+        }
+
+        updateState(tabId) {
+            it.copy(brief = brief, phase = TranslatePhase.Pass2)
+        }
+
+        val scanRaw = evalJs(tabId, PageTranslateJs.scanBlocks(initialDisplayMode, initialStylePreset))
+        val scanObj = PageTranslateCodec.decodeJsObject(scanRaw)
+        if (scanObj == null) {
+            updateState(tabId) {
+                it.copy(active = false, phase = TranslatePhase.Error, error = "Page unavailable")
+            }
+            return
+        }
+        updateState(tabId) {
+            it.copy(
+                totalCount = scanObj.optInt("total", it.totalCount),
+                translatedCount = scanObj.optInt("translated", it.translatedCount),
+            )
+        }
+
+        while (coroutineContext.isActive) {
+            val latest = _tabStates.value[tabId] ?: return
+            if (!latest.active) return
+
+            val batchRaw = evalJs(tabId, PageTranslateJs.drainPriorityBatch(BATCH_MAX_BLOCKS, BATCH_MAX_CHARS))
+            val batchObj = PageTranslateCodec.decodeJsObject(batchRaw) ?: return
+            val total = batchObj.optInt("total", latest.totalCount)
+            val translated = batchObj.optInt("translated", latest.translatedCount)
+            val remaining = batchObj.optInt("remaining", 0)
+            val items = parseBatchItems(batchObj)
+
+            updateState(tabId) {
+                it.copy(totalCount = total, translatedCount = translated)
+            }
+
+            if (items.isEmpty()) {
+                if (remaining == 0) {
+                    updateState(tabId) {
+                        if (it.phase == TranslatePhase.Ready) it else it.copy(phase = TranslatePhase.Ready)
+                    }
+                }
+                delay(pollIntervalMs)
+                continue
+            }
+
+            updateState(tabId) {
+                if (it.phase == TranslatePhase.Pass2) it else it.copy(phase = TranslatePhase.Pass2)
+            }
+
+            val currentBrief = _tabStates.value[tabId]?.brief ?: brief
+            val glossaryFp = PageTranslateCodec.glossaryFingerprint(currentBrief.glossary)
+            val keyById = items.associate { item ->
+                item.id to PageTranslateCodec.cacheKey(
+                    sourceText = item.text,
+                    targetLang = targetLang.code,
+                    model = pass2Profile.model,
+                    glossaryFingerprint = glossaryFp,
+                )
+            }
+            val cacheHits = cacheGet(keyById.values.toList())
+            val hitPairs = ArrayList<Pair<String, String>>()
+            val misses = ArrayList<TranslateBlockItem>()
+
+            for (item in items) {
+                val entry = cacheHits[keyById[item.id]]
+                if (entry != null) {
+                    val sanitized = PageTranslateCodec.sanitizeInlinePlaceholderResult(entry.translatedText, item.tagCount)
+                    hitPairs.add(item.id to sanitized)
+                } else {
+                    misses.add(item)
+                }
+            }
+
+            if (hitPairs.isNotEmpty()) {
+                val live = _tabStates.value[tabId] ?: return
+                if (!live.active) return
+                val applyRaw = evalJs(
+                    tabId,
+                    PageTranslateJs.applyTranslations(hitPairs, live.displayMode, live.stylePreset),
+                )
+                PageTranslateCodec.decodeJsObject(applyRaw)?.let { obj ->
+                    updateState(tabId) {
+                        it.copy(
+                            totalCount = obj.optInt("total", it.totalCount),
+                            translatedCount = obj.optInt("translated", it.translatedCount),
+                        )
+                    }
+                }
+            }
+
+            if (misses.isNotEmpty()) {
+                val (sysPrompt, userPrompt) = PageTranslateCodec.buildPass2Prompt(
+                    brief = currentBrief,
+                    targetLang = targetLang,
+                    blocks = misses,
+                )
+                val pass2Result = llmClient.collectCompletion(
+                    profile = pass2Profile,
+                    sessionId = "tr-p2-$tabId-${UUID.randomUUID().toString().take(8)}",
+                    systemPrompt = sysPrompt,
+                    messages = listOf(AgentMessage.User(id = "u-${UUID.randomUUID()}", text = userPrompt)),
+                    options = TRANSLATE_REQUEST_OPTIONS,
+                )
+                addUsage(tabId, pass2Result.usage)
+
+                val missById = misses.associateBy { it.id }
+                val parsedMap = PageTranslateCodec.parsePass2Items(pass2Result.text, missById.keys)
+                val now = System.currentTimeMillis()
+                val applyPairs = ArrayList<Pair<String, String>>(parsedMap.size)
+                val cacheEntries = ArrayList<TranslationCacheEntity>(parsedMap.size)
+                val missingIds = ArrayList<String>()
+
+                for (item in misses) {
+                    val translatedText = parsedMap[item.id]
+                    if (translatedText == null) {
+                        missingIds.add(item.id)
+                        continue
+                    }
+                    val sanitized = PageTranslateCodec.sanitizeInlinePlaceholderResult(translatedText, item.tagCount)
+                    applyPairs.add(item.id to sanitized)
+                    cacheEntries.add(
+                        TranslationCacheEntity(
+                            cacheKey = requireNotNull(keyById[item.id]),
+                            sourceLang = currentBrief.detectedLang,
+                            targetLang = targetLang.code,
+                            translatedText = sanitized,
+                            updatedAt = now,
+                            lastAccessedAt = now,
+                        ),
+                    )
+                }
+
+                if (applyPairs.isNotEmpty()) {
+                    val live = _tabStates.value[tabId] ?: return
+                    if (!live.active) return
+                    val applyRaw = evalJs(
+                        tabId,
+                        PageTranslateJs.applyTranslations(applyPairs, live.displayMode, live.stylePreset),
+                    )
+                    PageTranslateCodec.decodeJsObject(applyRaw)?.let { obj ->
+                        updateState(tabId) {
+                            it.copy(
+                                totalCount = obj.optInt("total", it.totalCount),
+                                translatedCount = obj.optInt("translated", it.translatedCount),
+                            )
+                        }
+                    }
+                }
+
+                if (missingIds.isNotEmpty()) {
+                    evalJs(tabId, PageTranslateJs.skipIds(missingIds))
+                }
+
+                if (cacheEntries.isNotEmpty() && !isIncognitoProvider(tabId)) {
+                    cachePut(cacheEntries)
+                }
+            }
+        }
+    }
+
+    fun setDisplayMode(tabId: String, mode: TranslateDisplayMode) {
+        val updated = updateState(tabId) { it.copy(displayMode = mode) }
+        if (updated.active || updated.translatedCount > 0) {
+            scope.launch {
+                evalJs(tabId, PageTranslateJs.setDisplayMode(mode, updated.stylePreset))
+            }
+        }
+    }
+
+    fun setStylePreset(tabId: String, preset: TranslateStylePreset) {
+        val updated = updateState(tabId) { it.copy(stylePreset = preset) }
+        if (updated.active || updated.translatedCount > 0) {
+            scope.launch {
+                evalJs(tabId, PageTranslateJs.setDisplayMode(updated.displayMode, preset))
+            }
+        }
+    }
+
+    fun setTargetLang(tabId: String, lang: TranslateTargetLang) {
+        val current = ensureState(tabId)
+        if (current.targetLang == lang) return
+        val shouldRestart = current.active || current.phase == TranslatePhase.Ready || current.phase == TranslatePhase.Pass1 || current.phase == TranslatePhase.Pass2
+        updateState(tabId) {
+            it.copy(targetLang = lang, error = null)
+        }
+        if (shouldRestart) {
+            retranslate(tabId)
+        }
+    }
+
+    fun retranslate(tabId: String) {
+        pass1Cache.remove(tabId)
+        startInternal(tabId, clearDomFirst = true)
+    }
+
+    fun clearTab(tabId: String) {
+        activeJobs.remove(tabId)?.cancel()
+        pass1Cache.remove(tabId)
+        updateState(tabId) {
+            it.copy(
+                active = false,
+                phase = TranslatePhase.Idle,
+                brief = null,
+                translatedCount = 0,
+                totalCount = 0,
+                error = null,
+                lastInputStatus = null,
+            )
+        }
+        scope.launch {
+            evalJs(tabId, PageTranslateJs.clear())
+        }
+    }
+
+    fun translateFocusedInput(tabId: String, targetLang: TranslateTargetLang? = null) {
+        val state = ensureState(tabId)
+        if (state.inputTranslating) return
+        val profile = profileForRole(AiModelRole.Fast) ?: profileForRole(AiModelRole.Default)
+        if (profile == null) {
+            updateState(tabId) { it.copy(inputTranslating = false, lastInputStatus = INPUT_STATUS_ERROR) }
+            return
+        }
+        val lang = targetLang ?: state.targetLang
+        updateState(tabId) { it.copy(inputTranslating = true, lastInputStatus = null) }
+        scope.launch {
+            try {
+                val readObj = PageTranslateCodec.decodeJsObject(evalJs(tabId, PageTranslateJs.readActiveInput()))
+                val sourceText = if (readObj?.optBoolean("ok") == true) readObj.optString("text", "").trim() else ""
+                if (sourceText.isEmpty()) {
+                    updateState(tabId) { it.copy(inputTranslating = false, lastInputStatus = INPUT_STATUS_NO_INPUT) }
+                    return@launch
+                }
+                val glossaryJson = state.brief?.glossary?.takeIf { it.isNotEmpty() }?.let { JSONObject(it).toString() }
+                val systemPrompt = buildString {
+                    append("Translate the user text into natural ")
+                    append(lang.englishName)
+                    append(" (")
+                    append(lang.code)
+                    append("). Output only the translated text with no quotes, markdown fences, or explanations.")
+                    if (glossaryJson != null) {
+                        append(" Glossary: ")
+                        append(glossaryJson)
+                    }
+                }
+                val result = llmClient.collectCompletion(
+                    profile = profile,
+                    sessionId = "tr-in-$tabId-${UUID.randomUUID().toString().take(8)}",
+                    systemPrompt = systemPrompt,
+                    messages = listOf(AgentMessage.User(id = "u-${UUID.randomUUID()}", text = sourceText)),
+                    options = TRANSLATE_REQUEST_OPTIONS,
+                )
+                addUsage(tabId, result.usage)
+                val translated = AiJsonExtractor.stripThinkingAndFences(result.text).trim()
+                if (translated.isEmpty()) {
+                    updateState(tabId) { it.copy(inputTranslating = false, lastInputStatus = INPUT_STATUS_ERROR) }
+                    return@launch
+                }
+                val writeObj = PageTranslateCodec.decodeJsObject(evalJs(tabId, PageTranslateJs.writeActiveInput(translated)))
+                val ok = writeObj?.optBoolean("ok") == true
+                updateState(tabId) {
+                    it.copy(
+                        inputTranslating = false,
+                        lastInputStatus = if (ok) INPUT_STATUS_DONE else INPUT_STATUS_ERROR,
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                updateState(tabId) { it.copy(inputTranslating = false, lastInputStatus = INPUT_STATUS_ERROR) }
+            }
+        }
+    }
+
+    fun addGlossaryTerm(tabId: String, source: String, target: String) {
+        val cleanSource = source.trim()
+        val cleanTarget = target.trim()
+        if (cleanSource.isEmpty() || cleanTarget.isEmpty()) return
+        val state = ensureState(tabId)
+        val host = state.host.ifBlank { PageTranslateCodec.normalizeHost(tabUrlProvider(tabId).orEmpty()) }
+        scope.launch {
+            glossaryUpsert(host, cleanSource, cleanTarget)
+            refreshGlossaryState(tabId, host)
+        }
+    }
+
+    fun deleteGlossaryTerm(tabId: String, termId: String) {
+        val state = ensureState(tabId)
+        val host = state.host.ifBlank { PageTranslateCodec.normalizeHost(tabUrlProvider(tabId).orEmpty()) }
+        scope.launch {
+            glossaryDelete(termId)
+            refreshGlossaryState(tabId, host)
+        }
+    }
+
+    fun onTabUrlChanged(tabId: String, newUrl: String) {
+        val existing = _tabStates.value[tabId] ?: return
+        val prevBase = existing.url.substringBefore('#')
+        val nextBase = newUrl.substringBefore('#')
+        if (prevBase == nextBase) {
+            if (existing.url != newUrl) {
+                updateState(tabId) { it.copy(url = newUrl) }
+            }
+            return
+        }
+        activeJobs.remove(tabId)?.cancel()
+        pass1Cache.remove(tabId)
+        val nextHost = PageTranslateCodec.normalizeHost(newUrl)
+        updateState(tabId) {
+            it.copy(
+                url = newUrl,
+                host = nextHost,
+                active = false,
+                phase = TranslatePhase.Idle,
+                brief = null,
+                userGlossary = if (it.host == nextHost) it.userGlossary else emptyList(),
+                translatedCount = 0,
+                totalCount = 0,
+                error = null,
+                inputTranslating = false,
+                lastInputStatus = null,
+            )
+        }
+        scope.launch {
+            val entries = glossaryGet(nextHost)
+            updateState(tabId) { if (it.host == nextHost) it.copy(userGlossary = entries) else it }
+        }
+    }
+
+    fun removeTabs(tabIds: Set<String>) {
+        if (tabIds.isEmpty()) return
+        for (id in tabIds) {
+            activeJobs.remove(id)?.cancel()
+            pass1Cache.remove(id)
+        }
+        _tabStates.update { it - tabIds }
+    }
+
+    fun clearAll() {
+        val ids = (_tabStates.value.keys + activeJobs.keys + pass1Cache.keys).toSet()
+        for (id in ids) {
+            activeJobs.remove(id)?.cancel()
+            pass1Cache.remove(id)
+        }
+        _tabStates.value = emptyMap()
+    }
+
+    private suspend fun refreshGlossaryState(tabId: String, host: String) {
+        val entities = glossaryGet(host)
+        val map = entities.associate { it.sourceTerm to it.targetTerm }
+        updateState(tabId) { state ->
+            val updatedBrief = state.brief?.let { brief ->
+                brief.copy(glossary = PageTranslateCodec.mergeGlossary(brief.glossary, map))
+            }
+            state.copy(host = host, userGlossary = entities, brief = updatedBrief)
+        }
+        pass1Cache[tabId]?.let { cached ->
+            pass1Cache[tabId] = cached.copy(
+                brief = cached.brief.copy(glossary = PageTranslateCodec.mergeGlossary(cached.brief.glossary, map)),
+            )
+        }
+    }
+
+    private fun parseBatchItems(batchObj: JSONObject): List<TranslateBlockItem> {
+        val array = batchObj.optJSONArray("items") ?: return emptyList()
+        val items = ArrayList<TranslateBlockItem>(array.length())
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val id = obj.optString("id", "").trim()
+            val text = obj.optString("text", "")
+            val hash = obj.optString("hash", "")
+            val tagCount = obj.optInt("tagCount", 0)
+            if (id.isNotEmpty() && text.isNotEmpty()) {
+                items.add(TranslateBlockItem(id = id, text = text, hash = hash, tagCount = tagCount))
+            }
+        }
+        return items
+    }
+
+    private fun addUsage(tabId: String, delta: AiUsage?) {
+        if (delta == null) return
+        updateState(tabId) { it.copy(usage = (it.usage ?: AiUsage()) + delta) }
+    }
+
+    private fun ensureState(tabId: String): TabTranslateState {
+        var resolved: TabTranslateState? = null
+        _tabStates.update { map ->
+            val existing = map[tabId]
+            if (existing != null) {
+                resolved = existing
+                map
+            } else {
+                val url = tabUrlProvider(tabId).orEmpty()
+                val created = TabTranslateState(
+                    tabId = tabId,
+                    url = url,
+                    host = PageTranslateCodec.normalizeHost(url),
+                )
+                resolved = created
+                map + (tabId to created)
+            }
+        }
+        return requireNotNull(resolved)
+    }
+
+    private fun updateState(
+        tabId: String,
+        transform: (TabTranslateState) -> TabTranslateState,
+    ): TabTranslateState {
+        var result: TabTranslateState? = null
+        _tabStates.update { map ->
+            val current = map[tabId] ?: TabTranslateState(
+                tabId = tabId,
+                url = tabUrlProvider(tabId).orEmpty(),
+                host = PageTranslateCodec.normalizeHost(tabUrlProvider(tabId).orEmpty()),
+            )
+            val updated = transform(current)
+            result = updated
+            if (updated === current && tabId in map) map else map + (tabId to updated)
+        }
+        return requireNotNull(result)
+    }
+
+    companion object {
+        const val INPUT_STATUS_DONE = "done"
+        const val INPUT_STATUS_NO_INPUT = "no_input"
+        const val INPUT_STATUS_ERROR = "error"
+        private const val BATCH_MAX_BLOCKS = 12
+        private const val BATCH_MAX_CHARS = 3200
+        private const val DEFAULT_POLL_INTERVAL_MS = 500L
+        private val TRANSLATE_REQUEST_OPTIONS = AiRequestOptions(
+            temperature = 0.2,
+            enablePromptCache = false,
+            cacheKeyPrefix = null,
+        )
+    }
+}

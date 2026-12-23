@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_translate_title">Translate</string>
+    <string name="ai_translate_mode_original">Original</string>
+    <string name="ai_translate_mode_bilingual">Bilingual</string>
+    <string name="ai_translate_mode_translated">Translated</string>
+    <string name="ai_translate_style_tint">Tint</string>
+    <string name="ai_translate_style_bar">Left bar</string>
+    <string name="ai_translate_style_underline">Underline</string>
+    <string name="ai_translate_lang_zh_cn">中文</string>
+    <string name="ai_translate_lang_en">English</string>
+    <string name="ai_translate_lang_ja">日本語</string>
+    <string name="ai_translate_lang_ko">한국어</string>
+    <string name="ai_translate_lang_fr">Français</string>
+    <string name="ai_translate_lang_de">Deutsch</string>
+    <string name="ai_translate_lang_es">Español</string>
+    <string name="ai_translate_phase_idle">Idle</string>
+    <string name="ai_translate_phase_pass1">Pass 1</string>
+    <string name="ai_translate_phase_pass2">Pass 2</string>
+    <string name="ai_translate_phase_ready">Ready</string>
+    <string name="ai_translate_phase_error">Error</string>
+    <string name="ai_translate_action_start">Translate</string>
+    <string name="ai_translate_action_retranslate">Retranslate</string>
+    <string name="ai_translate_action_input">Translate input</string>
+    <string name="ai_translate_input_done">Replaced</string>
+    <string name="ai_translate_input_missing">No input</string>
+    <string name="ai_translate_input_error">Failed</string>
+    <string name="ai_translate_no_model">No AI model</string>
+    <string name="ai_translate_configure_model">Configure AI Model</string>
+    <string name="ai_translate_brief_title">Brief &amp; Glossary</string>
+    <string name="ai_translate_keep_original">Keep</string>
+    <string name="ai_translate_glossary_source">Source term</string>
+    <string name="ai_translate_glossary_target">Target term</string>
+    <string name="ai_translate_usage_tokens">%1$s tok</string>
+</resources>
