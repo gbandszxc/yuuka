@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.github.gbandszxc.yuuka.R
+import com.github.gbandszxc.yuuka.ai.translate.TabTranslateState
 import com.github.gbandszxc.yuuka.browser.BrowserTabState
 import com.github.gbandszxc.yuuka.browser.WebJsDialogRequest
 import com.github.gbandszxc.yuuka.browser.WebJsDialogType
@@ -155,6 +156,10 @@ fun BrowserWorkspace(
     var activeTool by remember { mutableStateOf<BrowserTool?>(null) }
     val devToolsProgress = remember { Animatable(0f) }
     val mediaSnifferProgress = remember { Animatable(0f) }
+    val translateProgress = remember { Animatable(0f) }
+    val summaryProgress = remember { Animatable(0f) }
+    val autofillProgress = remember { Animatable(0f) }
+    val aiUserscriptProgress = remember { Animatable(0f) }
     var elementPickerActive by remember { mutableStateOf(false) }
     var pickerReturnPanel by remember { mutableStateOf(DevToolsPanel.Elements) }
     var pickedElementJson by remember { mutableStateOf<String?>(null) }
@@ -183,6 +188,16 @@ fun BrowserWorkspace(
             actions.onConsumePickedElement()
             activeTool = BrowserTool.DevTools(pickerReturnPanel)
         }
+    }
+
+    LaunchedEffect(state.pendingBrowserTool?.first) {
+        val pending = state.pendingBrowserTool ?: return@LaunchedEffect
+        val (token, tool) = pending
+        actions.onConsumePendingBrowserTool(token)
+        if (tool is BrowserTool.AiUserscript && tool.repairScriptId != null) {
+            actions.onAiUserscriptOpenForRepair(tool.repairScriptId)
+        }
+        activeTool = tool
     }
 
     val dialogModalOpen = siteVisible ||
@@ -251,6 +266,8 @@ fun BrowserWorkspace(
                             maxOf(menuSheetProgress.value, tabSwitcherProgress.value),
                             maxOf(omniboxProgress.value, readerProgress.value),
                             maxOf(devToolsProgress.value, mediaSnifferProgress.value),
+                            maxOf(translateProgress.value, summaryProgress.value),
+                            maxOf(autofillProgress.value, aiUserscriptProgress.value),
                         ).coerceIn(0f, 1f)
                     }
                 },
@@ -451,6 +468,18 @@ fun BrowserWorkspace(
             },
             onOpenDevTools = { activeTool = BrowserTool.DevTools() },
             onOpenMediaSniffer = { activeTool = BrowserTool.MediaSniffer },
+            onOpenTranslate = { activeTool = BrowserTool.Translate },
+            onOpenSummary = {
+                activeTool = BrowserTool.PageSummary
+                if (state.tabSummaryState == null ||
+                    state.tabSummaryState.url != activeTab?.url.orEmpty() ||
+                    state.tabSummaryState.summaryMarkdown.isBlank() && !state.tabSummaryState.isStreaming
+                ) {
+                    actions.onSummaryGenerate(false)
+                }
+            },
+            onOpenAutofill = { activeTool = BrowserTool.Autofill },
+            onOpenAiUserscript = { activeTool = BrowserTool.AiUserscript() },
             onOpenHomeCustomize = actions.onEditHome,
             onOpenClearData = { clearDataVisible = true },
         )
@@ -460,6 +489,15 @@ fun BrowserWorkspace(
             progress = readerProgress,
             loading = readerLoading,
             article = readerArticle,
+            summaryState = state.tabSummaryState,
+            hasConfiguredAiModel = state.aiConfigState.activeProfile != null,
+            onSummarize = { actions.onSummaryGenerate(false) },
+            onCancelSummary = actions.onSummaryCancel,
+            onOpenFullSummary = {
+                readerVisible = false
+                activeTool = BrowserTool.PageSummary
+            },
+            onOpenAiModels = { actions.onOpenRoute(AppRoute.AiModels) },
             onDismiss = { readerVisible = false },
         )
 
@@ -485,6 +523,95 @@ fun BrowserWorkspace(
             progress = mediaSnifferProgress,
             state = state,
             actions = actions,
+            onDismiss = { activeTool = null },
+        )
+
+        val translateContext = LocalContext.current
+        TranslateSheet(
+            visible = activeTool == BrowserTool.Translate,
+            progress = translateProgress,
+            isCompactWidth = state.isCompactWidth,
+            isRouteInteractive = state.isRouteInteractive,
+            hasAiProfile = state.aiConfigState.activeProfile != null,
+            state = state.tabTranslateState ?: TabTranslateState(tabId = activeTab?.id.orEmpty(), url = activeTab?.url.orEmpty()),
+            onStartOrResume = actions.onTranslateStartOrResume,
+            onRetranslate = actions.onTranslateRetranslate,
+            onClear = actions.onTranslateClear,
+            onSelectDisplayMode = actions.onTranslateDisplayMode,
+            onSelectStylePreset = actions.onTranslateStylePreset,
+            onSelectTargetLang = actions.onTranslateTargetLang,
+            onTranslateInput = actions.onTranslateInput,
+            onAddGlossaryTerm = actions.onTranslateAddGlossary,
+            onDeleteGlossaryTerm = actions.onTranslateDeleteGlossary,
+            onOpenAiModels = { actions.onOpenRoute(AppRoute.AiModels) },
+            onDismiss = { activeTool = null },
+        )
+
+        PageSummarySheet(
+            visible = activeTool == BrowserTool.PageSummary,
+            progress = summaryProgress,
+            state = state.tabSummaryState,
+            hasConfiguredModel = state.aiConfigState.activeProfile != null,
+            isRouteInteractive = state.isRouteInteractive,
+            onSelectMode = actions.onSummarySelectMode,
+            onGenerate = { actions.onSummaryGenerate(true) },
+            onCancel = actions.onSummaryCancel,
+            onCopy = { text ->
+                copyToClipboard(translateContext, text)
+                actions.onShowToast(translateContext.getString(R.string.devtools_ai_copied))
+            },
+            onJumpToCitation = { anchorId ->
+                actions.onSummaryJumpCitation(anchorId)
+                activeTool = null
+            },
+            onAskFollowUp = actions.onSummaryAskFollowUp,
+            onOpenAiModels = { actions.onOpenRoute(AppRoute.AiModels) },
+            onOpenLink = { url ->
+                activeTool = null
+                actions.onOpenUrlInNewTab(url)
+            },
+            onDismiss = { activeTool = null },
+        )
+
+        AutofillSheet(
+            visible = activeTool == BrowserTool.Autofill,
+            progress = autofillProgress,
+            isRouteInteractive = state.isRouteInteractive,
+            isCompactWidth = state.isCompactWidth,
+            state = state.tabAutofillState,
+            aiState = state.aiConfigState,
+            profileState = state.profileVaultState,
+            onSelectProfile = actions.onAutofillSelectProfile,
+            onSetPrivacyMode = actions.onAutofillPrivacyMode,
+            onScan = actions.onAutofillScan,
+            onToggleProposal = actions.onAutofillToggleProposal,
+            onUpdateProposalValue = actions.onAutofillUpdateProposal,
+            onApplySelected = actions.onAutofillApplySelected,
+            onOpenProfiles = { actions.onOpenRoute(AppRoute.AutofillProfiles) },
+            onOpenAiModels = { actions.onOpenRoute(AppRoute.AiModels) },
+            onDismiss = { activeTool = null },
+        )
+
+        AiUserscriptSheet(
+            visible = activeTool is BrowserTool.AiUserscript,
+            progress = aiUserscriptProgress,
+            isCompactWidth = state.isCompactWidth,
+            isRouteInteractive = state.isRouteInteractive,
+            tabId = activeTab?.id.orEmpty(),
+            pageUrl = activeTab?.url.orEmpty(),
+            aiConfigState = state.aiConfigState,
+            tabState = state.tabAiUserscriptState,
+            installedScripts = state.installedUserscripts,
+            onModeChange = actions.onAiUserscriptMode,
+            onPromptChange = actions.onAiUserscriptPrompt,
+            onSelectRepairScript = actions.onAiUserscriptSelectRepair,
+            onEditableCodeChange = actions.onAiUserscriptEditableCode,
+            onGenerate = actions.onAiUserscriptGenerate,
+            onCancel = actions.onAiUserscriptCancel,
+            onPreview = actions.onAiUserscriptPreview,
+            onInstall = actions.onAiUserscriptInstall,
+            onClearDraft = actions.onAiUserscriptClearDraft,
+            onOpenAiModels = { actions.onOpenRoute(AppRoute.AiModels) },
             onDismiss = { activeTool = null },
         )
 

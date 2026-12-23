@@ -107,6 +107,8 @@ fun UserscriptsScreen(
     onDeleteScript: suspend (scriptId: String) -> Unit,
     onShowToast: (String) -> Unit,
     onBack: () -> Unit,
+    onOpenAiCreate: (() -> Unit)? = null,
+    onOpenAiRepair: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -186,6 +188,13 @@ fun UserscriptsScreen(
                         },
                         color = if (scripts.isNotEmpty() && !isCheckingAll) colors.accent else colors.textMuted,
                         style = YuukaType.label,
+                    )
+                }
+                if (onOpenAiCreate != null) {
+                    GlassCircleButton(
+                        icon = YuukaIcons.Ai,
+                        contentDescription = stringResource(R.string.userscript_ai_create),
+                        onClick = onOpenAiCreate,
                     )
                 }
                 GlassCircleButton(
@@ -307,6 +316,13 @@ fun UserscriptsScreen(
                             label = stringResource(R.string.common_edit),
                             onClick = { editingScript = script },
                         )
+                        if (onOpenAiRepair != null) {
+                            ScriptActionChip(
+                                icon = YuukaIcons.Ai,
+                                label = stringResource(R.string.userscript_ai_repair),
+                                onClick = { onOpenAiRepair(script.id) },
+                            )
+                        }
                         remember(meta, localeTag) { meta.introductionUrl(localeTag) }?.let { source ->
                             ScriptActionChip(
                                 icon = YuukaIcons.Globe,

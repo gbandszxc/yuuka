@@ -965,4 +965,14 @@
     <string name="help_faq_ai_devtools_answer">Open Settings → Scripts &amp; Extensions → AI Models, pick a preset (DeepSeek, OpenCode Go OpenAI/Anthropic using official https://opencode.ai/inference/go/... endpoints, OpenAI Responses/Chat, Anthropic, OpenRouter, Gemini, or Custom), and enter your API key. Optional extra JSON params (e.g. {\"temperature\": 0.2} or thinking/reasoning fields) merge into requests without breaking streaming.\nThe AI tab retrieves DOM trees, source slices, console logs, and network bodies on demand instead of dumping full HTML. Static system prompts and protocol cache breakpoints maximize prefix cache hits.\nRead-only tools and highlighting run automatically, while eval_js asks for confirmation by default (per call or auto-allow for the session). Chat history stays in memory per tab only.</string>
     <string name="help_faq_ai_sync_question">How are AI API keys stored and synced?</string>
     <string name="help_faq_ai_sync_answer">Locally, every model profile and API key is encrypted with Android Keystore AES-256-GCM.\nIn Account &amp; Sync, open WebDAV server, select AI API keys under Items to sync, then save and tap Sync now. Turning it off also stops automatic uploads when you edit models and keeps existing cloud keys.\nWhen syncing via WebDAV, keys are stored separately in an end-to-end encrypted vault (vaults/&lt;accountId&gt;.ai.json, PBKDF2-HMAC-SHA256 600k + AES-256-GCM) and never included in plain settings snapshots.\nIf Yuuka Password Vault is already unlocked, sync reuses its master key automatically without turning on browser password autofill. Otherwise, you can set an independent sync password. Local encrypted exports include the AI key vault when password protection is enabled.</string>
+    <string name="menu_ai_translate">Translate</string>
+    <string name="menu_ai_summary">Summarize</string>
+    <string name="menu_ai_autofill">Autofill</string>
+    <string name="menu_ai_userscript">AI Script</string>
+    <string name="settings_autofill_profiles">Autofill Profiles</string>
+    <string name="settings_autofill_profiles_count">%1$d saved</string>
+    <string name="userscript_ai_create">AI Generate</string>
+    <string name="userscript_ai_repair">AI Repair</string>
+    <string name="userscript_ai_open_page_first">Open a webpage first</string>
+    <string name="reader_ai_summary_desc">AI summary</string>
 </resources>

@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.gbandszxc.yuuka.R
+import com.github.gbandszxc.yuuka.ai.summary.TabSummaryState
 import com.github.gbandszxc.yuuka.plugin.ReaderArticle
 import com.github.gbandszxc.yuuka.ui.components.GlassAnchoredOverlay
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
@@ -91,6 +92,12 @@ fun ReaderOverlay(
     progress: Animatable<Float, AnimationVector1D>,
     loading: Boolean,
     article: ReaderArticle?,
+    summaryState: TabSummaryState? = null,
+    hasConfiguredAiModel: Boolean = false,
+    onSummarize: () -> Unit = {},
+    onCancelSummary: () -> Unit = {},
+    onOpenFullSummary: () -> Unit = {},
+    onOpenAiModels: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val colors = LocalYuukaColors.current
@@ -203,6 +210,18 @@ fun ReaderOverlay(
                                         Spacer(Modifier.height(YuukaSpacing.md))
                                     }
                                     HorizontalDivider(color = paperTheme.divider, thickness = 0.75.dp)
+                                    Spacer(Modifier.height(YuukaSpacing.md))
+                                    ReaderSummaryCard(
+                                        state = summaryState,
+                                        hasConfiguredModel = hasConfiguredAiModel,
+                                        onGenerate = onSummarize,
+                                        onCancel = onCancelSummary,
+                                        onOpenFullSheet = onOpenFullSummary,
+                                        onOpenAiModels = onOpenAiModels,
+                                        paperTextPrimary = paperTheme.textPrimary,
+                                        paperTextSecondary = paperTheme.textSecondary,
+                                        paperDivider = paperTheme.divider,
+                                    )
                                     Spacer(Modifier.height(YuukaSpacing.xl))
                                 }
                             }
@@ -243,6 +262,12 @@ fun ReaderOverlay(
                     horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    GlassCircleButton(
+                        icon = YuukaIcons.Ai,
+                        contentDescription = stringResource(R.string.reader_ai_summary_desc),
+                        onClick = onOpenFullSummary,
+                        size = 42.dp,
+                    )
                     GlassCapsule(
                         tint = colors.glassStrong,
                         shadowElevation = 10.dp,

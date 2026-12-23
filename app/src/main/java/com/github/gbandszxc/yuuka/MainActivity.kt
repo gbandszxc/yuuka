@@ -55,6 +55,7 @@ import com.github.gbandszxc.yuuka.data.repository.UserProfile
 import com.github.gbandszxc.yuuka.data.repository.WallpaperSlot
 import com.github.gbandszxc.yuuka.i18n.currentUserscriptLocaleTag
 import com.github.gbandszxc.yuuka.ui.AppRoute
+import com.github.gbandszxc.yuuka.ui.BrowserTool
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
 import com.github.gbandszxc.yuuka.ui.RouteLayerHost
@@ -69,6 +70,7 @@ import com.github.gbandszxc.yuuka.ui.components.GlassToastPill
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.rememberAppUpdateChecker
 import com.github.gbandszxc.yuuka.ui.screens.AiModelsScreen
+import com.github.gbandszxc.yuuka.ui.screens.AutofillProfilesScreen
 import com.github.gbandszxc.yuuka.ui.screens.BookmarkEditor
 import com.github.gbandszxc.yuuka.ui.screens.BookmarksScreen
 import com.github.gbandszxc.yuuka.ui.screens.DownloadsScreen
@@ -381,7 +383,13 @@ private fun YuukaRootHost(
     val devToolsLogs by app.tabManager.devtoolsLogs.collectAsStateWithLifecycle()
     val devToolsNetworkByTab by app.tabManager.devtoolsNetworkByTab.collectAsStateWithLifecycle()
     val aiConfigState by app.repository.aiConfigs.states.collectAsStateWithLifecycle()
+    val profileVaultState by app.repository.profileVault.states.collectAsStateWithLifecycle()
     val aiTabStates by app.devToolsAgentController.tabStates.collectAsStateWithLifecycle()
+    val translateTabStates by app.pageTranslateController.tabStates.collectAsStateWithLifecycle()
+    val summaryTabStates by app.pageSummaryController.tabStates.collectAsStateWithLifecycle()
+    val autofillTabStates by app.smartAutofillController.tabStates.collectAsStateWithLifecycle()
+    val aiUserscriptTabStates by app.aiUserscriptAgent.tabStates.collectAsStateWithLifecycle()
+    var pendingBrowserTool by remember { mutableStateOf<Pair<Long, BrowserTool>?>(null) }
     val pickedElement by app.tabManager.pickedElement.collectAsStateWithLifecycle()
     val canReopenClosedTab by app.tabManager.canReopenClosedTab.collectAsStateWithLifecycle()
     val pendingLinkContext by app.pendingLinkContext.collectAsStateWithLifecycle()
@@ -565,6 +573,13 @@ private fun YuukaRootHost(
                 devToolsNetwork = devToolsNetwork,
                 aiConfigState = aiConfigState,
                 devToolsAiTabState = activeTab?.id?.let { aiTabStates[it] },
+                tabTranslateState = activeTab?.id?.let { translateTabStates[it] },
+                tabSummaryState = activeTab?.id?.let { summaryTabStates[it] },
+                tabAutofillState = activeTab?.id?.let { autofillTabStates[it] },
+                tabAiUserscriptState = activeTab?.id?.let { aiUserscriptTabStates[it] },
+                profileVaultState = profileVaultState,
+                installedUserscripts = allUserscripts,
+                pendingBrowserTool = pendingBrowserTool,
                 isRouteInteractive = !navigator.canPop,
                 pickedElement = pickedElement,
                 canReopenClosedTab = canReopenClosedTab,
@@ -768,6 +783,109 @@ private fun YuukaRootHost(
                             app.devToolsAgentController.deleteSession(it, sessionId)
                         }
                     },
+                    onTranslateStartOrResume = {
+                        app.tabManager.activeTab?.id?.let { app.pageTranslateController.startOrResume(it) }
+                    },
+                    onTranslateRetranslate = {
+                        app.tabManager.activeTab?.id?.let { app.pageTranslateController.retranslate(it) }
+                    },
+                    onTranslateClear = {
+                        app.tabManager.activeTab?.id?.let { app.pageTranslateController.clearTab(it) }
+                    },
+                    onTranslateDisplayMode = { mode ->
+                        app.tabManager.activeTab?.id?.let { app.pageTranslateController.setDisplayMode(it, mode) }
+                    },
+                    onTranslateStylePreset = { preset ->
+                        app.tabManager.activeTab?.id?.let { app.pageTranslateController.setStylePreset(it, preset) }
+                    },
+                    onTranslateTargetLang = { lang ->
+                        app.tabManager.activeTab?.id?.let { app.pageTranslateController.setTargetLang(it, lang) }
+                    },
+                    onTranslateInput = {
+                        app.tabManager.activeTab?.id?.let { app.pageTranslateController.translateFocusedInput(it) }
+                    },
+                    onTranslateAddGlossary = { source, target ->
+                        app.tabManager.activeTab?.id?.let {
+                            app.pageTranslateController.addGlossaryTerm(it, source, target)
+                        }
+                    },
+                    onTranslateDeleteGlossary = { termId ->
+                        app.tabManager.activeTab?.id?.let {
+                            app.pageTranslateController.deleteGlossaryTerm(it, termId)
+                        }
+                    },
+                    onSummarySelectMode = { mode ->
+                        app.tabManager.activeTab?.id?.let { app.pageSummaryController.summarize(it, mode = mode) }
+                    },
+                    onSummaryGenerate = { forceRefresh ->
+                        app.tabManager.activeTab?.id?.let {
+                            app.pageSummaryController.summarize(it, forceRefresh = forceRefresh)
+                        }
+                    },
+                    onSummaryCancel = {
+                        app.tabManager.activeTab?.id?.let { app.pageSummaryController.cancel(it) }
+                    },
+                    onSummaryJumpCitation = { anchorId ->
+                        val tabId = app.tabManager.activeTab?.id ?: return@BrowserWorkspaceActions
+                        scope.launch { app.pageSummaryController.jumpToCitation(tabId, anchorId) }
+                    },
+                    onSummaryAskFollowUp = { question ->
+                        app.tabManager.activeTab?.id?.let { app.pageSummaryController.askFollowUp(it, question) }
+                    },
+                    onAutofillSelectProfile = { profileId ->
+                        app.tabManager.activeTab?.id?.let { app.smartAutofillController.selectProfile(it, profileId) }
+                    },
+                    onAutofillPrivacyMode = { mode ->
+                        app.tabManager.activeTab?.id?.let { app.smartAutofillController.setPrivacyMode(it, mode) }
+                    },
+                    onAutofillScan = {
+                        app.tabManager.activeTab?.id?.let { app.smartAutofillController.scanAndMatch(it) }
+                    },
+                    onAutofillToggleProposal = { fieldId ->
+                        app.tabManager.activeTab?.id?.let { app.smartAutofillController.toggleProposal(it, fieldId) }
+                    },
+                    onAutofillUpdateProposal = { fieldId, value ->
+                        app.tabManager.activeTab?.id?.let {
+                            app.smartAutofillController.updateProposalValue(it, fieldId, value)
+                        }
+                    },
+                    onAutofillApplySelected = {
+                        app.tabManager.activeTab?.id?.let { app.smartAutofillController.applySelected(it) }
+                    },
+                    onAiUserscriptMode = { mode ->
+                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.setMode(it, mode) }
+                    },
+                    onAiUserscriptPrompt = { prompt ->
+                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.setPrompt(it, prompt) }
+                    },
+                    onAiUserscriptSelectRepair = { scriptId ->
+                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.selectRepairScript(it, scriptId) }
+                    },
+                    onAiUserscriptOpenForRepair = { scriptId ->
+                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.openForRepair(it, scriptId) }
+                    },
+                    onAiUserscriptEditableCode = { code ->
+                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.updateEditableCode(it, code) }
+                    },
+                    onAiUserscriptGenerate = {
+                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.generate(it) }
+                    },
+                    onAiUserscriptCancel = {
+                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.cancel(it) }
+                    },
+                    onAiUserscriptPreview = {
+                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.previewOnPage(it) }
+                    },
+                    onAiUserscriptInstall = {
+                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.installDraft(it) }
+                    },
+                    onAiUserscriptClearDraft = {
+                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.clearDraft(it) }
+                    },
+                    onConsumePendingBrowserTool = { token ->
+                        if (pendingBrowserTool?.first == token) pendingBrowserTool = null
+                    },
+                    onOpenUrlInNewTab = { url -> openUrlInBrowser(url, newTab = true) },
                     onDownloadMedia = { url, title ->
                         app.notifications.requestPermission?.invoke()
                         app.downloadCoordinator.enqueueDownload(
@@ -820,6 +938,7 @@ private fun YuukaRootHost(
                     scriptUpdates = pendingUpdates.size,
                     enabledPluginsCount = pluginStates.values.count { it.enabled },
                     aiModelBadge = aiConfigState.activeProfile?.let { it.name.ifBlank { it.model } },
+                    autofillProfileCount = profileVaultState.profiles.size,
                     backups = app.repository.backups,
                     notificationSettings = {
                         val access by app.repository.notificationAccess.collectAsStateWithLifecycle()
@@ -950,6 +1069,22 @@ private fun YuukaRootHost(
                         },
                         onShowToast = { app.showToast(it) },
                         onBack = { navigator.popIfTop(entry.id) },
+                        onOpenAiCreate = {
+                            if (activeTab?.isHome != false) {
+                                app.showToast(app.getString(R.string.userscript_ai_open_page_first))
+                            } else {
+                                pendingBrowserTool = System.nanoTime() to BrowserTool.AiUserscript()
+                                navigator.resetToBrowser(animate = true)
+                            }
+                        },
+                        onOpenAiRepair = { scriptId ->
+                            if (activeTab?.isHome != false) {
+                                app.showToast(app.getString(R.string.userscript_ai_open_page_first))
+                            } else {
+                                pendingBrowserTool = System.nanoTime() to BrowserTool.AiUserscript(scriptId)
+                                navigator.resetToBrowser(animate = true)
+                            }
+                        },
                     )
 
                     AppRoute.Plugins, AppRoute.AdBlock -> PluginsScreen(
@@ -971,6 +1106,16 @@ private fun YuukaRootHost(
                         aiConfigs = app.repository.aiConfigs,
                         llmClient = app.aiLlmClient,
                         aiSyncEnabled = webDavSummary?.syncAiVault == true,
+                        onOpenSyncSettings = {
+                            navigator.push(AppRoute.ProfileSync, RouteTransitionStyle.Settings)
+                        },
+                        onShowToast = { app.showToast(it) },
+                        onBack = { navigator.popIfTop(entry.id) },
+                    )
+
+                    AppRoute.AutofillProfiles -> AutofillProfilesScreen(
+                        profileVault = app.repository.profileVault,
+                        profileSyncEnabled = webDavSummary?.syncProfileVault == true,
                         onOpenSyncSettings = {
                             navigator.push(AppRoute.ProfileSync, RouteTransitionStyle.Settings)
                         },

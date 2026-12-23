@@ -16,6 +16,10 @@ import androidx.webkit.WebViewFeature
 import androidx.work.await
 import com.github.gbandszxc.yuuka.ai.DevToolsAgentController
 import com.github.gbandszxc.yuuka.ai.OkHttpAiLlmClient
+import com.github.gbandszxc.yuuka.ai.autofill.SmartAutofillController
+import com.github.gbandszxc.yuuka.ai.summary.PageSummaryController
+import com.github.gbandszxc.yuuka.ai.translate.PageTranslateController
+import com.github.gbandszxc.yuuka.ai.userscript.AiUserscriptAgent
 import com.github.gbandszxc.yuuka.browser.BrowserTabHostCallbacks
 import com.github.gbandszxc.yuuka.browser.BrowserTabManager
 import com.github.gbandszxc.yuuka.browser.DownloadCoordinator
@@ -109,6 +113,14 @@ class YuukaApp : Application() {
     val aiLlmClient by lazy { OkHttpAiLlmClient() }
     lateinit var devToolsAgentController: DevToolsAgentController
         private set
+    lateinit var pageTranslateController: PageTranslateController
+        private set
+    lateinit var pageSummaryController: PageSummaryController
+        private set
+    lateinit var smartAutofillController: SmartAutofillController
+        private set
+    lateinit var aiUserscriptAgent: AiUserscriptAgent
+        private set
 
     @Volatile
     private var enabledUserscriptsCache: List<UserscriptSummary> = emptyList()
@@ -135,6 +147,7 @@ class YuukaApp : Application() {
     private var fileChooserHandler: ((ValueCallback<Array<Uri>>?, WebChromeClient.FileChooserParams?) -> Unit)? = null
     private var toastJob: Job? = null
     private var previousTabIds: Set<String> = emptySet()
+    private var previousTabUrls: Map<String, String> = emptyMap()
 
     override fun onCreate() {
         super.onCreate()
@@ -489,6 +502,42 @@ class YuukaApp : Application() {
                     .map { it.metadata.displayName(locale) }
             },
         )
+        pageTranslateController = PageTranslateController(
+            scope = appScope,
+            aiConfigs = repository.aiConfigs,
+            llmClient = aiLlmClient,
+            repository = repository,
+            tabManager = tabManager,
+        )
+        pageSummaryController = PageSummaryController(
+            scope = appScope,
+            aiConfigs = repository.aiConfigs,
+            llmClient = aiLlmClient,
+            tabManager = tabManager,
+            languageTagProvider = { AppLocale.activeLocale(this@YuukaApp).toLanguageTag() },
+        )
+        smartAutofillController = SmartAutofillController(
+            scope = appScope,
+            aiConfigs = repository.aiConfigs,
+            profileVault = repository.profileVault,
+            llmClient = aiLlmClient,
+            tabManager = tabManager,
+        )
+        aiUserscriptAgent = AiUserscriptAgent(
+            scope = appScope,
+            aiConfigs = repository.aiConfigs,
+            llmClient = aiLlmClient,
+            repository = repository,
+            tabManager = tabManager,
+            pluginHost = pluginHost,
+            userscriptInstaller = userscriptInstaller,
+            matchedUserscriptNamesProvider = { url ->
+                val locale = AppLocale.userscriptLocaleTag(AppLocale.activeLocale(this@YuukaApp))
+                enabledUserscriptsCache
+                    .filter { UserscriptUrlMatcher.matches(it.metadata, url) }
+                    .map { it.metadata.displayName(locale) }
+            },
+        )
         appScope.launch(Dispatchers.Main) {
             repository.notificationAccess.collect {
                 notifications.clearSources(it)
@@ -505,6 +554,10 @@ class YuukaApp : Application() {
             }
         }
 
+        appScope.launch {
+            repository.awaitInitialized()
+            repository.profileVault.states.collect { }
+        }
         appScope.launch {
             repository.awaitInitialized()
             repository.passwords.states.collect { state ->
@@ -583,6 +636,10 @@ class YuukaApp : Application() {
                 if (nextId != lastAccountId) {
                     lastAccountId = nextId
                     devToolsAgentController.clearAll()
+                    pageTranslateController.clearAll()
+                    pageSummaryController.clearAll()
+                    smartAutofillController.clearAll()
+                    aiUserscriptAgent.clearAll()
                     mainHandler.post {
                         notifications.clearDownloads()
                         notifications.clearSources()
@@ -620,9 +677,21 @@ class YuukaApp : Application() {
             tabManager.tabs.collect { tabList ->
                 val currentIds = tabList.map { it.id }.toSet()
                 val removedIds = previousTabIds - currentIds
+                val currentUrls = tabList.associate { it.id to it.url }
                 previousTabIds = currentIds
+                tabList.forEach { tab ->
+                    val prevUrl = previousTabUrls[tab.id]
+                    if (prevUrl != null && prevUrl != tab.url) {
+                        pageTranslateController.onTabUrlChanged(tab.id, tab.url)
+                    }
+                }
+                previousTabUrls = currentUrls
                 if (removedIds.isNotEmpty()) {
                     devToolsAgentController.removeTabs(removedIds)
+                    pageTranslateController.removeTabs(removedIds)
+                    pageSummaryController.removeTabs(removedIds)
+                    smartAutofillController.removeTabs(removedIds)
+                    aiUserscriptAgent.removeTabs(removedIds)
                     removedIds.forEach { removedId ->
                         userscriptRuntimeBridge.clearMenuCommands(removedId)
                     }

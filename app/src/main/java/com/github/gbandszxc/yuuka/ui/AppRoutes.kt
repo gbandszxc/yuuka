@@ -8,6 +8,16 @@ import com.github.gbandszxc.yuuka.ai.AiProviderProfile
 import com.github.gbandszxc.yuuka.ai.DevToolsTabAiState
 import com.github.gbandszxc.yuuka.ai.JsApprovalDecision
 import com.github.gbandszxc.yuuka.ai.JsApprovalMode
+import com.github.gbandszxc.yuuka.ai.autofill.AutofillPrivacyMode
+import com.github.gbandszxc.yuuka.ai.autofill.TabAutofillState
+import com.github.gbandszxc.yuuka.ai.summary.SummaryMode
+import com.github.gbandszxc.yuuka.ai.summary.TabSummaryState
+import com.github.gbandszxc.yuuka.ai.translate.TabTranslateState
+import com.github.gbandszxc.yuuka.ai.translate.TranslateDisplayMode
+import com.github.gbandszxc.yuuka.ai.translate.TranslateStylePreset
+import com.github.gbandszxc.yuuka.ai.translate.TranslateTargetLang
+import com.github.gbandszxc.yuuka.ai.userscript.AiUserscriptMode
+import com.github.gbandszxc.yuuka.ai.userscript.TabUserscriptAiState
 import com.github.gbandszxc.yuuka.browser.BrowserTabState
 import com.github.gbandszxc.yuuka.browser.DevToolsNetworkEntry
 import com.github.gbandszxc.yuuka.browser.PickedElementEvent
@@ -21,6 +31,7 @@ import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.repository.AiConfigState
 import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
 import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
+import com.github.gbandszxc.yuuka.data.repository.ProfileVaultState
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
 import com.github.gbandszxc.yuuka.data.repository.SiteSettings
 import com.github.gbandszxc.yuuka.data.repository.UserAccount
@@ -28,6 +39,7 @@ import com.github.gbandszxc.yuuka.plugin.ConsoleLogEntry
 import com.github.gbandszxc.yuuka.plugin.PluginRuntimeState
 import com.github.gbandszxc.yuuka.plugin.ReaderArticle
 import com.github.gbandszxc.yuuka.userscript.RegisteredMenuCommand
+import com.github.gbandszxc.yuuka.userscript.UserscriptSummary
 import okhttp3.HttpUrl
 
 enum class SettingsCategory {
@@ -45,6 +57,10 @@ enum class SettingsCategory {
 sealed interface BrowserTool {
     data class DevTools(val panel: DevToolsPanel = DevToolsPanel.Ai) : BrowserTool
     data object MediaSniffer : BrowserTool
+    data object Translate : BrowserTool
+    data object PageSummary : BrowserTool
+    data object Autofill : BrowserTool
+    data class AiUserscript(val repairScriptId: String? = null) : BrowserTool
 }
 
 enum class DevToolsPanel(@param:StringRes val labelRes: Int) {
@@ -64,6 +80,7 @@ sealed interface AppRoute {
     data object Plugins : AppRoute
     data object AdBlock : AppRoute
     data object AiModels : AppRoute
+    data object AutofillProfiles : AppRoute
     data object Settings : AppRoute
     data class SettingsDetail(val category: SettingsCategory) : AppRoute
     data object OpenSourceCredits : AppRoute
@@ -91,6 +108,13 @@ data class BrowserWorkspaceState(
     val devToolsNetwork: List<DevToolsNetworkEntry> = emptyList(),
     val aiConfigState: AiConfigState = AiConfigState(""),
     val devToolsAiTabState: DevToolsTabAiState? = null,
+    val tabTranslateState: TabTranslateState? = null,
+    val tabSummaryState: TabSummaryState? = null,
+    val tabAutofillState: TabAutofillState? = null,
+    val tabAiUserscriptState: TabUserscriptAiState? = null,
+    val profileVaultState: ProfileVaultState = ProfileVaultState(""),
+    val installedUserscripts: List<UserscriptSummary> = emptyList(),
+    val pendingBrowserTool: Pair<Long, BrowserTool>? = null,
     val isRouteInteractive: Boolean = true,
     val pickedElement: PickedElementEvent? = null,
     val canReopenClosedTab: Boolean,
@@ -158,6 +182,38 @@ class BrowserWorkspaceActions(
     val onNewAiSession: () -> Unit = {},
     val onSelectAiSession: (String) -> Unit = {},
     val onDeleteAiSession: (String) -> Unit = {},
+    val onTranslateStartOrResume: () -> Unit = {},
+    val onTranslateRetranslate: () -> Unit = {},
+    val onTranslateClear: () -> Unit = {},
+    val onTranslateDisplayMode: (TranslateDisplayMode) -> Unit = {},
+    val onTranslateStylePreset: (TranslateStylePreset) -> Unit = {},
+    val onTranslateTargetLang: (TranslateTargetLang) -> Unit = {},
+    val onTranslateInput: () -> Unit = {},
+    val onTranslateAddGlossary: (source: String, target: String) -> Unit = { _, _ -> },
+    val onTranslateDeleteGlossary: (termId: String) -> Unit = {},
+    val onSummarySelectMode: (SummaryMode) -> Unit = {},
+    val onSummaryGenerate: (forceRefresh: Boolean) -> Unit = {},
+    val onSummaryCancel: () -> Unit = {},
+    val onSummaryJumpCitation: (anchorId: String) -> Unit = {},
+    val onSummaryAskFollowUp: (question: String) -> Unit = {},
+    val onAutofillSelectProfile: (String) -> Unit = {},
+    val onAutofillPrivacyMode: (AutofillPrivacyMode) -> Unit = {},
+    val onAutofillScan: () -> Unit = {},
+    val onAutofillToggleProposal: (String) -> Unit = {},
+    val onAutofillUpdateProposal: (String, String) -> Unit = { _, _ -> },
+    val onAutofillApplySelected: () -> Unit = {},
+    val onAiUserscriptMode: (AiUserscriptMode) -> Unit = {},
+    val onAiUserscriptPrompt: (String) -> Unit = {},
+    val onAiUserscriptSelectRepair: (String?) -> Unit = {},
+    val onAiUserscriptOpenForRepair: (String) -> Unit = {},
+    val onAiUserscriptEditableCode: (String) -> Unit = {},
+    val onAiUserscriptGenerate: () -> Unit = {},
+    val onAiUserscriptCancel: () -> Unit = {},
+    val onAiUserscriptPreview: () -> Unit = {},
+    val onAiUserscriptInstall: () -> Unit = {},
+    val onAiUserscriptClearDraft: () -> Unit = {},
+    val onConsumePendingBrowserTool: (Long) -> Unit = {},
+    val onOpenUrlInNewTab: (String) -> Unit = {},
     val onDownloadMedia: (url: String, title: String) -> Unit,
     val onShareUrl: (title: String, url: String) -> Unit,
     val onDismissLinkContext: () -> Unit,

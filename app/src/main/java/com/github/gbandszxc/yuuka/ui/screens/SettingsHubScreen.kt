@@ -387,6 +387,7 @@ private fun SettingsCategoryBody(
                 SettingsCategory.Notifications -> hostState.notificationSettings()
                 SettingsCategory.Privacy -> PrivacySettingsCard(
                     settings = settings,
+                    autofillProfileCount = hostState.autofillProfileCount,
                     onJavaScriptChange = { enabled ->
                         scope.launch { onUpdateSettings { it.copy(javaScriptEnabled = enabled) } }
                     },
@@ -396,6 +397,7 @@ private fun SettingsCategoryBody(
                     onBlockThirdPartyCookiesChange = { enabled ->
                         scope.launch { onUpdateSettings { it.copy(blockThirdPartyCookies = enabled) } }
                     },
+                    onOpenRoute = onOpenRoute,
                 )
                 SettingsCategory.Extensions -> ExtensionsCard(
                     hostState.scriptUpdates,
@@ -955,9 +957,11 @@ private fun StartupSettings(settings: BrowserSettings, onSave: (StartupMode, Str
 @Composable
 private fun PrivacySettingsCard(
     settings: BrowserSettings,
+    autofillProfileCount: Int,
     onJavaScriptChange: (Boolean) -> Unit,
     onAcceptCookiesChange: (Boolean) -> Unit,
     onBlockThirdPartyCookiesChange: (Boolean) -> Unit,
+    onOpenRoute: (AppRoute) -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     GlassCard {
@@ -983,7 +987,16 @@ private fun PrivacySettingsCard(
             checked = settings.blockThirdPartyCookies,
             onCheckedChange = onBlockThirdPartyCookiesChange,
         )
+        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
 
+        SettingActionRow(
+            icon = YuukaIcons.Profile,
+            title = stringResource(R.string.settings_autofill_profiles),
+            valueBadge = if (autofillProfileCount > 0) {
+                stringResource(R.string.settings_autofill_profiles_count, autofillProfileCount)
+            } else null,
+            onClick = { onOpenRoute(AppRoute.AutofillProfiles) },
+        )
     }
 }
 

@@ -108,6 +108,10 @@ fun BrowserMenuSheet(
     onOpenReader: () -> Unit,
     onOpenDevTools: () -> Unit,
     onOpenMediaSniffer: () -> Unit,
+    onOpenTranslate: () -> Unit,
+    onOpenSummary: () -> Unit,
+    onOpenAutofill: () -> Unit,
+    onOpenAiUserscript: () -> Unit,
     onOpenHomeCustomize: () -> Unit,
     onOpenClearData: () -> Unit,
 ) {
@@ -360,6 +364,38 @@ fun BrowserMenuSheet(
                     Row(Modifier.fillMaxWidth()) {
                         row.forEach { action ->
                             QuickActionTile(action, Modifier.width(cellWidth))
+                        }
+                    }
+                }
+                if (!isHome) {
+                    val aiActions = listOf(
+                        MenuActionSpec(
+                            label = stringResource(R.string.menu_ai_translate),
+                            icon = YuukaIcons.Language,
+                            active = state.tabTranslateState?.active == true,
+                            onClick = { onDismiss(); onOpenTranslate() },
+                        ),
+                        MenuActionSpec(
+                            label = stringResource(R.string.menu_ai_summary),
+                            icon = YuukaIcons.Ai,
+                            active = state.tabSummaryState?.isStreaming == true,
+                            onClick = { onDismiss(); onOpenSummary() },
+                        ),
+                        MenuActionSpec(
+                            label = stringResource(R.string.menu_ai_autofill),
+                            icon = YuukaIcons.Edit,
+                            onClick = { onDismiss(); onOpenAutofill() },
+                        ),
+                        MenuActionSpec(
+                            label = stringResource(R.string.menu_ai_userscript),
+                            icon = YuukaIcons.Code,
+                            onClick = { onDismiss(); onOpenAiUserscript() },
+                        ),
+                    )
+                    MenuDivider()
+                    Row(Modifier.fillMaxWidth()) {
+                        aiActions.forEach { action ->
+                            QuickActionTile(action, Modifier.weight(1f))
                         }
                     }
                 }

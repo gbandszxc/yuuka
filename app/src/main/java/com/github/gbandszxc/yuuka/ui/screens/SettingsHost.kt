@@ -24,6 +24,7 @@ data class SettingsHostState(
     val scriptUpdates: Int,
     val enabledPluginsCount: Int,
     val aiModelBadge: String? = null,
+    val autofillProfileCount: Int = 0,
     val backups: BackupManager,
     val notificationSettings: @Composable () -> Unit,
 )
