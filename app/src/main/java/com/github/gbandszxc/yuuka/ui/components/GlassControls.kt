@@ -671,8 +671,8 @@ fun GlassTextField(
                     .background(colors.surfaceSunken)
                     .border(0.75.dp, colors.divider, YuukaShapes.control),
             )
-            .padding(horizontal = YuukaSpacing.md, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = YuukaSpacing.md, vertical = if (singleLine) 10.dp else 12.dp),
+        verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
     ) {
         if (leadingIcon != null) {
             Icon(
@@ -687,7 +687,7 @@ fun GlassTextField(
             if (value.isEmpty()) {
                 Text(
                     text = placeholder,
-                    color = colors.textSecondary,
+                    color = colors.textSecondary.copy(alpha = 0.72f),
                     style = textStyle,
                     maxLines = maxLines,
                     overflow = TextOverflow.Ellipsis,
