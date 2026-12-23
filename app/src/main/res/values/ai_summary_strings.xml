@@ -1,0 +1,16 @@
+<resources>
+    <string name="ai_summary_title">Page Summary</string>
+    <string name="ai_summary_mode_auto">Auto</string>
+    <string name="ai_summary_mode_article">Article</string>
+    <string name="ai_summary_mode_discussion">Discussion</string>
+    <string name="ai_summary_mode_terms">Terms</string>
+    <string name="ai_summary_generate">Summarize</string>
+    <string name="ai_summary_regenerate">Regenerate</string>
+    <string name="ai_summary_streaming">Summarizing…</string>
+    <string name="ai_summary_tokens">%1$s tokens</string>
+    <string name="ai_summary_no_model">No AI model configured</string>
+    <string name="ai_summary_configure_model">Configure Model</string>
+    <string name="ai_summary_ask_placeholder">Ask about this page…</string>
+    <string name="ai_summary_ask_send">Send</string>
+    <string name="ai_summary_open_full">Full Summary</string>
+</resources>

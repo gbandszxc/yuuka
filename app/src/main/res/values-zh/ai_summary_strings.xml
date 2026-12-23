@@ -1,0 +1,16 @@
+<resources>
+    <string name="ai_summary_title">页面摘要</string>
+    <string name="ai_summary_mode_auto">自动</string>
+    <string name="ai_summary_mode_article">文章</string>
+    <string name="ai_summary_mode_discussion">讨论</string>
+    <string name="ai_summary_mode_terms">条款</string>
+    <string name="ai_summary_generate">生成摘要</string>
+    <string name="ai_summary_regenerate">重新生成</string>
+    <string name="ai_summary_streaming">正在总结…</string>
+    <string name="ai_summary_tokens">%1$s token</string>
+    <string name="ai_summary_no_model">未配置 AI 模型</string>
+    <string name="ai_summary_configure_model">配置模型</string>
+    <string name="ai_summary_ask_placeholder">基于本页继续提问…</string>
+    <string name="ai_summary_ask_send">发送</string>
+    <string name="ai_summary_open_full">展开详情</string>
+</resources>
