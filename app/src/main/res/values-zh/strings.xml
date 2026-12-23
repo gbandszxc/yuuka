@@ -876,7 +876,7 @@
     <string name="ai_models_sync_enable">开启同步</string>
     <string name="ai_models_sync_unlock">解锁</string>
     <string name="ai_models_sync_now">同步</string>
-    <string name="ai_models_sync_need_webdav">配置 WebDAV</string>
+    <string name="ai_models_sync_need_webdav">请在「服务器配置」的「同步内容」中勾选「AI 模型密钥」</string>
     <string name="ai_models_sync_enabled_toast">已开启 AI 密钥加密同步</string>
     <string name="ai_models_sync_unlocked_toast">已解锁 AI 密钥库</string>
     <string name="ai_models_sync_synced_toast">AI 模型已同步</string>
@@ -950,5 +950,5 @@
     <string name="help_faq_ai_devtools_question">开发者工具里的 AI 排错怎么使用？</string>
     <string name="help_faq_ai_devtools_answer">打开「设置 → 脚本与插件 → AI 模型」，选择预置（DeepSeek、OpenCode Go 的 OpenAI/Anthropic 官方 https://opencode.ai/inference/go/... 接口、OpenAI Responses/Chat、Anthropic、OpenRouter、Gemini 或自定义）并填写 API Key。可选的额外参数 JSON（如 {\"temperature\": 0.2} 或思考/推理字段）会合并进请求，不影响流式输出。\nAI 面板会按需查询 DOM 树、源码片段、控制台日志和网络响应体，而不会一次塞入整页 HTML。静态系统提示词与协议缓存断点可提升前缀缓存命中率。\n只读工具与元素高亮自动执行，eval_js 默认逐次询问确认（也可设为本次免确认）。对话记录仅保留在当前标签页内存中。</string>
     <string name="help_faq_ai_sync_question">AI API Key 如何加密保存与同步？</string>
-    <string name="help_faq_ai_sync_answer">在本地，每个模型配置与 API Key 均通过 Android Keystore AES-256-GCM 加密保存。\n通过 WebDAV 同步时，密钥独立存放在端到端加密库中（vaults/&lt;accountId&gt;.ai.json，PBKDF2-HMAC-SHA256 600k + AES-256-GCM），绝不会写入明文设置快照。\n若 Yuuka 密码库已解锁，同步会自动复用其主密钥，不会强制开启浏览器密码自动填充；否则可单独设置独立的 AI 同步主密码。开启密码保护后，本地加密导出也会包含 AI 密钥库。</string>
+    <string name="help_faq_ai_sync_answer">在本地，每个模型配置与 API Key 均通过 Android Keystore AES-256-GCM 加密保存。\n在「账号与同步」→「服务器配置」→「同步内容」中勾选「AI 模型密钥」并保存，点击「立即同步」即可一并备份。关闭后，编辑模型也不会自动上传，云端已有密钥会保留。\n通过 WebDAV 同步时，密钥独立存放在端到端加密库中（vaults/&lt;accountId&gt;.ai.json，PBKDF2-HMAC-SHA256 600k + AES-256-GCM），绝不会写入明文设置快照。\n若 Yuuka 密码库已解锁，同步会自动复用其主密钥，不会强制开启浏览器密码自动填充；否则可单独设置独立的 AI 同步主密码。开启密码保护后，本地加密导出也会包含 AI 密钥库。</string>
 </resources>

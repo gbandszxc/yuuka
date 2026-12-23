@@ -47,11 +47,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.gbandszxc.yuuka.R
-import com.github.gbandszxc.yuuka.YuukaApp
 import com.github.gbandszxc.yuuka.data.db.AccountIds
-import com.github.gbandszxc.yuuka.data.repository.AiCloudPrepareResult
 import com.github.gbandszxc.yuuka.data.repository.SyncResult
 import com.github.gbandszxc.yuuka.data.repository.WebDavConfigInput
 import com.github.gbandszxc.yuuka.data.repository.WebDavConfigSummary
@@ -73,7 +70,6 @@ import com.github.gbandszxc.yuuka.ui.components.GlassDialogActions
 import com.github.gbandszxc.yuuka.ui.components.GlassPasswordField
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
-import com.github.gbandszxc.yuuka.ui.components.SettingActionRow
 import com.github.gbandszxc.yuuka.ui.components.SettingSwitchRow
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
@@ -233,12 +229,6 @@ fun ProfileSyncContent(
                     configured = webDavSummary != null,
                     onShowToast = onShowToast,
                 )
-                HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
-                AiKeySyncSetting(
-                    account = activeAccount.id,
-                    configured = webDavSummary != null,
-                    onShowToast = onShowToast,
-                )
             }
         }
 
@@ -379,6 +369,7 @@ private fun WebDavConfigDialog(
     var syncUserscripts by remember { mutableStateOf(savedSnapshot?.syncUserscripts ?: true) }
     var syncHome by remember { mutableStateOf(savedSnapshot?.syncHome ?: true) }
     var syncHistory by remember { mutableStateOf(savedSnapshot?.syncHistory ?: true) }
+    var syncAiVault by remember { mutableStateOf(savedSnapshot?.syncAiVault ?: true) }
     var isBusy by remember { mutableStateOf(false) }
     var testResult by remember(serverUrl, remotePath, username, password) { mutableStateOf<SyncResult?>(null) }
 
@@ -485,6 +476,7 @@ private fun WebDavConfigDialog(
                 Triple(YuukaIcons.Settings, R.string.sync_browser_settings, syncSettings to { v: Boolean -> syncSettings = v }),
                 Triple(YuukaIcons.Profile, R.string.sync_profile, syncProfile to { v: Boolean -> syncProfile = v }),
                 Triple(YuukaIcons.Script, R.string.quick_dial_userscripts, syncUserscripts to { v: Boolean -> syncUserscripts = v }),
+                Triple(YuukaIcons.Ai, R.string.backup_ai_vault, syncAiVault to { v: Boolean -> syncAiVault = v }),
             ).forEachIndexed { index, (icon, labelRes, state) ->
                 if (index > 0) HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
                 SettingSwitchRow(icon, stringResource(labelRes), state.first, state.second)
@@ -542,9 +534,18 @@ private fun WebDavConfigDialog(
                 scope.launch {
                     onSaveWebDavConfig(
                         WebDavConfigInput(
-                            presetId, serverUrl.trim(), normalizedRemotePath, username.trim(),
-                            password.ifEmpty { null }, syncSettings, syncBookmarks, syncProfile,
-                            syncUserscripts, syncHome, syncHistory,
+                            presetId = presetId,
+                            serverUrl = serverUrl.trim(),
+                            remotePath = normalizedRemotePath,
+                            username = username.trim(),
+                            password = password.ifEmpty { null },
+                            syncSettings = syncSettings,
+                            syncBookmarks = syncBookmarks,
+                            syncProfile = syncProfile,
+                            syncUserscripts = syncUserscripts,
+                            syncHome = syncHome,
+                            syncHistory = syncHistory,
+                            syncAiVault = syncAiVault,
                         ),
                     )
                     onShowToast(context.getString(R.string.sync_config_saved))
@@ -553,84 +554,6 @@ private fun WebDavConfigDialog(
             },
             cancelEnabled = ready,
             confirmEnabled = ready,
-        )
-    }
-}
-
-@Composable
-private fun AiKeySyncSetting(
-    account: String,
-    configured: Boolean,
-    onShowToast: (String) -> Unit,
-) {
-    val context = LocalContext.current
-    val aiConfigs = (context.applicationContext as YuukaApp).repository.aiConfigs
-    val state by aiConfigs.states.collectAsStateWithLifecycle()
-    if (state.account != account) return
-    val scope = rememberCoroutineScope()
-    var masterDialogMode by remember { mutableStateOf<AiMasterDialogMode?>(null) }
-    var busy by remember { mutableStateOf(false) }
-
-    val badge = when {
-        state.syncLocked -> stringResource(R.string.ai_models_sync_locked)
-        state.syncPending -> stringResource(R.string.ai_models_sync_pending)
-        state.syncExists -> stringResource(R.string.ai_models_sync_synced)
-        else -> stringResource(R.string.ai_models_sync_local_only)
-    }
-
-    SettingActionRow(
-        icon = YuukaIcons.Ai,
-        title = stringResource(R.string.backup_ai_vault),
-        valueBadge = badge,
-        enabled = !busy,
-        onClick = {
-            if (state.syncLocked && !configured) {
-                masterDialogMode = AiMasterDialogMode.Unlock
-                return@SettingActionRow
-            }
-            if (!configured) {
-                onShowToast(context.getString(R.string.ai_models_sync_need_webdav))
-                return@SettingActionRow
-            }
-            busy = true
-            scope.launch {
-                val result = aiConfigs.prepareCloudSync(account)
-                busy = false
-                when (result) {
-                    AiCloudPrepareResult.AutoSynced ->
-                        onShowToast(context.getString(R.string.ai_models_sync_synced_toast))
-                    AiCloudPrepareResult.NeedsCreate ->
-                        masterDialogMode = AiMasterDialogMode.Create
-                    AiCloudPrepareResult.NeedsUnlock ->
-                        masterDialogMode = AiMasterDialogMode.Unlock
-                    is AiCloudPrepareResult.Error ->
-                        onShowToast(result.message)
-                }
-            }
-        },
-    )
-
-    masterDialogMode?.let { mode ->
-        AiMasterPasswordDialog(
-            mode = mode,
-            onSubmit = { master ->
-                val result = aiConfigs.unlockOrCreateCloudSync(
-                    id = account,
-                    master = master,
-                    create = mode == AiMasterDialogMode.Create,
-                )
-                if (result.success) {
-                    masterDialogMode = null
-                    val toastRes = if (mode == AiMasterDialogMode.Create) {
-                        R.string.ai_models_sync_enabled_toast
-                    } else {
-                        R.string.ai_models_sync_unlocked_toast
-                    }
-                    onShowToast(context.getString(toastRes))
-                }
-                result
-            },
-            onDismiss = { masterDialogMode = null },
         )
     }
 }

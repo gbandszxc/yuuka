@@ -890,7 +890,7 @@
     <string name="ai_models_sync_enable">Enable sync</string>
     <string name="ai_models_sync_unlock">Unlock</string>
     <string name="ai_models_sync_now">Sync</string>
-    <string name="ai_models_sync_need_webdav">Set up WebDAV</string>
+    <string name="ai_models_sync_need_webdav">Open WebDAV server and select AI API keys under Items to sync</string>
     <string name="ai_models_sync_enabled_toast">Encrypted AI key sync enabled</string>
     <string name="ai_models_sync_unlocked_toast">AI key vault unlocked</string>
     <string name="ai_models_sync_synced_toast">AI models synced</string>
@@ -964,5 +964,5 @@
     <string name="help_faq_ai_devtools_question">How does DevTools AI debugging work?</string>
     <string name="help_faq_ai_devtools_answer">Open Settings → Scripts &amp; Extensions → AI Models, pick a preset (DeepSeek, OpenCode Go OpenAI/Anthropic using official https://opencode.ai/inference/go/... endpoints, OpenAI Responses/Chat, Anthropic, OpenRouter, Gemini, or Custom), and enter your API key. Optional extra JSON params (e.g. {\"temperature\": 0.2} or thinking/reasoning fields) merge into requests without breaking streaming.\nThe AI tab retrieves DOM trees, source slices, console logs, and network bodies on demand instead of dumping full HTML. Static system prompts and protocol cache breakpoints maximize prefix cache hits.\nRead-only tools and highlighting run automatically, while eval_js asks for confirmation by default (per call or auto-allow for the session). Chat history stays in memory per tab only.</string>
     <string name="help_faq_ai_sync_question">How are AI API keys stored and synced?</string>
-    <string name="help_faq_ai_sync_answer">Locally, every model profile and API key is encrypted with Android Keystore AES-256-GCM.\nWhen syncing via WebDAV, keys are stored separately in an end-to-end encrypted vault (vaults/&lt;accountId&gt;.ai.json, PBKDF2-HMAC-SHA256 600k + AES-256-GCM) and never included in plain settings snapshots.\nIf Yuuka Password Vault is already unlocked, sync reuses its master key automatically without turning on browser password autofill. Otherwise, you can set an independent sync password. Local encrypted exports include the AI key vault when password protection is enabled.</string>
+    <string name="help_faq_ai_sync_answer">Locally, every model profile and API key is encrypted with Android Keystore AES-256-GCM.\nIn Account &amp; Sync, open WebDAV server, select AI API keys under Items to sync, then save and tap Sync now. Turning it off also stops automatic uploads when you edit models and keeps existing cloud keys.\nWhen syncing via WebDAV, keys are stored separately in an end-to-end encrypted vault (vaults/&lt;accountId&gt;.ai.json, PBKDF2-HMAC-SHA256 600k + AES-256-GCM) and never included in plain settings snapshots.\nIf Yuuka Password Vault is already unlocked, sync reuses its master key automatically without turning on browser password autofill. Otherwise, you can set an independent sync password. Local encrypted exports include the AI key vault when password protection is enabled.</string>
 </resources>

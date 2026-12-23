@@ -970,7 +970,7 @@ private fun YuukaRootHost(
                         state = aiConfigState,
                         aiConfigs = app.repository.aiConfigs,
                         llmClient = app.aiLlmClient,
-                        webDavConfigured = webDavSummary != null,
+                        aiSyncEnabled = webDavSummary?.syncAiVault == true,
                         onOpenSyncSettings = {
                             navigator.push(AppRoute.ProfileSync, RouteTransitionStyle.Settings)
                         },

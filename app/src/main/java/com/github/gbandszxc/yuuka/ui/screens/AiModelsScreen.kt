@@ -95,7 +95,7 @@ fun AiModelsScreen(
     state: AiConfigState,
     aiConfigs: AiConfigStore,
     llmClient: OkHttpAiLlmClient,
-    webDavConfigured: Boolean,
+    aiSyncEnabled: Boolean,
     onOpenSyncSettings: () -> Unit,
     onShowToast: (String) -> Unit,
     onBack: () -> Unit,
@@ -123,11 +123,11 @@ fun AiModelsScreen(
 
     fun triggerCloudSync() {
         if (syncBusy) return
-        if (state.syncLocked && !webDavConfigured) {
+        if (state.syncLocked && !aiSyncEnabled) {
             masterDialogMode = AiMasterDialogMode.Unlock
             return
         }
-        if (!webDavConfigured) {
+        if (!aiSyncEnabled) {
             onShowToast(context.getString(R.string.ai_models_sync_need_webdav))
             onOpenSyncSettings()
             return
@@ -182,6 +182,7 @@ fun AiModelsScreen(
             item(key = "sync") {
                 AiSyncCard(
                     state = state,
+                    syncEnabled = aiSyncEnabled,
                     busy = syncBusy,
                     onSyncClick = ::triggerCloudSync,
                 )
@@ -304,6 +305,7 @@ fun AiModelsScreen(
 @Composable
 private fun AiSyncCard(
     state: AiConfigState,
+    syncEnabled: Boolean,
     busy: Boolean,
     onSyncClick: () -> Unit,
 ) {
@@ -314,7 +316,7 @@ private fun AiSyncCard(
     val actionText: String
     val actionIcon = when {
         state.syncLocked -> YuukaIcons.Lock
-        state.syncExists -> YuukaIcons.Refresh
+        syncEnabled && state.syncExists -> YuukaIcons.Refresh
         else -> YuukaIcons.CloudSync
     }
     val actionTone: GlassButtonTone
@@ -327,14 +329,14 @@ private fun AiSyncCard(
             actionText = stringResource(R.string.ai_models_sync_unlock)
             actionTone = GlassButtonTone.Primary
         }
-        state.syncPending -> {
+        syncEnabled && state.syncPending -> {
             statusText = stringResource(R.string.ai_models_sync_pending)
             statusTint = colors.accentSoft
             statusTextColor = colors.warning
             actionText = stringResource(R.string.ai_models_sync_now)
             actionTone = GlassButtonTone.Primary
         }
-        state.syncExists -> {
+        syncEnabled && state.syncExists -> {
             statusText = stringResource(R.string.ai_models_sync_synced)
             statusTint = colors.success.copy(alpha = 0.14f)
             statusTextColor = colors.success
