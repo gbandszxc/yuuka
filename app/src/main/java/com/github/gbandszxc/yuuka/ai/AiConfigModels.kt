@@ -14,6 +14,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
+enum class AiModelRole(val wireId: String) {
+    Default("default"),
+    Fast("fast"),
+    Smart("smart"),
+}
+
+data class AiRoleBinding(
+    val profileId: String,
+    val modelOverride: String = "",
+)
+
 enum class AiApiProtocol(val wireId: String) {
     OpenAiChat("openai_chat"),
     OpenAiResponses("openai_responses"),
@@ -244,6 +255,10 @@ class AiProviderVault(
     val activeId: String? = null,
     val activeChangedAt: Long = 0L,
     private val records: List<AiProviderProfile> = emptyList(),
+    val fastBinding: AiRoleBinding? = null,
+    val fastChangedAt: Long = 0L,
+    val smartBinding: AiRoleBinding? = null,
+    val smartChangedAt: Long = 0L,
 ) {
     val profiles: List<AiProviderProfile> = records
         .filter { it.deletedAt == null }
@@ -251,6 +266,17 @@ class AiProviderVault(
 
     val activeProfile: AiProviderProfile? =
         profiles.firstOrNull { it.id == activeId } ?: profiles.firstOrNull()
+
+    fun resolveProfile(role: AiModelRole): AiProviderProfile? {
+        val binding = when (role) {
+            AiModelRole.Default -> return activeProfile
+            AiModelRole.Fast -> fastBinding
+            AiModelRole.Smart -> smartBinding
+        } ?: return activeProfile
+        val profile = profiles.firstOrNull { it.id == binding.profileId } ?: return activeProfile
+        val overrideModel = binding.modelOverride.trim()
+        return if (overrideModel.isEmpty()) profile else profile.copy(model = overrideModel)
+    }
 
     fun allRecords(): List<AiProviderProfile> = records.sortedBy { it.id }
 
@@ -264,6 +290,10 @@ class AiProviderVault(
             activeId = if (changeActive) saved.id else activeId,
             activeChangedAt = if (changeActive) nextTimestamp(activeChangedAt) else activeChangedAt,
             records = nextRecords,
+            fastBinding = fastBinding,
+            fastChangedAt = fastChangedAt,
+            smartBinding = smartBinding,
+            smartChangedAt = smartChangedAt,
         )
     }
 
@@ -273,19 +303,77 @@ class AiProviderVault(
         val deletedAt = nextTimestamp(recordTimestamp(prev))
         val tombstone = prev.copy(apiKey = "", extraParamsJson = "", updatedAt = deletedAt, deletedAt = deletedAt)
         val nextRecords = records.filterNot { it.id == id } + tombstone
+        val clearFast = fastBinding?.profileId == id
+        val clearSmart = smartBinding?.profileId == id
+        val nextFastBinding = if (clearFast) null else fastBinding
+        val nextFastChangedAt = if (clearFast) nextTimestamp(fastChangedAt) else fastChangedAt
+        val nextSmartBinding = if (clearSmart) null else smartBinding
+        val nextSmartChangedAt = if (clearSmart) nextTimestamp(smartChangedAt) else smartChangedAt
         return if (activeId == id) {
             val fallback = nextRecords
                 .filter { it.deletedAt == null }
                 .sortedWith(compareBy({ it.name.lowercase(Locale.ROOT) }, { it.id }))
                 .firstOrNull()?.id
-            AiProviderVault(fallback, nextTimestamp(activeChangedAt), nextRecords)
+            AiProviderVault(
+                activeId = fallback,
+                activeChangedAt = nextTimestamp(activeChangedAt),
+                records = nextRecords,
+                fastBinding = nextFastBinding,
+                fastChangedAt = nextFastChangedAt,
+                smartBinding = nextSmartBinding,
+                smartChangedAt = nextSmartChangedAt,
+            )
         } else {
-            AiProviderVault(activeId, activeChangedAt, nextRecords)
+            AiProviderVault(
+                activeId = activeId,
+                activeChangedAt = activeChangedAt,
+                records = nextRecords,
+                fastBinding = nextFastBinding,
+                fastChangedAt = nextFastChangedAt,
+                smartBinding = nextSmartBinding,
+                smartChangedAt = nextSmartChangedAt,
+            )
         }
     }
 
     fun selectActive(id: String?): AiProviderVault =
-        AiProviderVault(activeId = id, activeChangedAt = nextTimestamp(activeChangedAt), records = records)
+        AiProviderVault(
+            activeId = id,
+            activeChangedAt = nextTimestamp(activeChangedAt),
+            records = records,
+            fastBinding = fastBinding,
+            fastChangedAt = fastChangedAt,
+            smartBinding = smartBinding,
+            smartChangedAt = smartChangedAt,
+        )
+
+    fun selectRoleBinding(role: AiModelRole, binding: AiRoleBinding?): AiProviderVault {
+        val normalized = binding?.let {
+            val trimmedId = it.profileId.trim()
+            if (trimmedId.isEmpty()) null else AiRoleBinding(trimmedId, it.modelOverride.trim())
+        }
+        return when (role) {
+            AiModelRole.Default -> selectActive(normalized?.profileId)
+            AiModelRole.Fast -> AiProviderVault(
+                activeId = activeId,
+                activeChangedAt = activeChangedAt,
+                records = records,
+                fastBinding = normalized,
+                fastChangedAt = nextTimestamp(fastChangedAt),
+                smartBinding = smartBinding,
+                smartChangedAt = smartChangedAt,
+            )
+            AiModelRole.Smart -> AiProviderVault(
+                activeId = activeId,
+                activeChangedAt = activeChangedAt,
+                records = records,
+                fastBinding = fastBinding,
+                fastChangedAt = fastChangedAt,
+                smartBinding = normalized,
+                smartChangedAt = nextTimestamp(smartChangedAt),
+            )
+        }
+    }
 
     fun merge(other: AiProviderVault): AiProviderVault {
         val active = maxOf(
@@ -293,6 +381,14 @@ class AiProviderVault(
             other.activeId to other.activeChangedAt,
             compareBy<Pair<String?, Long>>({ it.second }, { it.first != null }, { it.first.orEmpty() }),
         )
+        val bindingOrder = compareBy<Pair<AiRoleBinding?, Long>>(
+            { it.second },
+            { it.first != null },
+            { it.first?.profileId.orEmpty() },
+            { it.first?.modelOverride.orEmpty() },
+        )
+        val fast = maxOf(fastBinding to fastChangedAt, other.fastBinding to other.fastChangedAt, bindingOrder)
+        val smart = maxOf(smartBinding to smartChangedAt, other.smartBinding to other.smartChangedAt, bindingOrder)
         val merged = (records + other.records).groupBy { it.id }.values.map { versions ->
             versions.maxWith(
                 compareBy<AiProviderProfile>(
@@ -308,7 +404,15 @@ class AiProviderVault(
                 ),
             )
         }
-        return AiProviderVault(active.first, active.second, merged)
+        return AiProviderVault(
+            activeId = active.first,
+            activeChangedAt = active.second,
+            records = merged,
+            fastBinding = fast.first,
+            fastChangedAt = fast.second,
+            smartBinding = smart.first,
+            smartChangedAt = smart.second,
+        )
     }
 
     fun encode(): String {
@@ -331,6 +435,10 @@ class AiProviderVault(
         return JSONObject()
             .put("activeId", activeId ?: JSONObject.NULL)
             .put("activeChangedAt", activeChangedAt)
+            .put("fastBinding", encodeBinding(fastBinding))
+            .put("fastChangedAt", fastChangedAt)
+            .put("smartBinding", encodeBinding(smartBinding))
+            .put("smartChangedAt", smartChangedAt)
             .put("records", rows)
             .toString()
     }
@@ -339,6 +447,22 @@ class AiProviderVault(
         private fun nextTimestamp(previous: Long): Long = maxOf(System.currentTimeMillis(), previous + 1)
 
         private fun recordTimestamp(record: AiProviderProfile): Long = maxOf(record.updatedAt, record.deletedAt ?: 0L)
+
+        private fun encodeBinding(binding: AiRoleBinding?): Any =
+            if (binding == null) JSONObject.NULL
+            else JSONObject()
+                .put("profileId", binding.profileId)
+                .put("modelOverride", binding.modelOverride)
+
+        private fun decodeBinding(json: JSONObject, key: String): AiRoleBinding? {
+            val obj = json.optJSONObject(key) ?: return null
+            val profileId = obj.optString("profileId", "").trim()
+            if (profileId.isEmpty()) return null
+            return AiRoleBinding(
+                profileId = profileId,
+                modelOverride = obj.optString("modelOverride", "").trim(),
+            )
+        }
 
         fun decode(text: String): AiProviderVault {
             val json = JSONObject(text)
@@ -359,7 +483,15 @@ class AiProviderVault(
                     deletedAt = if (row.isNull("deletedAt")) null else row.getLong("deletedAt"),
                 )
             }
-            return AiProviderVault(activeId, json.optLong("activeChangedAt", 0L), records)
+            return AiProviderVault(
+                activeId = activeId,
+                activeChangedAt = json.optLong("activeChangedAt", 0L),
+                records = records,
+                fastBinding = decodeBinding(json, "fastBinding"),
+                fastChangedAt = json.optLong("fastChangedAt", 0L),
+                smartBinding = decodeBinding(json, "smartBinding"),
+                smartChangedAt = json.optLong("smartChangedAt", 0L),
+            )
         }
     }
 }

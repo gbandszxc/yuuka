@@ -18,6 +18,13 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
+data class AiRequestOptions(
+    val maxTokens: Int? = null,
+    val temperature: Double? = null,
+    val enablePromptCache: Boolean = true,
+    val cacheKeyPrefix: String? = "yuuka-dt",
+)
+
 interface AiStreamTransport {
     suspend fun stream(
         profile: AiProviderProfile,
@@ -25,13 +32,14 @@ interface AiStreamTransport {
         systemPrompt: String,
         tools: List<ToolSpec>,
         messages: List<AgentMessage>,
+        options: AiRequestOptions = AiRequestOptions(),
         onEvent: suspend (StreamEvent) -> Unit,
     )
 }
 
 class OkHttpAiLlmClient(
     baseClient: OkHttpClient = SharedHttp.client,
-    private val userAgent: String = "Yuuka-DevTools/${BuildConfig.VERSION_NAME}",
+    private val userAgent: String = "Yuuka/${BuildConfig.VERSION_NAME}",
 ) : AiStreamTransport {
     private val streamClient = baseClient.newBuilder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -51,6 +59,7 @@ class OkHttpAiLlmClient(
         systemPrompt: String,
         tools: List<ToolSpec>,
         messages: List<AgentMessage>,
+        options: AiRequestOptions,
         onEvent: suspend (StreamEvent) -> Unit,
     ) {
         withContext(Dispatchers.IO) {
@@ -61,6 +70,7 @@ class OkHttpAiLlmClient(
                     systemPrompt = systemPrompt,
                     tools = tools,
                     messages = messages,
+                    options = options,
                     includeStreamOptions = true,
                     onEvent = onEvent,
                 )
@@ -76,6 +86,7 @@ class OkHttpAiLlmClient(
                     systemPrompt = systemPrompt,
                     tools = tools,
                     messages = messages,
+                    options = options,
                     includeStreamOptions = false,
                     onEvent = onEvent,
                 )
@@ -177,6 +188,7 @@ class OkHttpAiLlmClient(
         systemPrompt: String,
         tools: List<ToolSpec>,
         messages: List<AgentMessage>,
+        options: AiRequestOptions,
         includeStreamOptions: Boolean,
         onEvent: suspend (StreamEvent) -> Unit,
     ) {
@@ -186,6 +198,7 @@ class OkHttpAiLlmClient(
             systemPrompt = systemPrompt,
             tools = tools,
             messages = messages,
+            options = options,
             includeStreamOptions = includeStreamOptions,
         )
 
@@ -290,6 +303,7 @@ class OkHttpAiLlmClient(
         systemPrompt: String,
         tools: List<ToolSpec>,
         messages: List<AgentMessage>,
+        options: AiRequestOptions = AiRequestOptions(),
         includeStreamOptions: Boolean = true,
     ): Request {
         val url = endpointUrl(profile)
@@ -300,6 +314,7 @@ class OkHttpAiLlmClient(
                 systemPrompt = systemPrompt,
                 tools = tools,
                 messages = messages,
+                options = options,
                 includeStreamOptions = includeStreamOptions,
             )
             AiApiProtocol.OpenAiResponses -> OpenAiResponsesProtocol.buildRequest(
@@ -308,6 +323,7 @@ class OkHttpAiLlmClient(
                 systemPrompt = systemPrompt,
                 tools = tools,
                 messages = messages,
+                options = options,
             )
             AiApiProtocol.Anthropic -> AnthropicProtocol.buildRequest(
                 profile = profile,
@@ -315,6 +331,7 @@ class OkHttpAiLlmClient(
                 systemPrompt = systemPrompt,
                 tools = tools,
                 messages = messages,
+                options = options,
             )
         }
         return Request.Builder()

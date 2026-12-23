@@ -1,0 +1,8 @@
+<resources>
+    <string name="ai_routing_title">Model Routing</string>
+    <string name="ai_routing_fast">Fast Model</string>
+    <string name="ai_routing_smart">Smart Model</string>
+    <string name="ai_routing_follow_default">Follow default</string>
+    <string name="ai_routing_model_override">Model override</string>
+    <string name="ai_routing_saved">Model routing saved</string>
+</resources>

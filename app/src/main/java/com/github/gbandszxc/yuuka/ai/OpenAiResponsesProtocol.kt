@@ -11,6 +11,7 @@ object OpenAiResponsesProtocol {
         systemPrompt: String,
         tools: List<ToolSpec>,
         messages: List<AgentMessage>,
+        options: AiRequestOptions = AiRequestOptions(),
     ): JSONObject {
         val input = JSONArray()
         for (message in messages) {
@@ -56,11 +57,19 @@ object OpenAiResponsesProtocol {
 
         val base = JSONObject()
             .put("model", profile.model)
-            .put("instructions", systemPrompt)
             .put("stream", true)
             .put("store", false)
-            .put("prompt_cache_key", "yuuka-dt-$sessionId")
             .put("input", input)
+
+        if (systemPrompt.isNotBlank()) {
+            base.put("instructions", systemPrompt)
+        }
+        val cacheKeyPrefix = options.cacheKeyPrefix
+        if (options.enablePromptCache && !cacheKeyPrefix.isNullOrBlank()) {
+            base.put("prompt_cache_key", "$cacheKeyPrefix-$sessionId")
+        }
+        options.maxTokens?.let { base.put("max_output_tokens", it) }
+        options.temperature?.let { base.put("temperature", it) }
 
         if (tools.isNotEmpty()) {
             val toolsJson = JSONArray()

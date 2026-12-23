@@ -3,8 +3,10 @@ package com.github.gbandszxc.yuuka.data.repository
 import android.content.Context
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.ai.AiJsonConfig
+import com.github.gbandszxc.yuuka.ai.AiModelRole
 import com.github.gbandszxc.yuuka.ai.AiProviderProfile
 import com.github.gbandszxc.yuuka.ai.AiProviderVault
+import com.github.gbandszxc.yuuka.ai.AiRoleBinding
 import com.github.gbandszxc.yuuka.ai.SealedAiVault
 import com.github.gbandszxc.yuuka.data.crypto.SealedVault
 import com.github.gbandszxc.yuuka.data.crypto.SecretCrypto
@@ -39,12 +41,22 @@ data class AiConfigState(
     val account: String,
     val profiles: List<AiProviderProfile> = emptyList(),
     val activeProfileId: String? = null,
+    val fastBinding: AiRoleBinding? = null,
+    val smartBinding: AiRoleBinding? = null,
+    val fastProfile: AiProviderProfile? = null,
+    val smartProfile: AiProviderProfile? = null,
     val syncExists: Boolean = false,
     val syncLocked: Boolean = false,
     val syncPending: Boolean = false,
 ) {
     val activeProfile: AiProviderProfile?
         get() = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.firstOrNull()
+
+    fun profileFor(role: AiModelRole): AiProviderProfile? = when (role) {
+        AiModelRole.Default -> activeProfile
+        AiModelRole.Fast -> fastProfile ?: activeProfile
+        AiModelRole.Smart -> smartProfile ?: activeProfile
+    }
 }
 
 sealed interface AiCloudPrepareResult {
@@ -109,6 +121,10 @@ class AiConfigStore internal constructor(
                     account = id,
                     profiles = resolved.profiles,
                     activeProfileId = resolved.activeProfile?.id,
+                    fastBinding = resolved.fastBinding,
+                    smartBinding = resolved.smartBinding,
+                    fastProfile = resolved.resolveProfile(AiModelRole.Fast),
+                    smartProfile = resolved.resolveProfile(AiModelRole.Smart),
                     syncExists = sealedEntry != null,
                     syncLocked = sealedEntry != null && vaultKey == null,
                     syncPending = sealedEntry?.pending == true,
@@ -180,6 +196,12 @@ class AiConfigStore internal constructor(
     suspend fun deleteProfile(id: String, profileId: String): SyncResult = change(id) { it.delete(profileId) }
 
     suspend fun selectActive(id: String, profileId: String?): SyncResult = change(id) { it.selectActive(profileId) }
+
+    suspend fun selectRoleBinding(
+        accountId: String,
+        role: AiModelRole,
+        binding: AiRoleBinding?,
+    ): SyncResult = change(accountId) { it.selectRoleBinding(role, binding) }
 
     suspend fun updateModel(
         id: String,

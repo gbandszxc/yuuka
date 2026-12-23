@@ -1,0 +1,8 @@
+<resources>
+    <string name="ai_routing_title">模型路由</string>
+    <string name="ai_routing_fast">快速模型</string>
+    <string name="ai_routing_smart">强力模型</string>
+    <string name="ai_routing_follow_default">跟随默认</string>
+    <string name="ai_routing_model_override">模型 ID 覆盖</string>
+    <string name="ai_routing_saved">模型路由已保存</string>
+</resources>

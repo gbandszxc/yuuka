@@ -324,6 +324,7 @@ class AiProtocolsAndLoopTest {
                 systemPrompt: String,
                 tools: List<ToolSpec>,
                 messages: List<AgentMessage>,
+                options: AiRequestOptions,
                 onEvent: suspend (StreamEvent) -> Unit,
             ) {
                 callIndex++
@@ -381,6 +382,7 @@ class AiProtocolsAndLoopTest {
                     systemPrompt: String,
                     tools: List<ToolSpec>,
                     messages: List<AgentMessage>,
+                    options: AiRequestOptions,
                     onEvent: suspend (StreamEvent) -> Unit,
                 ) {
                     val calls = toolCallsPerStep.getOrNull(step++).orEmpty()
@@ -459,6 +461,7 @@ class AiProtocolsAndLoopTest {
                 systemPrompt: String,
                 tools: List<ToolSpec>,
                 messages: List<AgentMessage>,
+                options: AiRequestOptions,
                 onEvent: suspend (StreamEvent) -> Unit,
             ) {
                 onEvent(StreamEvent.ToolCallDelta(ToolCall("c", "get_page_state", "{}")))
@@ -492,6 +495,7 @@ class AiProtocolsAndLoopTest {
                 systemPrompt: String,
                 tools: List<ToolSpec>,
                 messages: List<AgentMessage>,
+                options: AiRequestOptions,
                 onEvent: suspend (StreamEvent) -> Unit,
             ) {
                 onEvent(StreamEvent.TextDelta("partial"))
@@ -595,5 +599,133 @@ class AiProtocolsAndLoopTest {
                 messages = listOf(AgentMessage.User("u1", "hi")),
             ).header("x-opencode-session"),
         )
+        assertTrue(OkHttpAiLlmClient().buildTestRequest(deepSeek, "s1").header("User-Agent").orEmpty().startsWith("Yuuka/"))
+    }
+
+    @Test
+    fun protocolsOmitBlankSystemPromptAndApplyRequestOptions() {
+        val userOnly = listOf(AgentMessage.User("u1", "summarize"))
+        val opts = AiRequestOptions(
+            maxTokens = 256,
+            temperature = 0.1,
+            enablePromptCache = false,
+            cacheKeyPrefix = null,
+        )
+
+        val chatReq = OpenAiChatProtocol.buildRequest(
+            profile = sampleProfile(AiApiProtocol.OpenAiChat),
+            sessionId = "s1",
+            systemPrompt = "   ",
+            tools = emptyList(),
+            messages = userOnly,
+            options = opts,
+        )
+        assertEquals(1, chatReq.getJSONArray("messages").length())
+        assertEquals("user", chatReq.getJSONArray("messages").getJSONObject(0).getString("role"))
+        assertEquals(256, chatReq.getInt("max_tokens"))
+        assertEquals(0.1, chatReq.getDouble("temperature"))
+
+        val responsesNoCache = OpenAiResponsesProtocol.buildRequest(
+            profile = sampleProfile(AiApiProtocol.OpenAiResponses),
+            sessionId = "s9",
+            systemPrompt = "",
+            tools = emptyList(),
+            messages = userOnly,
+            options = opts,
+        )
+        assertFalse(responsesNoCache.has("instructions"))
+        assertFalse(responsesNoCache.has("prompt_cache_key"))
+        assertEquals(256, responsesNoCache.getInt("max_output_tokens"))
+        assertEquals(0.1, responsesNoCache.getDouble("temperature"))
+
+        val responsesCustomCache = OpenAiResponsesProtocol.buildRequest(
+            profile = sampleProfile(AiApiProtocol.OpenAiResponses),
+            sessionId = "s9",
+            systemPrompt = "SYS",
+            tools = emptyList(),
+            messages = userOnly,
+            options = AiRequestOptions(enablePromptCache = true, cacheKeyPrefix = "yuuka-sum"),
+        )
+        assertEquals("SYS", responsesCustomCache.getString("instructions"))
+        assertEquals("yuuka-sum-s9", responsesCustomCache.getString("prompt_cache_key"))
+
+        val anthropicNoCache = AnthropicProtocol.buildRequest(
+            profile = sampleProfile(AiApiProtocol.Anthropic),
+            sessionId = "s1",
+            systemPrompt = "  \n ",
+            tools = sampleTools,
+            messages = userOnly,
+            options = opts,
+        )
+        assertFalse(anthropicNoCache.has("system"))
+        assertEquals(256, anthropicNoCache.getInt("max_tokens"))
+        assertEquals(0.1, anthropicNoCache.getDouble("temperature"))
+        assertEquals(0, countCacheControls(anthropicNoCache))
+    }
+
+    @Test
+    fun collectCompletionAggregatesDeltasUsageAndDefaultOptions() = runBlocking {
+        var capturedTools: List<ToolSpec>? = null
+        var capturedOptions: AiRequestOptions? = null
+        val streamed = mutableListOf<String>()
+        val transport = object : AiStreamTransport {
+            override suspend fun stream(
+                profile: AiProviderProfile,
+                sessionId: String,
+                systemPrompt: String,
+                tools: List<ToolSpec>,
+                messages: List<AgentMessage>,
+                options: AiRequestOptions,
+                onEvent: suspend (StreamEvent) -> Unit,
+            ) {
+                capturedTools = tools
+                capturedOptions = options
+                onEvent(StreamEvent.ReasoningDelta("plan "))
+                onEvent(StreamEvent.TextDelta("hello "))
+                onEvent(StreamEvent.TextDelta("world"))
+                onEvent(StreamEvent.Usage(AiUsage(10, 4, cacheReadTokens = 2)))
+                onEvent(StreamEvent.Usage(AiUsage(5, 6, cacheWriteTokens = 1)))
+                onEvent(StreamEvent.Finished("stop"))
+            }
+        }
+
+        val result = transport.collectCompletion(
+            profile = sampleProfile(AiApiProtocol.OpenAiChat),
+            sessionId = "cmp-1",
+            systemPrompt = "",
+            messages = listOf(AgentMessage.User("u1", "hi")),
+            onTextDelta = { streamed.add(it) },
+        )
+
+        assertEquals(emptyList(), capturedTools)
+        assertEquals(AiRequestOptions(enablePromptCache = false, cacheKeyPrefix = null), capturedOptions)
+        assertEquals("hello world", result.text)
+        assertEquals("plan ", result.reasoning)
+        assertEquals(AiUsage(15, 10, cacheReadTokens = 2, cacheWriteTokens = 1), result.usage)
+        assertEquals(listOf("hello ", "world"), streamed)
+    }
+
+    @Test
+    fun jsonExtractorStripsThinkingFencesAndBalancesNestedJson() {
+        val wrappedObj = "<THINK>{\"fake\":1}</think>\n```json\n{\"ok\":true,\"nested\":{\"text\":\"a}b\\\"c\\\\\"}}\n```"
+        assertEquals("{\"ok\":true,\"nested\":{\"text\":\"a}b\\\"c\\\\\"}}", AiJsonExtractor.stripThinkingAndFences(wrappedObj))
+        val parsedObj = AiJsonExtractor.extractObject(wrappedObj)
+        assertNotNull(parsedObj)
+        assertTrue(parsedObj.getBoolean("ok"))
+        assertEquals("a}b\"c\\", parsedObj.getJSONObject("nested").getString("text"))
+
+        val noisyObj = "{unclosed {not json} prefix {\"items\":[1,2]} suffix"
+        val extractedFromNoise = AiJsonExtractor.extractObject(noisyObj)
+        assertNotNull(extractedFromNoise)
+        assertEquals(2, extractedFromNoise.getJSONArray("items").getInt(1))
+
+        val wrappedArr = "<think>draft [9]</think>\n```\n[{\"k\":\"x]y\"}, {\"k\":\"z\"}]\n```"
+        val parsedArr = AiJsonExtractor.extractArray(wrappedArr)
+        assertNotNull(parsedArr)
+        assertEquals(2, parsedArr.length())
+        assertEquals("x]y", parsedArr.getJSONObject(0).getString("k"))
+
+        assertNull(AiJsonExtractor.extractObject("<think>{\"hidden\":true}</think>   "))
+        assertNull(AiJsonExtractor.extractArray("no array here"))
     }
 }

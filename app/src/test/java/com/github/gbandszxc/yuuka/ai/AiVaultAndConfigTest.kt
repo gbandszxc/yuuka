@@ -274,4 +274,105 @@ class AiVaultAndConfigTest {
         assertEquals(localVault.encode(), unlocked.encode())
         assertFails { decoded.open(account.id, SealedVault.derive("wrong-password-8", decoded.salt)) }
     }
+
+    @Test
+    fun roleRoutingResolvesOverridesClearsOnDeleteAndMergesCommutatively() {
+        val p1 = profile(id = "p1", name = "Alpha", model = "alpha-default", updatedAt = 100L)
+        val p2 = profile(id = "p2", name = "Beta", model = "beta-default", updatedAt = 100L)
+        val p3 = profile(id = "p3", name = "Gamma", model = "gamma-default", updatedAt = 100L)
+
+        var vault = AiProviderVault().upsert(p1, selectActive = true).upsert(p2)
+        assertEquals("alpha-default", vault.resolveProfile(AiModelRole.Default)?.model)
+        assertEquals("alpha-default", vault.resolveProfile(AiModelRole.Fast)?.model)
+        assertEquals("alpha-default", vault.resolveProfile(AiModelRole.Smart)?.model)
+
+        vault = vault
+            .selectRoleBinding(AiModelRole.Fast, AiRoleBinding("p2", "  beta-fast  "))
+            .selectRoleBinding(AiModelRole.Smart, AiRoleBinding("p2", "   "))
+            .upsert(p3)
+        assertEquals("p2", vault.resolveProfile(AiModelRole.Fast)?.id)
+        assertEquals("beta-fast", vault.resolveProfile(AiModelRole.Fast)?.model)
+        assertEquals("p2", vault.resolveProfile(AiModelRole.Smart)?.id)
+        assertEquals("beta-default", vault.resolveProfile(AiModelRole.Smart)?.model)
+        assertEquals("p1", vault.activeProfile?.id)
+
+        val defaultSwitched = vault.selectRoleBinding(AiModelRole.Default, AiRoleBinding("p3", "ignored"))
+        assertEquals("p3", defaultSwitched.activeProfile?.id)
+        assertEquals("gamma-default", defaultSwitched.activeProfile?.model)
+
+        val roundTripped = AiProviderVault.decode(vault.encode())
+        assertEquals(vault.encode(), roundTripped.encode())
+        assertEquals("beta-fast", roundTripped.resolveProfile(AiModelRole.Fast)?.model)
+
+        val afterDeleteP2 = vault.delete("p2")
+        assertNull(afterDeleteP2.fastBinding)
+        assertNull(afterDeleteP2.smartBinding)
+        assertTrue(afterDeleteP2.fastChangedAt > vault.fastChangedAt)
+        assertTrue(afterDeleteP2.smartChangedAt > vault.smartChangedAt)
+        assertEquals("p1", afterDeleteP2.resolveProfile(AiModelRole.Fast)?.id)
+        assertEquals("p1", afterDeleteP2.resolveProfile(AiModelRole.Smart)?.id)
+
+        val left = AiProviderVault(
+            activeId = "p1",
+            activeChangedAt = 100L,
+            records = listOf(p1, p2, p3),
+            fastBinding = AiRoleBinding("p2", "fast-a"),
+            fastChangedAt = 200L,
+            smartBinding = AiRoleBinding("p2", "smart-old"),
+            smartChangedAt = 150L,
+        )
+        val right = AiProviderVault(
+            activeId = "p1",
+            activeChangedAt = 100L,
+            records = listOf(p1, p2, p3),
+            fastBinding = AiRoleBinding("p3", "fast-b"),
+            fastChangedAt = 200L,
+            smartBinding = null,
+            smartChangedAt = 300L,
+        )
+        val mergedLR = left.merge(right)
+        val mergedRL = right.merge(left)
+        assertEquals(mergedLR.encode(), mergedRL.encode())
+        assertEquals(AiRoleBinding("p3", "fast-b"), mergedLR.fastBinding)
+        assertNull(mergedLR.smartBinding)
+        assertEquals("p1", mergedLR.resolveProfile(AiModelRole.Smart)?.id)
+
+        val salt = SealedVault.newSalt()
+        val key = SealedVault.derive("master-password-1234", salt)
+        val sealedEncoded = SealedAiVault.seal("default", salt, key, mergedLR).encode()
+        assertEquals(3, JSONObject(sealedEncoded).length())
+        assertEquals(mergedLR.encode(), SealedAiVault.decode(sealedEncoded).open("default", key).encode())
+    }
+
+    @Test
+    fun vaultDecodeSupportsLegacyJsonWithoutRoleFields() {
+        val legacyJson = JSONObject()
+            .put("activeId", "p1")
+            .put("activeChangedAt", 42L)
+            .put(
+                "records",
+                org.json.JSONArray().put(
+                    JSONObject()
+                        .put("id", "p1")
+                        .put("presetId", "deepseek")
+                        .put("name", "Legacy")
+                        .put("protocol", "openai_chat")
+                        .put("baseUrl", "https://api.deepseek.com/v1")
+                        .put("apiKey", "sk-legacy")
+                        .put("model", "deepseek-chat")
+                        .put("extraParamsJson", "")
+                        .put("updatedAt", 42L)
+                        .put("deletedAt", JSONObject.NULL),
+                ),
+            )
+            .toString()
+
+        val decoded = AiProviderVault.decode(legacyJson)
+        assertNull(decoded.fastBinding)
+        assertEquals(0L, decoded.fastChangedAt)
+        assertNull(decoded.smartBinding)
+        assertEquals(0L, decoded.smartChangedAt)
+        assertEquals("p1", decoded.resolveProfile(AiModelRole.Fast)?.id)
+        assertEquals("p1", decoded.resolveProfile(AiModelRole.Smart)?.id)
+    }
 }

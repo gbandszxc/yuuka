@@ -52,9 +52,11 @@ import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.ai.AiApiProtocol
 import com.github.gbandszxc.yuuka.ai.AiJsonConfig
+import com.github.gbandszxc.yuuka.ai.AiModelRole
 import com.github.gbandszxc.yuuka.ai.AiProviderPreset
 import com.github.gbandszxc.yuuka.ai.AiProviderPresets
 import com.github.gbandszxc.yuuka.ai.AiProviderProfile
+import com.github.gbandszxc.yuuka.ai.AiRoleBinding
 import com.github.gbandszxc.yuuka.ai.OkHttpAiLlmClient
 import com.github.gbandszxc.yuuka.data.repository.AiCloudPrepareResult
 import com.github.gbandszxc.yuuka.data.repository.AiConfigState
@@ -76,6 +78,7 @@ import com.github.gbandszxc.yuuka.ui.components.GlassSearchField
 import com.github.gbandszxc.yuuka.ui.components.GlassSegmentedPill
 import com.github.gbandszxc.yuuka.ui.components.GlassTextField
 import com.github.gbandszxc.yuuka.ui.components.GlassTopBar
+import com.github.gbandszxc.yuuka.ui.components.SettingActionRow
 import com.github.gbandszxc.yuuka.ui.components.ValueChip
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
@@ -109,6 +112,7 @@ fun AiModelsScreen(
     var editingProfile by remember { mutableStateOf<AiProviderProfile?>(null) }
     var pendingDelete by remember { mutableStateOf<AiProviderProfile?>(null) }
     var masterDialogMode by remember { mutableStateOf<AiMasterDialogMode?>(null) }
+    var routingRole by remember { mutableStateOf<AiModelRole?>(null) }
     var syncBusy by remember { mutableStateOf(false) }
 
     fun openAddEditor() {
@@ -231,6 +235,13 @@ fun AiModelsScreen(
                         }
                     }
                 }
+
+                item(key = "routing") {
+                    AiRoleRoutingCard(
+                        state = state,
+                        onSelectRole = { routingRole = it },
+                    )
+                }
             }
         }
     }
@@ -298,6 +309,365 @@ fun AiModelsScreen(
                     )
                 }
             },
+        )
+    }
+
+    routingRole?.let { role ->
+        AiRoleBindingDialog(
+            role = role,
+            profiles = state.profiles,
+            initialBinding = when (role) {
+                AiModelRole.Fast -> state.fastBinding
+                AiModelRole.Smart -> state.smartBinding
+                AiModelRole.Default -> null
+            },
+            llmClient = llmClient,
+            onSave = { binding ->
+                val account = state.account
+                val result = aiConfigs.selectRoleBinding(account, role, binding)
+                if (result.success) {
+                    routingRole = null
+                    onShowToast(context.getString(R.string.ai_routing_saved))
+                }
+                result
+            },
+            onDismiss = { routingRole = null },
+        )
+    }
+}
+
+@Composable
+private fun AiRoleRoutingCard(
+    state: AiConfigState,
+    onSelectRole: (AiModelRole) -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(YuukaShapes.chip)
+                    .background(colors.accentSoft),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = YuukaIcons.Sliders,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            CardHeading(
+                title = stringResource(R.string.ai_routing_title),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = YuukaSpacing.lg),
+            thickness = 0.5.dp,
+            color = colors.divider,
+        )
+        SettingActionRow(
+            icon = YuukaIcons.WebViewChip,
+            title = stringResource(R.string.ai_routing_fast),
+            valueBadge = roleBindingBadge(state, state.fastBinding),
+            onClick = { onSelectRole(AiModelRole.Fast) },
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = YuukaSpacing.lg),
+            thickness = 0.5.dp,
+            color = colors.divider,
+        )
+        SettingActionRow(
+            icon = YuukaIcons.Ai,
+            title = stringResource(R.string.ai_routing_smart),
+            valueBadge = roleBindingBadge(state, state.smartBinding),
+            onClick = { onSelectRole(AiModelRole.Smart) },
+        )
+    }
+}
+
+@Composable
+private fun roleBindingBadge(state: AiConfigState, binding: AiRoleBinding?): String {
+    val followDefault = stringResource(R.string.ai_routing_follow_default)
+    if (binding == null) return followDefault
+    val profile = state.profiles.firstOrNull { it.id == binding.profileId } ?: return followDefault
+    return binding.modelOverride.trim().ifBlank { profile.model.ifBlank { profile.name } }
+}
+
+@Composable
+private fun AiRoleBindingDialog(
+    role: AiModelRole,
+    profiles: List<AiProviderProfile>,
+    initialBinding: AiRoleBinding?,
+    llmClient: OkHttpAiLlmClient,
+    onSave: suspend (AiRoleBinding?) -> SyncResult,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val colors = LocalYuukaColors.current
+    val scope = rememberCoroutineScope()
+    val validInitialId = remember(initialBinding, profiles) {
+        initialBinding?.profileId?.takeIf { id -> profiles.any { it.id == id } }
+    }
+    var selectedProfileId by remember(role, validInitialId) { mutableStateOf(validInitialId) }
+    var modelOverride by remember(role, validInitialId, initialBinding) {
+        mutableStateOf(if (validInitialId != null) initialBinding?.modelOverride.orEmpty() else "")
+    }
+    var fetchedModels by remember(role) { mutableStateOf<List<String>>(emptyList()) }
+    var showModelPicker by remember(role) { mutableStateOf(false) }
+    var fetchingModels by remember(role) { mutableStateOf(false) }
+    var saving by remember(role) { mutableStateOf(false) }
+    var dialogToast by remember(role) { mutableStateOf<String?>(null) }
+    var dialogToastVersion by remember(role) { mutableIntStateOf(0) }
+    var dialogToastDurationMs by remember(role) { mutableStateOf(3200L) }
+
+    fun showDialogToast(message: String, isError: Boolean = false) {
+        dialogToast = message
+        dialogToastDurationMs = if (isError) 4800L else 3200L
+        dialogToastVersion++
+    }
+
+    LaunchedEffect(dialogToastVersion) {
+        if (dialogToastVersion == 0) return@LaunchedEffect
+        delay(dialogToastDurationMs)
+        dialogToast = null
+    }
+
+    val selectedProfile = remember(profiles, selectedProfileId) {
+        selectedProfileId?.let { id -> profiles.firstOrNull { it.id == id } }
+    }
+    val suggestedModels = remember(selectedProfile) {
+        selectedProfile?.let { AiProviderPresets.byId(it.presetId).suggestedModels }.orEmpty()
+    }
+    val quickModels = remember(suggestedModels, fetchedModels) {
+        (suggestedModels + fetchedModels).distinct()
+    }
+    val canFetch = selectedProfile != null && !fetchingModels && !saving && isValidHttpUrl(selectedProfile.baseUrl)
+
+    fun selectProfile(profileId: String?) {
+        if (profileId == selectedProfileId) return
+        selectedProfileId = profileId
+        fetchedModels = emptyList()
+        modelOverride = if (profileId != null && profileId == validInitialId) {
+            initialBinding?.modelOverride.orEmpty()
+        } else {
+            ""
+        }
+    }
+
+    fun fetchAvailableModels() {
+        val target = selectedProfile ?: return
+        if (!canFetch) return
+        fetchingModels = true
+        scope.launch {
+            val result = llmClient.fetchModels(target)
+            fetchingModels = false
+            result.onSuccess { list ->
+                fetchedModels = list
+                if (list.isEmpty()) {
+                    showDialogToast(context.getString(R.string.ai_models_no_models_found), isError = true)
+                } else {
+                    showModelPicker = true
+                }
+            }.onFailure { err ->
+                showDialogToast(err.message ?: context.getString(R.string.ai_models_no_models_found), isError = true)
+            }
+        }
+    }
+
+    fun submitSave() {
+        if (saving) return
+        saving = true
+        val binding = selectedProfile?.let { AiRoleBinding(it.id, modelOverride.trim()) }
+        scope.launch {
+            val result = onSave(binding)
+            saving = false
+            if (!result.success && result.message.isNotBlank()) {
+                showDialogToast(result.message, isError = true)
+            }
+        }
+    }
+
+    GlassDialog(
+        visible = true,
+        onDismissRequest = { if (!saving) onDismiss() },
+        maxWidth = 480.dp,
+        toastMessage = dialogToast,
+    ) {
+        Text(
+            text = stringResource(
+                when (role) {
+                    AiModelRole.Fast -> R.string.ai_routing_fast
+                    AiModelRole.Smart -> R.string.ai_routing_smart
+                    AiModelRole.Default -> R.string.ai_routing_title
+                },
+            ),
+            color = colors.textPrimary,
+            style = YuukaType.headline,
+        )
+
+        Spacer(Modifier.height(YuukaSpacing.md))
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                val followSelected = selectedProfile == null
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(YuukaShapes.control)
+                        .clickable(role = Role.RadioButton) { selectProfile(null) }
+                        .padding(horizontal = YuukaSpacing.sm, vertical = YuukaSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                ) {
+                    Text(
+                        text = stringResource(R.string.ai_routing_follow_default),
+                        color = if (followSelected) colors.accent else colors.textPrimary,
+                        style = YuukaType.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (followSelected) {
+                        Icon(
+                            imageVector = YuukaIcons.Check,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                profiles.forEach { profile ->
+                    HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
+                    val isSelected = selectedProfile?.id == profile.id
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 52.dp)
+                            .clip(YuukaShapes.control)
+                            .clickable(role = Role.RadioButton) { selectProfile(profile.id) }
+                            .padding(horizontal = YuukaSpacing.sm, vertical = YuukaSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                    ) {
+                        Text(
+                            text = profile.name,
+                            color = if (isSelected) colors.accent else colors.textPrimary,
+                            style = YuukaType.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (profile.model.isNotBlank()) {
+                            ValueChip(text = profile.model)
+                        }
+                        if (isSelected) {
+                            Icon(
+                                imageVector = YuukaIcons.Check,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (selectedProfile != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                    ) {
+                        FieldLabel(
+                            text = stringResource(R.string.ai_routing_model_override),
+                            modifier = Modifier.weight(1f),
+                        )
+                        GlassButton(
+                            text = stringResource(R.string.ai_models_pick_model),
+                            onClick = {
+                                if (quickModels.isNotEmpty()) {
+                                    showModelPicker = true
+                                } else {
+                                    fetchAvailableModels()
+                                }
+                            },
+                            tone = GlassButtonTone.Tonal,
+                            enabled = quickModels.isNotEmpty() || canFetch,
+                            leadingIcon = YuukaIcons.Search,
+                            compact = true,
+                        )
+                        if (fetchingModels) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = colors.accent,
+                            )
+                        }
+                        GlassButton(
+                            text = stringResource(
+                                if (fetchingModels) R.string.ai_models_fetching_models
+                                else R.string.ai_models_fetch_models,
+                            ),
+                            onClick = ::fetchAvailableModels,
+                            tone = GlassButtonTone.Tonal,
+                            enabled = canFetch,
+                            leadingIcon = if (fetchingModels) null else YuukaIcons.Refresh,
+                            compact = true,
+                        )
+                    }
+                    GlassTextField(
+                        value = modelOverride,
+                        onValueChange = { modelOverride = it },
+                        placeholder = selectedProfile.model.ifBlank {
+                            stringResource(R.string.ai_models_model_placeholder)
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(YuukaSpacing.lg))
+
+        GlassDialogActions(
+            cancelText = stringResource(R.string.common_cancel),
+            confirmText = stringResource(if (saving) R.string.password_processing else R.string.common_save),
+            onCancel = onDismiss,
+            onConfirm = ::submitSave,
+            confirmEnabled = !saving,
+            cancelEnabled = !saving,
+        )
+    }
+
+    if (showModelPicker && selectedProfile != null) {
+        AiModelPickerDialog(
+            models = quickModels,
+            selectedModel = modelOverride.trim(),
+            fetching = fetchingModels,
+            canFetch = canFetch,
+            toastMessage = dialogToast,
+            onRefresh = ::fetchAvailableModels,
+            onSelect = { chosen ->
+                modelOverride = chosen
+                showModelPicker = false
+            },
+            onDismiss = { showModelPicker = false },
         )
     }
 }

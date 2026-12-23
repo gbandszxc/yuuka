@@ -11,10 +11,13 @@ object OpenAiChatProtocol {
         systemPrompt: String,
         tools: List<ToolSpec>,
         messages: List<AgentMessage>,
+        options: AiRequestOptions = AiRequestOptions(),
         includeStreamOptions: Boolean = true,
     ): JSONObject {
         val wireMessages = JSONArray()
-        wireMessages.put(JSONObject().put("role", "system").put("content", systemPrompt))
+        if (systemPrompt.isNotBlank()) {
+            wireMessages.put(JSONObject().put("role", "system").put("content", systemPrompt))
+        }
 
         for (message in messages) {
             when (message) {
@@ -73,6 +76,9 @@ object OpenAiChatProtocol {
             .put("model", profile.model)
             .put("stream", true)
             .put("messages", wireMessages)
+
+        options.maxTokens?.let { base.put("max_tokens", it) }
+        options.temperature?.let { base.put("temperature", it) }
 
         if (includeStreamOptions) {
             base.put("stream_options", JSONObject().put("include_usage", true))

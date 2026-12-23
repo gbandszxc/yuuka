@@ -13,14 +13,8 @@ object AnthropicProtocol {
         systemPrompt: String,
         tools: List<ToolSpec>,
         messages: List<AgentMessage>,
+        options: AiRequestOptions = AiRequestOptions(),
     ): JSONObject {
-        val systemBlocks = JSONArray().put(
-            JSONObject()
-                .put("type", "text")
-                .put("text", systemPrompt)
-                .put("cache_control", ephemeralCacheControl()),
-        )
-
         val wirePairs = mutableListOf<Pair<String, JSONArray>>()
         fun appendBlock(role: String, block: JSONObject) {
             val last = wirePairs.lastOrNull()
@@ -88,9 +82,11 @@ object AnthropicProtocol {
             }
         }
 
-        val lastUserPair = wirePairs.lastOrNull { it.first == "user" && it.second.length() > 0 }
-        lastUserPair?.second?.optJSONObject(lastUserPair.second.length() - 1)
-            ?.put("cache_control", ephemeralCacheControl())
+        if (options.enablePromptCache) {
+            val lastUserPair = wirePairs.lastOrNull { it.first == "user" && it.second.length() > 0 }
+            lastUserPair?.second?.optJSONObject(lastUserPair.second.length() - 1)
+                ?.put("cache_control", ephemeralCacheControl())
+        }
 
         val wireMessages = JSONArray()
         for ((role, blocks) in wirePairs) {
@@ -103,10 +99,21 @@ object AnthropicProtocol {
 
         val base = JSONObject()
             .put("model", profile.model)
-            .put("max_tokens", 4096)
+            .put("max_tokens", options.maxTokens ?: 4096)
             .put("stream", true)
-            .put("system", systemBlocks)
             .put("messages", wireMessages)
+
+        options.temperature?.let { base.put("temperature", it) }
+
+        if (systemPrompt.isNotBlank()) {
+            val systemBlock = JSONObject()
+                .put("type", "text")
+                .put("text", systemPrompt)
+            if (options.enablePromptCache) {
+                systemBlock.put("cache_control", ephemeralCacheControl())
+            }
+            base.put("system", JSONArray().put(systemBlock))
+        }
 
         if (tools.isNotEmpty()) {
             val toolsJson = JSONArray()
@@ -115,7 +122,7 @@ object AnthropicProtocol {
                     .put("name", tool.name)
                     .put("description", tool.description)
                     .put("input_schema", tool.parametersSchema)
-                if (index == tools.lastIndex) {
+                if (options.enablePromptCache && index == tools.lastIndex) {
                     obj.put("cache_control", ephemeralCacheControl())
                 }
                 toolsJson.put(obj)
