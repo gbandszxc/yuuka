@@ -178,14 +178,18 @@ fun BrowserWorkspace(
     var showTranslateDoneFlash by remember(activeTab?.id) { mutableStateOf(false) }
 
     LaunchedEffect(activeTab?.id, state.tabTranslateState?.phase) {
-        val phase = state.tabTranslateState?.phase
+        val translate = state.tabTranslateState
+        val phase = translate?.phase
         val prev = lastTranslatePhase
         lastTranslatePhase = phase
-        if ((prev == TranslatePhase.Pass1 || prev == TranslatePhase.Pass2) && phase == TranslatePhase.Ready) {
+        if ((prev == TranslatePhase.Pass1 || prev == TranslatePhase.Pass2) &&
+            phase == TranslatePhase.Ready &&
+            translate.translatedCount > 0
+        ) {
             showTranslateDoneFlash = true
             kotlinx.coroutines.delay(1400L)
             showTranslateDoneFlash = false
-        } else if (phase != TranslatePhase.Ready) {
+        } else if (phase != TranslatePhase.Ready || translate.translatedCount <= 0) {
             showTranslateDoneFlash = false
         }
     }
@@ -930,6 +934,7 @@ private fun SiteMenuButtonWithTranslateBadge(
     val dotColor = when {
         translateState != null &&
             translateState.phase == TranslatePhase.Ready &&
+            translateState.translatedCount > 0 &&
             translateState.displayMode != TranslateDisplayMode.Original -> colors.accent
         translateState?.phase == TranslatePhase.Error -> colors.danger
         else -> null

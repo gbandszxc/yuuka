@@ -217,21 +217,24 @@ private fun AutofillSheetContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
                     ) {
-                        if (statusError != null) {
-                            ValueChip(
-                                text = statusError,
-                                tint = colors.dangerSoft,
-                                textColor = colors.danger,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                        } else if (appliedCount != null) {
-                            ValueChip(
-                                text = stringResource(R.string.ai_autofill_applied_count, appliedCount),
-                                tint = colors.success.copy(alpha = 0.14f),
-                                textColor = colors.success,
-                            )
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (statusError != null) {
+                                ValueChip(
+                                    text = statusError,
+                                    tint = colors.dangerSoft,
+                                    textColor = colors.danger,
+                                )
+                            } else if (appliedCount != null) {
+                                ValueChip(
+                                    text = stringResource(R.string.ai_autofill_applied_count, appliedCount),
+                                    tint = colors.success.copy(alpha = 0.14f),
+                                    textColor = colors.success,
+                                )
+                            }
                         }
-                        Box(modifier = Modifier.weight(1f))
                         if (usageTokens != null) {
                             ValueChip(text = stringResource(R.string.ai_autofill_usage_tokens, usageTokens))
                         }

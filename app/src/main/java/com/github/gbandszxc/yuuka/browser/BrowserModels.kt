@@ -206,6 +206,7 @@ interface BrowserTabHostCallbacks {
     fun onAttachWebViewToTab(tabId: String, webView: WebView)
     fun onDetachWebViewFromTab(tabId: String, webView: WebView)
     fun onPageVisited(url: String, title: String)
+    fun onTabPageStarted(tabId: String, url: String) {}
     fun onRequestDownload(
         incognito: Boolean,
         url: String,

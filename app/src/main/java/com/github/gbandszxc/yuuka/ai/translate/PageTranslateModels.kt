@@ -161,7 +161,7 @@ data class TabTranslateState(
         get() = phase == TranslatePhase.Pass1 || phase == TranslatePhase.Pass2
 
     val hasTranslations: Boolean
-        get() = translatedCount > 0 || phase == TranslatePhase.Ready || phase == TranslatePhase.Paused
+        get() = translatedCount > 0
 }
 
 object PageTranslateCodec {

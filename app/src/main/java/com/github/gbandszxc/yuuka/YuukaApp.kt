@@ -386,6 +386,18 @@ class YuukaApp : Application() {
                 }
             }
 
+            override fun onTabPageStarted(tabId: String, url: String) {
+                if (::pageTranslateController.isInitialized) {
+                    pageTranslateController.onTabPageStarted(tabId, url)
+                }
+                if (::smartAutofillController.isInitialized) {
+                    smartAutofillController.onTabPageStarted(tabId, url)
+                }
+                if (::pageSummaryController.isInitialized) {
+                    pageSummaryController.onTabUrlChanged(tabId, url)
+                }
+            }
+
             override fun onRequestDownload(
                 incognito: Boolean,
                 url: String,
@@ -683,6 +695,8 @@ class YuukaApp : Application() {
                     val prevUrl = previousTabUrls[tab.id]
                     if (prevUrl != null && prevUrl != tab.url) {
                         pageTranslateController.onTabUrlChanged(tab.id, tab.url)
+                        pageSummaryController.onTabUrlChanged(tab.id, tab.url)
+                        smartAutofillController.onTabUrlChanged(tab.id, tab.url)
                     }
                 }
                 previousTabUrls = currentUrls

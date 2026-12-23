@@ -50,4 +50,7 @@
     <string name="ai_translate_glossary_source">源术语</string>
     <string name="ai_translate_glossary_target">译法</string>
     <string name="ai_translate_usage_tokens">%1$s 词元</string>
+    <string name="ai_translate_error_no_content">当前页面未检测到可翻译内容</string>
+    <string name="ai_translate_error_no_translations">未能生成有效译文，请重试</string>
+    <string name="ai_translate_error_page_unavailable">页面暂不可用</string>
 </resources>

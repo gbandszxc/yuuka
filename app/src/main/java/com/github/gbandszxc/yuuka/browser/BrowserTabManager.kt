@@ -1472,6 +1472,9 @@ class BrowserTabManager(
             }
             clearTabSniffedMedia(tabId)
             clearDevToolsNetwork(tabId)
+            if (isRealPage) {
+                callbacks.onTabPageStarted(tabId, currentUrl)
+            }
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 view.evaluateJavascript(pageGestures(), null)
                 pluginHost.collectDocumentStartJs()?.let { js ->

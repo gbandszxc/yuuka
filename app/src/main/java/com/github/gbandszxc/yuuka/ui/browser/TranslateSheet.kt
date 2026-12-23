@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.gbandszxc.yuuka.R
+import com.github.gbandszxc.yuuka.ai.translate.PageTranslateController
 import com.github.gbandszxc.yuuka.ai.translate.TabTranslateState
 import com.github.gbandszxc.yuuka.ai.translate.TranslateColorTheme
 import com.github.gbandszxc.yuuka.ai.translate.TranslateDisplayMode
@@ -172,7 +173,9 @@ private fun TranslateSheetContent(
             icon = YuukaIcons.Language,
             title = stringResource(R.string.ai_translate_title),
             onDismiss = onDismiss,
-            badge = if (state.phase != TranslatePhase.Idle) {
+            badge = if (state.phase != TranslatePhase.Idle &&
+                (state.phase != TranslatePhase.Ready || state.translatedCount > 0)
+            ) {
                 { TranslateStatusBadge(state = state) }
             } else {
                 null
@@ -208,7 +211,12 @@ private fun TranslateSheetContent(
             return@Column
         }
 
-        val errorMessage = state.error?.takeIf { it.isNotBlank() }
+        val errorMessage = when (state.error?.takeIf { it.isNotBlank() }) {
+            PageTranslateController.ERROR_NO_CONTENT -> stringResource(R.string.ai_translate_error_no_content)
+            PageTranslateController.ERROR_NO_TRANSLATIONS -> stringResource(R.string.ai_translate_error_no_translations)
+            PageTranslateController.ERROR_PAGE_UNAVAILABLE -> stringResource(R.string.ai_translate_error_page_unavailable)
+            else -> state.error?.takeIf { it.isNotBlank() }
+        }
         if (state.phase == TranslatePhase.Error && errorMessage != null) {
             Box(
                 modifier = Modifier
@@ -539,7 +547,7 @@ private fun TranslateActionRow(
                 }
             }
         }
-        state.phase == TranslatePhase.Ready -> {
+        state.phase == TranslatePhase.Ready && state.translatedCount > 0 -> {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
@@ -619,24 +627,29 @@ private fun TranslateGlossaryInlineSection(
             tint = colors.accent,
             modifier = Modifier.size(16.dp),
         )
-        Text(
-            text = stringResource(R.string.ai_translate_brief_title),
-            color = colors.textPrimary,
-            style = YuukaType.label,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        brief?.detectedLang?.takeIf { it.isNotBlank() }?.let { lang ->
-            ValueChip(text = lang, tint = colors.accentSoft, textColor = colors.accent)
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+        ) {
+            Text(
+                text = stringResource(R.string.ai_translate_brief_title),
+                color = colors.textPrimary,
+                style = YuukaType.label,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            brief?.detectedLang?.takeIf { it.isNotBlank() }?.let { lang ->
+                ValueChip(text = lang, tint = colors.accentSoft, textColor = colors.accent)
+            }
+            brief?.domainTone?.takeIf { it.isNotBlank() }?.let { tone ->
+                ValueChip(text = tone)
+            }
+            if (totalGlossaryCount > 0) {
+                ValueChip(text = totalGlossaryCount.toString())
+            }
         }
-        brief?.domainTone?.takeIf { it.isNotBlank() }?.let { tone ->
-            ValueChip(text = tone)
-        }
-        if (totalGlossaryCount > 0) {
-            ValueChip(text = totalGlossaryCount.toString())
-        }
-        Spacer(Modifier.weight(1f))
         Icon(
             imageVector = if (expanded) YuukaIcons.ChevronDown else YuukaIcons.ChevronRight,
             contentDescription = null,

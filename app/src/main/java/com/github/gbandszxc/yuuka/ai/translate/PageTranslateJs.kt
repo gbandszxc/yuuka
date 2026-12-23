@@ -16,7 +16,7 @@ object PageTranslateJs {
   const BLOCK_SELECTOR = "p,h1,h2,h3,h4,h5,h6,li,blockquote,td,th,figcaption,dt,dd,summary";
   const LEAF_SELECTOR = "div,article,section";
   const DIRECT_POST_SELECTOR = '[data-testid="tweetText"], shreddit-comment [slot="comment"], [slot="text-body"], [data-test-id="post-content"], .commtext';
-  const DIRECT_NOVEL_ROOT_SELECTOR = '#novel_honbun, .novel_view, [class*="novel-body"], .markdown-body, .comment-body';
+  const DIRECT_NOVEL_ROOT_SELECTOR = '#novel_honbun, #novel-text-container, [class*="novel-text-container"], .novel_view, [class*="novel-body"], .markdown-body, .comment-body';
   const SKIP_TAGS = new Set([
     "SCRIPT", "STYLE", "NOSCRIPT", "CODE", "PRE", "KBD", "SAMP",
     "SVG", "MATH", "INPUT", "TEXTAREA", "SELECT", "BUTTON",
@@ -50,6 +50,7 @@ object PageTranslateJs {
 
   const state = {
     version: 2,
+    initialized: false,
     nextId: 1,
     displayMode: "bilingual",
     stylePreset: "color",
@@ -235,13 +236,7 @@ object PageTranslateJs {
   function isLeafContainer(el) {
     if (el.querySelector(BLOCK_SELECTOR)) return false;
     if (el.querySelector("div,article,section,ul,ol,table,form,nav,footer")) return false;
-    let directText = "";
-    for (const child of el.childNodes) {
-      if (child.nodeType === 3) {
-        directText += child.nodeValue || "";
-      }
-    }
-    return hasMeaningfulText(directText);
+    return hasMeaningfulText(serializeElement(el).text);
   }
 
   function isDirectLeafRoot(el) {
@@ -519,11 +514,14 @@ object PageTranslateJs {
       for (const post of directPosts) {
         registerBlock(post, true, post);
       }
-      return;
+      if (state.order.length > 0) return;
     }
     const resolved = resolveMainRoots();
     for (const root of resolved.roots) {
       scanRoot(root, resolved.trustedDirect);
+    }
+    if (state.order.length === 0 && !resolved.roots.includes(document.body)) {
+      scanRoot(document.body, false);
     }
   }
 
@@ -674,6 +672,7 @@ object PageTranslateJs {
   }
 
   function scanBlocks(displayMode, stylePreset, scope, themeJson) {
+    state.initialized = true;
     if (displayMode) state.displayMode = displayMode;
     if (stylePreset) state.stylePreset = stylePreset;
     if (scope === "main" || scope === "full") state.scope = scope;
@@ -688,6 +687,15 @@ object PageTranslateJs {
   }
 
   function drainPriorityBatch(maxBlocks, maxChars) {
+    if (!state.initialized) {
+      return JSON.stringify({
+        fresh: true,
+        total: 0,
+        translated: 0,
+        remaining: 0,
+        items: [],
+      });
+    }
     scanNewNodes();
     const limitBlocks = Math.max(1, Number(maxBlocks) || 12);
     const limitChars = Math.max(200, Number(maxChars) || 3200);
@@ -725,6 +733,7 @@ object PageTranslateJs {
     }
 
     return JSON.stringify({
+      fresh: false,
       total: state.order.length,
       translated: state.translated.size,
       remaining: state.pending.size,
@@ -843,6 +852,7 @@ object PageTranslateJs {
     state.skipped.clear();
     state.visibleIds.clear();
     state.perBlockOverride.clear();
+    state.initialized = false;
     state.nextId = 1;
     return "ok";
   }

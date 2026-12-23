@@ -160,6 +160,7 @@ internal fun SiteDialog(
                             translateState.isTranslating ->
                                 stringResource(R.string.ai_translate_status_translating_init)
                             translateState.phase == TranslatePhase.Ready &&
+                                translateState.translatedCount > 0 &&
                                 translateState.displayMode != TranslateDisplayMode.Original ->
                                 stringResource(R.string.ai_translate_status_done_short)
                             translateState.phase == TranslatePhase.Paused ->
@@ -169,6 +170,7 @@ internal fun SiteDialog(
                         val translateActive = translateState != null && (
                             translateState.isTranslating ||
                                 (translateState.phase == TranslatePhase.Ready &&
+                                    translateState.translatedCount > 0 &&
                                     translateState.displayMode != TranslateDisplayMode.Original)
                             )
                         add(

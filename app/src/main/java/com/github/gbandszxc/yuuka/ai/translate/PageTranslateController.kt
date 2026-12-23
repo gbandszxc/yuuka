@@ -110,10 +110,10 @@ class PageTranslateController internal constructor(
     private val pass1Cache = ConcurrentHashMap<String, CachedBrief>()
 
     fun startOrResume(tabId: String) {
-        startInternal(tabId, clearDomFirst = false)
+        startInternal(tabId, clearDomFirst = false, bypassCache = false)
     }
 
-    private fun startInternal(tabId: String, clearDomFirst: Boolean) {
+    private fun startInternal(tabId: String, clearDomFirst: Boolean, bypassCache: Boolean = false) {
         val current = ensureState(tabId)
         val existingJob = activeJobs[tabId]
         if (!clearDomFirst && existingJob?.isActive == true && current.active && current.phase != TranslatePhase.Error) {
@@ -177,6 +177,7 @@ class PageTranslateController internal constructor(
                     initialColorTheme = colorTheme,
                     initialScope = translateScope,
                     useGlossaryPass = useGlossaryPass,
+                    bypassCache = bypassCache,
                     pass1Profile = pass1Profile,
                     pass2Profile = pass2Profile,
                 )
@@ -210,6 +211,7 @@ class PageTranslateController internal constructor(
         initialColorTheme: TranslateColorTheme,
         initialScope: TranslateScope,
         useGlossaryPass: Boolean,
+        bypassCache: Boolean,
         pass1Profile: AiProviderProfile,
         pass2Profile: AiProviderProfile,
     ) {
@@ -231,7 +233,7 @@ class PageTranslateController internal constructor(
                 val sampleJson = PageTranslateCodec.decodeJsString(sampleRaw)
                 if (sampleJson == null) {
                     updateState(tabId) {
-                        it.copy(active = false, phase = TranslatePhase.Error, error = "Page unavailable")
+                        it.copy(active = false, phase = TranslatePhase.Error, error = ERROR_PAGE_UNAVAILABLE)
                     }
                     return
                 }
@@ -265,7 +267,7 @@ class PageTranslateController internal constructor(
         val scanObj = PageTranslateCodec.decodeJsObject(scanRaw)
         if (scanObj == null) {
             updateState(tabId) {
-                it.copy(active = false, phase = TranslatePhase.Error, error = "Page unavailable")
+                it.copy(active = false, phase = TranslatePhase.Error, error = ERROR_PAGE_UNAVAILABLE)
             }
             return
         }
@@ -277,6 +279,8 @@ class PageTranslateController internal constructor(
         }
 
         var isFirstBatch = true
+        var emptyScanRetries = 0
+        var nullEvalRetries = 0
         while (coroutineContext.isActive) {
             val latest = _tabStates.value[tabId] ?: return
             if (!latest.active) return
@@ -284,7 +288,36 @@ class PageTranslateController internal constructor(
             val maxBlocks = if (isFirstBatch) FIRST_BATCH_MAX_BLOCKS else BATCH_MAX_BLOCKS
             val maxChars = if (isFirstBatch) FIRST_BATCH_MAX_CHARS else BATCH_MAX_CHARS
             val batchRaw = evalJs(tabId, PageTranslateJs.drainPriorityBatch(maxBlocks, maxChars))
-            val batchObj = PageTranslateCodec.decodeJsObject(batchRaw) ?: return
+            val batchObj = PageTranslateCodec.decodeJsObject(batchRaw)
+            if (batchObj == null) {
+                if (nullEvalRetries < 2) {
+                    nullEvalRetries++
+                    delay(pollIntervalMs)
+                    continue
+                }
+                updateState(tabId) {
+                    it.copy(
+                        active = false,
+                        phase = if (it.translatedCount > 0) TranslatePhase.Paused else TranslatePhase.Error,
+                        error = if (it.translatedCount > 0) it.error else ERROR_PAGE_UNAVAILABLE,
+                    )
+                }
+                return
+            }
+            nullEvalRetries = 0
+            if (batchObj.optBoolean("fresh", false)) {
+                updateState(tabId) {
+                    it.copy(
+                        active = false,
+                        phase = TranslatePhase.Idle,
+                        brief = null,
+                        translatedCount = 0,
+                        totalCount = 0,
+                        error = null,
+                    )
+                }
+                return
+            }
             val total = batchObj.optInt("total", latest.totalCount)
             val translated = batchObj.optInt("translated", latest.translatedCount)
             val remaining = batchObj.optInt("remaining", 0)
@@ -296,8 +329,51 @@ class PageTranslateController internal constructor(
 
             if (items.isEmpty()) {
                 if (remaining == 0) {
-                    updateState(tabId) {
-                        if (it.phase == TranslatePhase.Ready) it else it.copy(phase = TranslatePhase.Ready)
+                    when {
+                        translated > 0 -> {
+                            emptyScanRetries = 0
+                            updateState(tabId) {
+                                if (it.phase == TranslatePhase.Ready) it else it.copy(phase = TranslatePhase.Ready)
+                            }
+                        }
+                        total == 0 && latest.translatedCount > 0 -> {
+                            updateState(tabId) {
+                                it.copy(
+                                    active = false,
+                                    phase = TranslatePhase.Idle,
+                                    brief = null,
+                                    translatedCount = 0,
+                                    totalCount = 0,
+                                    error = null,
+                                )
+                            }
+                            return
+                        }
+                        total == 0 -> {
+                            if (emptyScanRetries < 1) {
+                                emptyScanRetries++
+                                delay(pollIntervalMs)
+                                continue
+                            }
+                            updateState(tabId) {
+                                it.copy(
+                                    active = false,
+                                    phase = TranslatePhase.Error,
+                                    error = ERROR_NO_CONTENT,
+                                )
+                            }
+                            return
+                        }
+                        else -> {
+                            updateState(tabId) {
+                                it.copy(
+                                    active = false,
+                                    phase = TranslatePhase.Error,
+                                    error = ERROR_NO_TRANSLATIONS,
+                                )
+                            }
+                            return
+                        }
                     }
                 }
                 delay(pollIntervalMs)
@@ -305,6 +381,7 @@ class PageTranslateController internal constructor(
             }
 
             isFirstBatch = false
+            emptyScanRetries = 0
             updateState(tabId) {
                 if (it.phase == TranslatePhase.Pass2) it else it.copy(phase = TranslatePhase.Pass2)
             }
@@ -319,7 +396,8 @@ class PageTranslateController internal constructor(
                     glossaryFingerprint = glossaryFp,
                 )
             }
-            val cacheHits = cacheGet(keyById.values.toList())
+            val useCacheRead = !bypassCache && !isIncognitoProvider(tabId)
+            val cacheHits = if (useCacheRead) cacheGet(keyById.values.toList()) else emptyMap()
             val hitPairs = ArrayList<Pair<String, String>>()
             val misses = ArrayList<TranslateBlockItem>()
 
@@ -559,7 +637,7 @@ class PageTranslateController internal constructor(
 
     fun retranslate(tabId: String) {
         pass1Cache.remove(tabId)
-        startInternal(tabId, clearDomFirst = true)
+        startInternal(tabId, clearDomFirst = true, bypassCache = true)
     }
 
     fun stop(tabId: String) {
@@ -615,6 +693,33 @@ class PageTranslateController internal constructor(
         }
     }
 
+    fun onTabPageStarted(tabId: String, newUrl: String) {
+        val existing = _tabStates.value[tabId] ?: return
+        activeJobs.remove(tabId)?.cancel()
+        pass1Cache.remove(tabId)
+        val nextHost = PageTranslateCodec.normalizeHost(newUrl)
+        val hostChanged = existing.host != nextHost
+        updateState(tabId) {
+            it.copy(
+                url = newUrl,
+                host = nextHost,
+                active = false,
+                phase = TranslatePhase.Idle,
+                brief = null,
+                userGlossary = if (hostChanged) emptyList() else it.userGlossary,
+                translatedCount = 0,
+                totalCount = 0,
+                error = null,
+            )
+        }
+        if (hostChanged) {
+            scope.launch {
+                val entries = glossaryGet(nextHost)
+                updateState(tabId) { if (it.host == nextHost) it.copy(userGlossary = entries) else it }
+            }
+        }
+    }
+
     fun onTabUrlChanged(tabId: String, newUrl: String) {
         val existing = _tabStates.value[tabId] ?: return
         val prevBase = existing.url.substringBefore('#')
@@ -625,26 +730,7 @@ class PageTranslateController internal constructor(
             }
             return
         }
-        activeJobs.remove(tabId)?.cancel()
-        pass1Cache.remove(tabId)
-        val nextHost = PageTranslateCodec.normalizeHost(newUrl)
-        updateState(tabId) {
-            it.copy(
-                url = newUrl,
-                host = nextHost,
-                active = false,
-                phase = TranslatePhase.Idle,
-                brief = null,
-                userGlossary = if (it.host == nextHost) it.userGlossary else emptyList(),
-                translatedCount = 0,
-                totalCount = 0,
-                error = null,
-            )
-        }
-        scope.launch {
-            val entries = glossaryGet(nextHost)
-            updateState(tabId) { if (it.host == nextHost) it.copy(userGlossary = entries) else it }
-        }
+        onTabPageStarted(tabId, newUrl)
     }
 
     fun removeTabs(tabIds: Set<String>) {
@@ -757,6 +843,9 @@ class PageTranslateController internal constructor(
     }
 
     companion object {
+        const val ERROR_NO_CONTENT = "ERR_NO_CONTENT"
+        const val ERROR_NO_TRANSLATIONS = "ERR_NO_TRANSLATIONS"
+        const val ERROR_PAGE_UNAVAILABLE = "ERR_PAGE_UNAVAILABLE"
         private const val FIRST_BATCH_MAX_BLOCKS = 6
         private const val FIRST_BATCH_MAX_CHARS = 1800
         private const val BATCH_MAX_BLOCKS = 12

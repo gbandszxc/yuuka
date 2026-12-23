@@ -731,4 +731,278 @@ class PageTranslateTest {
         assertEquals("", PageTranslateCodec.normalizeHost("data:text/html,hi"))
         assertEquals("", PageTranslateCodec.normalizeHost("javascript:void(0)"))
     }
+
+    @Test
+    fun controllerReportsErrorInsteadOfReadyWhenNoBlocksFound() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val transport = FakeTransport { _, _ ->
+                error("LLM must not be called when page has no blocks")
+            }
+            val controller = PageTranslateController(
+                scope = scope,
+                profileForRole = { testProfile },
+                llmClient = transport,
+                evalJs = { _, script ->
+                    val tail = script.substringAfterLast("window.__yuukaTranslate.")
+                    when {
+                        tail.startsWith("scanBlocks(") -> JSONObject.quote("""{"total":0,"translated":0,"remaining":0}""")
+                        tail.startsWith("drainPriorityBatch(") -> JSONObject.quote("""{"fresh":false,"total":0,"translated":0,"remaining":0,"items":[]}""")
+                        else -> JSONObject.quote("ok")
+                    }
+                },
+                isIncognitoProvider = { false },
+                tabUrlProvider = { "https://example.com/empty" },
+                cacheGet = { emptyMap() },
+                cachePut = { },
+                glossaryGet = { emptyList() },
+                glossaryUpsert = { _, _, _ -> },
+                glossaryDelete = { },
+                pollIntervalMs = 20L,
+            )
+
+            controller.startOrResume("tab-empty")
+            awaitUntil { controller.tabStates.value["tab-empty"]?.phase == TranslatePhase.Error }
+
+            val state = controller.tabStates.value.getValue("tab-empty")
+            assertEquals(false, state.active)
+            assertEquals(PageTranslateController.ERROR_NO_CONTENT, state.error)
+            assertEquals(false, state.hasTranslations)
+            assertEquals(0, transport.calls.size)
+            controller.clearAll()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun controllerReportsErrorInsteadOfReadyWhenAllBlocksSkipped() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            var batchDrained = false
+            val transport = FakeTransport { _, _ -> "not-json" to null }
+            val controller = PageTranslateController(
+                scope = scope,
+                profileForRole = { testProfile },
+                llmClient = transport,
+                evalJs = { _, script ->
+                    val tail = script.substringAfterLast("window.__yuukaTranslate.")
+                    when {
+                        tail.startsWith("scanBlocks(") -> JSONObject.quote("""{"total":1,"translated":0,"remaining":1}""")
+                        tail.startsWith("drainPriorityBatch(") -> {
+                            if (!batchDrained) {
+                                batchDrained = true
+                                JSONObject.quote("""{"fresh":false,"total":1,"translated":0,"remaining":0,"items":[{"id":"t1","text":"Hello","hash":"h1","tagCount":0}]}""")
+                            } else {
+                                JSONObject.quote("""{"fresh":false,"total":1,"translated":0,"remaining":0,"items":[]}""")
+                            }
+                        }
+                        else -> JSONObject.quote("ok")
+                    }
+                },
+                isIncognitoProvider = { false },
+                tabUrlProvider = { "https://example.com/skip" },
+                cacheGet = { emptyMap() },
+                cachePut = { },
+                glossaryGet = { emptyList() },
+                glossaryUpsert = { _, _, _ -> },
+                glossaryDelete = { },
+                pollIntervalMs = 20L,
+            )
+
+            controller.startOrResume("tab-skip")
+            awaitUntil { controller.tabStates.value["tab-skip"]?.phase == TranslatePhase.Error }
+
+            val state = controller.tabStates.value.getValue("tab-skip")
+            assertEquals(false, state.active)
+            assertEquals(PageTranslateController.ERROR_NO_TRANSLATIONS, state.error)
+            assertEquals(false, state.hasTranslations)
+            controller.clearAll()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun controllerResetsReadyStateOnSameUrlReloadAndFreshRuntime() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            var returnFresh = false
+            var batchDrained = false
+            val transport = FakeTransport { _, _ ->
+                """{"id":"t1","text":"你好"}""" to null
+            }
+            val controller = PageTranslateController(
+                scope = scope,
+                profileForRole = { testProfile },
+                llmClient = transport,
+                evalJs = { _, script ->
+                    val tail = script.substringAfterLast("window.__yuukaTranslate.")
+                    when {
+                        tail.startsWith("scanBlocks(") -> JSONObject.quote("""{"total":1,"translated":0,"remaining":1}""")
+                        tail.startsWith("drainPriorityBatch(") -> {
+                            when {
+                                returnFresh -> JSONObject.quote("""{"fresh":true,"total":0,"translated":0,"remaining":0,"items":[]}""")
+                                !batchDrained -> {
+                                    batchDrained = true
+                                    JSONObject.quote("""{"fresh":false,"total":1,"translated":0,"remaining":0,"items":[{"id":"t1","text":"Hello","hash":"h1","tagCount":0}]}""")
+                                }
+                                else -> JSONObject.quote("""{"fresh":false,"total":1,"translated":1,"remaining":0,"items":[]}""")
+                            }
+                        }
+                        tail.startsWith("applyTranslations(") -> JSONObject.quote("""{"applied":1,"total":1,"translated":1,"remaining":0}""")
+                        else -> JSONObject.quote("ok")
+                    }
+                },
+                isIncognitoProvider = { false },
+                tabUrlProvider = { "https://example.com/post" },
+                cacheGet = { emptyMap() },
+                cachePut = { },
+                glossaryGet = { emptyList() },
+                glossaryUpsert = { _, _, _ -> },
+                glossaryDelete = { },
+                pollIntervalMs = 20L,
+            )
+
+            controller.startOrResume("tab-reload")
+            awaitUntil { controller.tabStates.value["tab-reload"]?.phase == TranslatePhase.Ready }
+            controller.onTabPageStarted("tab-reload", "https://example.com/post")
+
+            val afterReload = controller.tabStates.value.getValue("tab-reload")
+            assertEquals(TranslatePhase.Idle, afterReload.phase)
+            assertEquals(false, afterReload.active)
+            assertEquals(0, afterReload.translatedCount)
+
+            batchDrained = false
+            controller.startOrResume("tab-reload")
+            awaitUntil { controller.tabStates.value["tab-reload"]?.phase == TranslatePhase.Ready }
+            returnFresh = true
+            awaitUntil { controller.tabStates.value["tab-reload"]?.phase == TranslatePhase.Idle }
+
+            val afterFresh = controller.tabStates.value.getValue("tab-reload")
+            assertEquals(false, afterFresh.active)
+            assertEquals(0, afterFresh.translatedCount)
+            controller.clearAll()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun controllerRetranslateBypassesStaleCacheAndIncognitoSkipsCacheGet() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val cacheGets = AtomicInteger(0)
+            val cachePuts = AtomicInteger(0)
+            var isIncognito = false
+            var batchDrained = false
+            val transport = FakeTransport { _, _ ->
+                """{"id":"t1","text":"新译文"}""" to null
+            }
+            val controller = PageTranslateController(
+                scope = scope,
+                profileForRole = { testProfile },
+                llmClient = transport,
+                evalJs = { _, script ->
+                    val tail = script.substringAfterLast("window.__yuukaTranslate.")
+                    when {
+                        tail.startsWith("scanBlocks(") -> {
+                            batchDrained = false
+                            JSONObject.quote("""{"total":1,"translated":0,"remaining":1}""")
+                        }
+                        tail.startsWith("drainPriorityBatch(") -> {
+                            if (!batchDrained) {
+                                batchDrained = true
+                                JSONObject.quote("""{"fresh":false,"total":1,"translated":0,"remaining":0,"items":[{"id":"t1","text":"Hello","hash":"h1","tagCount":0}]}""")
+                            } else {
+                                JSONObject.quote("""{"fresh":false,"total":1,"translated":1,"remaining":0,"items":[]}""")
+                            }
+                        }
+                        tail.startsWith("applyTranslations(") -> JSONObject.quote("""{"applied":1,"total":1,"translated":1,"remaining":0}""")
+                        else -> JSONObject.quote("ok")
+                    }
+                },
+                isIncognitoProvider = { isIncognito },
+                tabUrlProvider = { "https://example.com/cache" },
+                cacheGet = {
+                    cacheGets.incrementAndGet()
+                    emptyMap()
+                },
+                cachePut = { cachePuts.addAndGet(it.size) },
+                glossaryGet = { emptyList() },
+                glossaryUpsert = { _, _, _ -> },
+                glossaryDelete = { },
+                pollIntervalMs = 20L,
+            )
+
+            controller.retranslate("tab-retranslate")
+            awaitUntil { controller.tabStates.value["tab-retranslate"]?.phase == TranslatePhase.Ready }
+            assertEquals(0, cacheGets.get())
+            assertEquals(1, cachePuts.get())
+            controller.clearAll()
+
+            isIncognito = true
+            controller.startOrResume("tab-inc-read")
+            awaitUntil { controller.tabStates.value["tab-inc-read"]?.phase == TranslatePhase.Ready }
+            assertEquals(0, cacheGets.get())
+            assertEquals(1, cachePuts.get())
+            controller.clearAll()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun controllerClearAllAndDomClearsStateAndInvokesDomClear() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            var domCleared = false
+            var batchDrained = false
+            val transport = FakeTransport { _, _ ->
+                """{"id":"t1","text":"你好"}""" to null
+            }
+            val controller = PageTranslateController(
+                scope = scope,
+                profileForRole = { testProfile },
+                llmClient = transport,
+                evalJs = { _, script ->
+                    val tail = script.substringAfterLast("window.__yuukaTranslate.")
+                    when {
+                        tail.startsWith("scanBlocks(") -> JSONObject.quote("""{"total":1,"translated":0,"remaining":1}""")
+                        tail.startsWith("drainPriorityBatch(") -> {
+                            if (!batchDrained) {
+                                batchDrained = true
+                                JSONObject.quote("""{"fresh":false,"total":1,"translated":0,"remaining":0,"items":[{"id":"t1","text":"Hello","hash":"h1","tagCount":0}]}""")
+                            } else {
+                                JSONObject.quote("""{"fresh":false,"total":1,"translated":1,"remaining":0,"items":[]}""")
+                            }
+                        }
+                        tail.startsWith("applyTranslations(") -> JSONObject.quote("""{"applied":1,"total":1,"translated":1,"remaining":0}""")
+                        tail.startsWith("clear(") -> {
+                            domCleared = true
+                            JSONObject.quote("ok")
+                        }
+                        else -> JSONObject.quote("ok")
+                    }
+                },
+                isIncognitoProvider = { false },
+                tabUrlProvider = { "https://example.com/clear" },
+                cacheGet = { emptyMap() },
+                cachePut = { },
+                glossaryGet = { emptyList() },
+                glossaryUpsert = { _, _, _ -> },
+                glossaryDelete = { },
+                pollIntervalMs = 20L,
+            )
+
+            controller.startOrResume("tab-clear-dom")
+            awaitUntil { controller.tabStates.value["tab-clear-dom"]?.phase == TranslatePhase.Ready }
+            controller.clearAllAndDom()
+
+            assertTrue(domCleared)
+            assertTrue(controller.tabStates.value.isEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
 }

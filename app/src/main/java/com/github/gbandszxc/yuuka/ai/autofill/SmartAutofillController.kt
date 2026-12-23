@@ -290,6 +290,29 @@ class SmartAutofillController internal constructor(
         job.start()
     }
 
+    fun onTabPageStarted(tabId: String, newUrl: String) {
+        if (tabId !in _tabStates.value) return
+        activeJobs.remove(tabId)?.cancel()
+        updateTab(tabId) {
+            it.copy(
+                url = newUrl,
+                scannedFields = emptyList(),
+                proposals = emptyList(),
+                isScanning = false,
+                isApplying = false,
+                appliedCount = null,
+                error = null,
+            )
+        }
+    }
+
+    fun onTabUrlChanged(tabId: String, newUrl: String) {
+        val existing = _tabStates.value[tabId] ?: return
+        if (existing.url.isBlank()) return
+        if (existing.url.substringBefore('#') == newUrl.substringBefore('#')) return
+        onTabPageStarted(tabId, newUrl)
+    }
+
     fun clearTab(tabId: String) {
         activeJobs.remove(tabId)?.cancel()
         _tabStates.update { it - tabId }

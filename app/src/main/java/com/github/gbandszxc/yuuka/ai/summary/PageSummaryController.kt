@@ -392,6 +392,13 @@ class PageSummaryController internal constructor(
         }
     }
 
+    fun onTabUrlChanged(tabId: String, newUrl: String) {
+        val existing = _tabStates.value[tabId] ?: return
+        if (existing.url.isBlank()) return
+        if (existing.url.substringBefore('#') == newUrl.substringBefore('#')) return
+        removeTabs(setOf(tabId))
+    }
+
     fun trimMemory(keepTabId: String?) {
         snapshots.keys.removeAll { it != keepTabId }
     }

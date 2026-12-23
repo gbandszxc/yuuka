@@ -50,4 +50,7 @@
     <string name="ai_translate_glossary_source">Source term</string>
     <string name="ai_translate_glossary_target">Target term</string>
     <string name="ai_translate_usage_tokens">%1$s tok</string>
+    <string name="ai_translate_error_no_content">No translatable text found on this page</string>
+    <string name="ai_translate_error_no_translations">No translations were returned. Please try again.</string>
+    <string name="ai_translate_error_page_unavailable">Page unavailable</string>
 </resources>
