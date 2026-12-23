@@ -19,6 +19,18 @@ object PluginIds {
     const val WEB_DARK = "web_dark"
     const val UNLOCK_COPY_ZOOM = "unlock_copy_zoom"
     const val APPLINK_GUARD = "applink_guard"
+    const val AI_TRANSLATE = "ai_translate"
+    const val AI_SUMMARY = "ai_summary"
+    const val AI_AUTOFILL = "ai_autofill"
+    const val AI_USERSCRIPT = "ai_userscript"
+
+    val AI_FEATURE_IDS: Set<String> = setOf(
+        DEVTOOLS,
+        AI_TRANSLATE,
+        AI_SUMMARY,
+        AI_AUTOFILL,
+        AI_USERSCRIPT,
+    )
 }
 
 class AdBlockPlugin(
@@ -1163,4 +1175,32 @@ class AppLinkGuardPlugin : YuukaPlugin {
             "market",
         )
     }
+}
+
+class AiTranslatePlugin : YuukaPlugin {
+    override val id: String = PluginIds.AI_TRANSLATE
+    override val iconKey: String = "language"
+    override val hasSettings: Boolean = false
+    override val defaultEnabled: Boolean = false
+}
+
+class AiSummaryPlugin : YuukaPlugin {
+    override val id: String = PluginIds.AI_SUMMARY
+    override val iconKey: String = "ai"
+    override val hasSettings: Boolean = false
+    override val defaultEnabled: Boolean = false
+}
+
+class AiAutofillPlugin : YuukaPlugin {
+    override val id: String = PluginIds.AI_AUTOFILL
+    override val iconKey: String = "profile"
+    override val hasSettings: Boolean = true
+    override val defaultEnabled: Boolean = false
+}
+
+class AiUserscriptPlugin : YuukaPlugin {
+    override val id: String = PluginIds.AI_USERSCRIPT
+    override val iconKey: String = "code"
+    override val hasSettings: Boolean = false
+    override val defaultEnabled: Boolean = false
 }

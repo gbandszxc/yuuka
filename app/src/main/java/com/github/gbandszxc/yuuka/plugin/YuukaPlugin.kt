@@ -112,6 +112,10 @@ class PluginHost(
         WebDarkPlugin(),
         UnlockCopyZoomPlugin(),
         AppLinkGuardPlugin(),
+        AiTranslatePlugin(),
+        AiSummaryPlugin(),
+        AiAutofillPlugin(),
+        AiUserscriptPlugin(),
     )
 
     private val _states = MutableStateFlow(

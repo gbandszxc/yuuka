@@ -388,6 +388,7 @@ private fun SettingsCategoryBody(
                 SettingsCategory.Privacy -> PrivacySettingsCard(
                     settings = settings,
                     autofillProfileCount = hostState.autofillProfileCount,
+                    autofillPluginEnabled = hostState.autofillPluginEnabled,
                     onJavaScriptChange = { enabled ->
                         scope.launch { onUpdateSettings { it.copy(javaScriptEnabled = enabled) } }
                     },
@@ -958,6 +959,7 @@ private fun StartupSettings(settings: BrowserSettings, onSave: (StartupMode, Str
 private fun PrivacySettingsCard(
     settings: BrowserSettings,
     autofillProfileCount: Int,
+    autofillPluginEnabled: Boolean,
     onJavaScriptChange: (Boolean) -> Unit,
     onAcceptCookiesChange: (Boolean) -> Unit,
     onBlockThirdPartyCookiesChange: (Boolean) -> Unit,
@@ -987,16 +989,18 @@ private fun PrivacySettingsCard(
             checked = settings.blockThirdPartyCookies,
             onCheckedChange = onBlockThirdPartyCookiesChange,
         )
-        HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
+        if (autofillPluginEnabled) {
+            HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
 
-        SettingActionRow(
-            icon = YuukaIcons.Profile,
-            title = stringResource(R.string.settings_autofill_profiles),
-            valueBadge = if (autofillProfileCount > 0) {
-                stringResource(R.string.settings_autofill_profiles_count, autofillProfileCount)
-            } else null,
-            onClick = { onOpenRoute(AppRoute.AutofillProfiles) },
-        )
+            SettingActionRow(
+                icon = YuukaIcons.Profile,
+                title = stringResource(R.string.settings_autofill_profiles),
+                valueBadge = if (autofillProfileCount > 0) {
+                    stringResource(R.string.settings_autofill_profiles_count, autofillProfileCount)
+                } else null,
+                onClick = { onOpenRoute(AppRoute.AutofillProfiles) },
+            )
+        }
     }
 }
 

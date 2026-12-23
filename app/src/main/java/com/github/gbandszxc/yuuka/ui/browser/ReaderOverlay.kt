@@ -92,6 +92,7 @@ fun ReaderOverlay(
     progress: Animatable<Float, AnimationVector1D>,
     loading: Boolean,
     article: ReaderArticle?,
+    showAiSummary: Boolean = false,
     summaryState: TabSummaryState? = null,
     hasConfiguredAiModel: Boolean = false,
     onSummarize: () -> Unit = {},
@@ -210,18 +211,20 @@ fun ReaderOverlay(
                                         Spacer(Modifier.height(YuukaSpacing.md))
                                     }
                                     HorizontalDivider(color = paperTheme.divider, thickness = 0.75.dp)
-                                    Spacer(Modifier.height(YuukaSpacing.md))
-                                    ReaderSummaryCard(
-                                        state = summaryState,
-                                        hasConfiguredModel = hasConfiguredAiModel,
-                                        onGenerate = onSummarize,
-                                        onCancel = onCancelSummary,
-                                        onOpenFullSheet = onOpenFullSummary,
-                                        onOpenAiModels = onOpenAiModels,
-                                        paperTextPrimary = paperTheme.textPrimary,
-                                        paperTextSecondary = paperTheme.textSecondary,
-                                        paperDivider = paperTheme.divider,
-                                    )
+                                    if (showAiSummary) {
+                                        Spacer(Modifier.height(YuukaSpacing.md))
+                                        ReaderSummaryCard(
+                                            state = summaryState,
+                                            hasConfiguredModel = hasConfiguredAiModel,
+                                            onGenerate = onSummarize,
+                                            onCancel = onCancelSummary,
+                                            onOpenFullSheet = onOpenFullSummary,
+                                            onOpenAiModels = onOpenAiModels,
+                                            paperTextPrimary = paperTheme.textPrimary,
+                                            paperTextSecondary = paperTheme.textSecondary,
+                                            paperDivider = paperTheme.divider,
+                                        )
+                                    }
                                     Spacer(Modifier.height(YuukaSpacing.xl))
                                 }
                             }
@@ -262,12 +265,14 @@ fun ReaderOverlay(
                     horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    GlassCircleButton(
-                        icon = YuukaIcons.Ai,
-                        contentDescription = stringResource(R.string.reader_ai_summary_desc),
-                        onClick = onOpenFullSummary,
-                        size = 42.dp,
-                    )
+                    if (showAiSummary) {
+                        GlassCircleButton(
+                            icon = YuukaIcons.Ai,
+                            contentDescription = stringResource(R.string.reader_ai_summary_desc),
+                            onClick = onOpenFullSummary,
+                            size = 42.dp,
+                        )
+                    }
                     GlassCapsule(
                         tint = colors.glassStrong,
                         shadowElevation = 10.dp,

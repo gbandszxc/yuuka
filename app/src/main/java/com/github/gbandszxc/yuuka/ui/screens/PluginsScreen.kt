@@ -75,6 +75,7 @@ fun PluginsScreen(
     onShowToast: (String) -> Unit,
     onBack: () -> Unit,
     onOpenAdBlock: () -> Unit = {},
+    onOpenAutofillProfiles: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalYuukaColors.current
@@ -159,8 +160,11 @@ fun PluginsScreen(
                                     .clip(YuukaShapes.pill)
                                     .background(colors.surfaceElevated)
                                     .clickable {
-                                        if (plugin.id == PluginIds.ADBLOCK && !openAdBlock) onOpenAdBlock()
-                                        else configuringPlugin = plugin
+                                        when {
+                                            plugin.id == PluginIds.ADBLOCK && !openAdBlock -> onOpenAdBlock()
+                                            plugin.id == PluginIds.AI_AUTOFILL -> onOpenAutofillProfiles()
+                                            else -> configuringPlugin = plugin
+                                        }
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -362,6 +366,10 @@ private fun pluginIcon(iconKey: String): ImageVector = when (iconKey) {
     "dark_mode" -> YuukaIcons.SunMoon
     "content_copy" -> YuukaIcons.Copy
     "link_off" -> YuukaIcons.Lock
+    "language" -> YuukaIcons.Language
+    "ai" -> YuukaIcons.Ai
+    "profile" -> YuukaIcons.Profile
+    "code" -> YuukaIcons.Code
     else -> YuukaIcons.Plugin
 }
 

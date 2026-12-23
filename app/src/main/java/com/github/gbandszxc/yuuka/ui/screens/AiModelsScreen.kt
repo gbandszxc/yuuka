@@ -99,6 +99,8 @@ fun AiModelsScreen(
     aiConfigs: AiConfigStore,
     llmClient: OkHttpAiLlmClient,
     aiSyncEnabled: Boolean,
+    anyAiPluginEnabled: Boolean = true,
+    onOpenPlugins: () -> Unit = {},
     onOpenSyncSettings: () -> Unit,
     onShowToast: (String) -> Unit,
     onBack: () -> Unit,
@@ -183,6 +185,50 @@ fun AiModelsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(YuukaSpacing.lg),
         ) {
+            if (!anyAiPluginEnabled) {
+                item(key = "no-ai-plugin") {
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(YuukaShapes.chip)
+                                    .background(colors.surfaceElevated),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = YuukaIcons.Plugin,
+                                    contentDescription = null,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.ai_models_no_plugin_enabled),
+                                color = colors.textPrimary,
+                                style = YuukaType.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            GlassButton(
+                                text = stringResource(R.string.ai_models_open_plugins),
+                                onClick = onOpenPlugins,
+                                tone = GlassButtonTone.Tonal,
+                                compact = true,
+                            )
+                        }
+                    }
+                }
+            }
+
             item(key = "sync") {
                 AiSyncCard(
                     state = state,

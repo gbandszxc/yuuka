@@ -5,4 +5,6 @@
     <string name="ai_routing_follow_default">跟随默认</string>
     <string name="ai_routing_model_override">模型 ID 覆盖</string>
     <string name="ai_routing_saved">模型路由已保存</string>
+    <string name="ai_models_no_plugin_enabled">尚未开启任何 AI 插件</string>
+    <string name="ai_models_open_plugins">扩展插件</string>
 </resources>

@@ -10,6 +10,10 @@
     <string name="plugin_web_dark">Force Dark Mode</string>
     <string name="plugin_unlock_copy_zoom">Unlock Copy &amp; Zoom</string>
     <string name="plugin_applink_guard">App Link Blocker</string>
+    <string name="plugin_ai_translate">Web Translate</string>
+    <string name="plugin_ai_summary">Page Summary</string>
+    <string name="plugin_ai_autofill">Smart Autofill</string>
+    <string name="plugin_ai_userscript">AI Userscript</string>
     <string name="webdav_preset_jianguoyun">Jianguoyun</string>
     <string name="webdav_preset_koofr">Koofr</string>
     <string name="webdav_preset_infinicloud">InfiniCLOUD</string>

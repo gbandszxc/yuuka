@@ -10,6 +10,10 @@
     <string name="plugin_web_dark">强制深色增强</string>
     <string name="plugin_unlock_copy_zoom">解除复制与缩放限制</string>
     <string name="plugin_applink_guard">外链唤醒拦截</string>
+    <string name="plugin_ai_translate">网页翻译</string>
+    <string name="plugin_ai_summary">网页总结</string>
+    <string name="plugin_ai_autofill">智能填表</string>
+    <string name="plugin_ai_userscript">AI 油猴助手</string>
     <string name="webdav_preset_jianguoyun">坚果云</string>
     <string name="webdav_preset_koofr">Koofr</string>
     <string name="webdav_preset_infinicloud">InfiniCLOUD</string>

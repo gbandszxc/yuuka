@@ -68,6 +68,10 @@ object AppLocale {
         PluginIds.WEB_DARK -> R.string.plugin_web_dark
         PluginIds.UNLOCK_COPY_ZOOM -> R.string.plugin_unlock_copy_zoom
         PluginIds.APPLINK_GUARD -> R.string.plugin_applink_guard
+        PluginIds.AI_TRANSLATE -> R.string.plugin_ai_translate
+        PluginIds.AI_SUMMARY -> R.string.plugin_ai_summary
+        PluginIds.AI_AUTOFILL -> R.string.plugin_ai_autofill
+        PluginIds.AI_USERSCRIPT -> R.string.plugin_ai_userscript
         else -> R.string.plugin_adblock
     }
 

@@ -5,4 +5,6 @@
     <string name="ai_routing_follow_default">Follow default</string>
     <string name="ai_routing_model_override">Model override</string>
     <string name="ai_routing_saved">Model routing saved</string>
+    <string name="ai_models_no_plugin_enabled">No AI extensions enabled</string>
+    <string name="ai_models_open_plugins">Extensions</string>
 </resources>

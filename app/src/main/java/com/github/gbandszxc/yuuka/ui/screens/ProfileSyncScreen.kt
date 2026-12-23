@@ -296,7 +296,12 @@ fun ProfileSyncContent(
         )
         if (configuring) {
             WebDavConfigDialog(
-                webDavSummary, onSaveWebDavConfig, onClearWebDavConfig, onTestWebDav, onShowToast,
+                webDavSummary = webDavSummary,
+                showProfileVaultToggle = hostState.autofillPluginEnabled || hostState.autofillProfileCount > 0,
+                onSaveWebDavConfig = onSaveWebDavConfig,
+                onClearWebDavConfig = onClearWebDavConfig,
+                onTestWebDav = onTestWebDav,
+                onShowToast = onShowToast,
                 onDismiss = { configuring = false },
             )
         }
@@ -343,6 +348,7 @@ fun ProfileSyncContent(
 @Composable
 private fun WebDavConfigDialog(
     webDavSummary: WebDavConfigSummary?,
+    showProfileVaultToggle: Boolean,
     onSaveWebDavConfig: suspend (WebDavConfigInput) -> Unit,
     onClearWebDavConfig: suspend () -> Unit,
     onTestWebDav: suspend (ResolvedWebDavCredentials) -> SyncResult,
@@ -470,16 +476,18 @@ private fun WebDavConfigDialog(
                 stringResource(R.string.sync_content_heading),
                 Modifier.padding(start = YuukaSpacing.lg, top = YuukaSpacing.lg, bottom = YuukaSpacing.xs),
             )
-            listOf(
-                Triple(YuukaIcons.Home, R.string.sync_home, syncHome to { v: Boolean -> syncHome = v }),
-                Triple(YuukaIcons.Bookmark, R.string.common_bookmarks, syncBookmarks to { v: Boolean -> syncBookmarks = v }),
-                Triple(YuukaIcons.History, R.string.settings_browsing_history, syncHistory to { v: Boolean -> syncHistory = v }),
-                Triple(YuukaIcons.Settings, R.string.sync_browser_settings, syncSettings to { v: Boolean -> syncSettings = v }),
-                Triple(YuukaIcons.Profile, R.string.sync_profile, syncProfile to { v: Boolean -> syncProfile = v }),
-                Triple(YuukaIcons.Script, R.string.quick_dial_userscripts, syncUserscripts to { v: Boolean -> syncUserscripts = v }),
-                Triple(YuukaIcons.Ai, R.string.backup_ai_vault, syncAiVault to { v: Boolean -> syncAiVault = v }),
-                Triple(YuukaIcons.FileDoc, R.string.backup_profile_vault, syncProfileVault to { v: Boolean -> syncProfileVault = v }),
-            ).forEachIndexed { index, (icon, labelRes, state) ->
+            buildList {
+                add(Triple(YuukaIcons.Home, R.string.sync_home, syncHome to { v: Boolean -> syncHome = v }))
+                add(Triple(YuukaIcons.Bookmark, R.string.common_bookmarks, syncBookmarks to { v: Boolean -> syncBookmarks = v }))
+                add(Triple(YuukaIcons.History, R.string.settings_browsing_history, syncHistory to { v: Boolean -> syncHistory = v }))
+                add(Triple(YuukaIcons.Settings, R.string.sync_browser_settings, syncSettings to { v: Boolean -> syncSettings = v }))
+                add(Triple(YuukaIcons.Profile, R.string.sync_profile, syncProfile to { v: Boolean -> syncProfile = v }))
+                add(Triple(YuukaIcons.Script, R.string.quick_dial_userscripts, syncUserscripts to { v: Boolean -> syncUserscripts = v }))
+                add(Triple(YuukaIcons.Ai, R.string.backup_ai_vault, syncAiVault to { v: Boolean -> syncAiVault = v }))
+                if (showProfileVaultToggle) {
+                    add(Triple(YuukaIcons.FileDoc, R.string.backup_profile_vault, syncProfileVault to { v: Boolean -> syncProfileVault = v }))
+                }
+            }.forEachIndexed { index, (icon, labelRes, state) ->
                 if (index > 0) HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
                 SettingSwitchRow(icon, stringResource(labelRes), state.first, state.second)
             }
