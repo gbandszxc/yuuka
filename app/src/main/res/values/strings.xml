@@ -194,6 +194,7 @@
     <string name="clear_data_form_autofill">Form autofill</string>
     <string name="clear_data_form_hints">Form autofill suggestions</string>
     <string name="clear_data_downloads">Download records</string>
+    <string name="clear_data_ai_cache">AI cache</string>
     <string name="clear_site_full_domain_note">\nThis will clear cookies, cache, and storage for %1$s and its subdomains, and sign you out.</string>
     <string name="clear_site_subdomain_note">\nSubdomains that share cookies may also be signed out.</string>
     <string name="clear_site_shared_profile_note">\nThis WebView engine may share site data across profiles and incognito tabs.</string>

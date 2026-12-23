@@ -37,6 +37,7 @@ import okhttp3.HttpUrl
 private data class ClearDataOption(
     val label: String,
     val checked: Boolean,
+    val enabled: Boolean = true,
     val onToggle: (ClearDataSelection) -> ClearDataSelection,
 )
 
@@ -47,11 +48,18 @@ fun ClearBrowsingDataDialog(
     onConfirm: (ClearDataSelection) -> Unit,
     site: HttpUrl? = null,
     incognito: Boolean = false,
+    aiCacheEnabled: Boolean = false,
 ) {
     if (!visible) return
     val colors = LocalYuukaColors.current
-    var selection by remember(site, incognito) {
-        mutableStateOf(ClearDataSelection(clearHistory = site == null, clearCache = site == null))
+    var selection by remember(site, incognito, aiCacheEnabled) {
+        mutableStateOf(
+            ClearDataSelection(
+                clearHistory = site == null,
+                clearCache = site == null,
+                clearAiCache = false,
+            ),
+        )
     }
     val fullDomain = site?.let {
         selection.fullSiteDomain(it, WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA))
@@ -82,9 +90,16 @@ fun ClearBrowsingDataDialog(
         if (incognito) null else ClearDataOption(stringResource(R.string.clear_data_downloads), selection.clearDownloadRecords) {
             it.copy(clearDownloadRecords = !it.clearDownloadRecords)
         },
+        if (site == null) ClearDataOption(
+            label = stringResource(R.string.clear_data_ai_cache),
+            checked = selection.clearAiCache && aiCacheEnabled,
+            enabled = aiCacheEnabled,
+        ) {
+            it.copy(clearAiCache = !it.clearAiCache)
+        } else null,
     )
 
-    var confirming by remember(site, incognito) { mutableStateOf(false) }
+    var confirming by remember(site, incognito, aiCacheEnabled) { mutableStateOf(false) }
     if (confirming) {
         val listSep = stringResource(R.string.common_list_sep)
         val fullDomainNote = fullDomain?.let { stringResource(R.string.clear_site_full_domain_note, it) }
@@ -100,7 +115,7 @@ fun ClearBrowsingDataDialog(
             title = stringResource(if (site == null) R.string.clear_data_confirm_title else R.string.clear_site_data_confirm_title),
             name = buildString {
                 if (site != null) appendLine(site.host)
-                append(options.filter { it.checked }.joinToString(listSep) { it.label })
+                append(options.filter { it.checked && it.enabled }.joinToString(listSep) { it.label })
                 if (fullDomainNote != null) append(fullDomainNote)
                 if (subdomainNote != null) append(subdomainNote)
                 if (sharedProfileNote != null) append(sharedProfileNote)
@@ -109,7 +124,7 @@ fun ClearBrowsingDataDialog(
             confirmLabel = stringResource(R.string.common_clear),
             onDismiss = { confirming = false },
             onConfirm = {
-                onConfirm(selection)
+                onConfirm(selection.copy(clearAiCache = selection.clearAiCache && site == null && aiCacheEnabled))
                 onDismiss()
             },
         )
@@ -140,17 +155,21 @@ fun ClearBrowsingDataDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(role = Role.Checkbox) {
+                        .clickable(enabled = option.enabled, role = Role.Checkbox) {
                             selection = option.onToggle(selection)
                         }
                         .padding(horizontal = YuukaSpacing.md, vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    androidx.compose.material3.Checkbox(option.checked, onCheckedChange = null)
+                    androidx.compose.material3.Checkbox(
+                        checked = option.checked,
+                        onCheckedChange = null,
+                        enabled = option.enabled,
+                    )
                     Spacer(Modifier.width(YuukaSpacing.md))
                     Text(
                         text = option.label,
-                        color = colors.textPrimary,
+                        color = if (option.enabled) colors.textPrimary else colors.textMuted,
                         style = YuukaType.bodyMedium,
                     )
                 }
@@ -165,13 +184,19 @@ fun ClearBrowsingDataDialog(
         }
 
         Spacer(Modifier.height(YuukaSpacing.md))
+        val selectableOptions = options.filter { it.enabled }
         SelectionBar(
-            selected = options.count { it.checked },
-            total = options.size,
+            selected = selectableOptions.count { it.checked },
+            total = selectableOptions.size,
             onSelect = { next ->
                 selection = ClearDataSelection(
-                    clearHistory = next && !incognito, clearCache = next, clearCookies = next,
-                    clearSiteStorage = next, clearFormData = next, clearDownloadRecords = next && !incognito,
+                    clearHistory = next && !incognito,
+                    clearCache = next,
+                    clearCookies = next,
+                    clearSiteStorage = next,
+                    clearFormData = next,
+                    clearDownloadRecords = next && !incognito,
+                    clearAiCache = next && site == null && aiCacheEnabled,
                 )
             },
         ) {
@@ -180,7 +205,7 @@ fun ClearBrowsingDataDialog(
             GlassButton(
                 text = stringResource(R.string.common_clear),
                 tone = GlassButtonTone.Danger,
-                enabled = selection.hasAnySelected,
+                enabled = options.any { it.checked && it.enabled },
                 onClick = { confirming = true },
             )
         }

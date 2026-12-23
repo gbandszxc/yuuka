@@ -392,6 +392,10 @@ class PageSummaryController internal constructor(
         }
     }
 
+    fun trimMemory(keepTabId: String?) {
+        snapshots.keys.removeAll { it != keepTabId }
+    }
+
     fun clearTab(tabId: String) {
         removeTabs(setOf(tabId))
     }

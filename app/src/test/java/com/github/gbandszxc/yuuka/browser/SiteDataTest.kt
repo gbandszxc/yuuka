@@ -32,4 +32,12 @@ class SiteDataTest {
             entries.map { it.substringAfter("Path=").substringBefore(';') }.toSet())
         assertTrue(entries.all { "=; Max-Age=0;" in it && "; Secure; HttpOnly" in it })
     }
+
+    @Test
+    fun aiCacheSelectionCountsAsSelectedWithoutEnablingFullSiteDomainClear() {
+        val selection = ClearDataSelection(clearHistory = false, clearCache = false, clearAiCache = true)
+        assertTrue(selection.hasAnySelected)
+        assertEquals(false, selection.clearsAllSiteContent)
+        assertEquals(null, selection.fullSiteDomain("https://login.shop.example.co.uk/account".toHttpUrl(), true))
+    }
 }

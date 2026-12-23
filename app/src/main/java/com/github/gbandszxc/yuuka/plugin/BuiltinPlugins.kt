@@ -31,6 +31,13 @@ object PluginIds {
         AI_AUTOFILL,
         AI_USERSCRIPT,
     )
+
+    val AI_CACHE_PLUGIN_IDS: Set<String> = setOf(
+        AI_TRANSLATE,
+        AI_SUMMARY,
+        AI_AUTOFILL,
+        AI_USERSCRIPT,
+    )
 }
 
 class AdBlockPlugin(

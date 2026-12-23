@@ -194,6 +194,7 @@
     <string name="clear_data_form_autofill">表单自动填充</string>
     <string name="clear_data_form_hints">表单自动填充提示</string>
     <string name="clear_data_downloads">下载记录</string>
+    <string name="clear_data_ai_cache">AI 缓存</string>
     <string name="clear_site_full_domain_note">\n将清除 %1$s 及其子域的 Cookie、缓存和存储，并退出登录。</string>
     <string name="clear_site_subdomain_note">\n共享 Cookie 的子域也可能退出登录。</string>
     <string name="clear_site_shared_profile_note">\n当前内核可能与其他账号及无痕标签共享本站数据。</string>

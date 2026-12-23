@@ -661,17 +661,7 @@ private fun YuukaRootHost(
                             scope.launch { app.repository.updateSite(activeAccount.id, host, change) }
                         }
                     },
-                    onClearBrowsingData = { selection ->
-                        app.tabManager.clearWebViewData(selection)
-                        scope.launch {
-                            if (selection.clearHistory) {
-                                app.repository.clearHistory()
-                            }
-                            if (selection.clearDownloadRecords) {
-                                app.clearDownloadHistory(activeAccount.id)
-                            }
-                        }
-                    },
+                    onClearBrowsingData = app::clearBrowsingData,
                     onSwitchSearchEngine = { engine ->
                         scope.launch {
                             app.repository.updateSettings { it.copy(searchEngine = engine) }
@@ -950,6 +940,7 @@ private fun YuukaRootHost(
                     aiModelBadge = aiConfigState.activeProfile?.let { it.name.ifBlank { it.model } },
                     autofillProfileCount = profileVaultState.profiles.size,
                     autofillPluginEnabled = pluginStates[PluginIds.AI_AUTOFILL]?.enabled == true,
+                    anyAiCachePluginEnabled = PluginIds.AI_CACHE_PLUGIN_IDS.any { pluginStates[it]?.enabled == true },
                     backups = app.repository.backups,
                     notificationSettings = {
                         val access by app.repository.notificationAccess.collectAsStateWithLifecycle()
@@ -973,13 +964,7 @@ private fun YuukaRootHost(
                     onCreateAccount = { nick, avatar -> app.createAndSwitchAccount(nick, avatarBytes = avatar) },
                     onDeleteAccount = { accountId -> app.deleteAccount(accountId) },
                     onUpdateSettings = { transform -> app.repository.updateSettings(transform) },
-                    onClearBrowsingData = { selection ->
-                        app.tabManager.clearWebViewData(selection)
-                        scope.launch {
-                            if (selection.clearHistory) app.repository.clearHistory()
-                            if (selection.clearDownloadRecords) app.clearDownloadHistory(activeAccount.id)
-                        }
-                    },
+                    onClearBrowsingData = app::clearBrowsingData,
                     onOpenUrl = { url -> openUrlInBrowser(url, newTab = true) },
                     onRefreshWebViewDiagnostics = {
                         scope.launch {

@@ -703,6 +703,9 @@ class YuukaApp : Application() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (::tabManager.isInitialized) tabManager.trimMemory(level)
+        if (::pageSummaryController.isInitialized && ::tabManager.isInitialized) {
+            pageSummaryController.trimMemory(tabManager.activeTabId.value)
+        }
         com.github.gbandszxc.yuuka.ui.browser.BitmapCaches.trimMemory(level)
         if (::pluginHost.isInitialized) pluginHost.trimMemory()
     }
@@ -710,6 +713,24 @@ class YuukaApp : Application() {
     override fun onLowMemory() {
         super.onLowMemory()
         onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
+    }
+
+    fun clearBrowsingData(selection: ClearDataSelection) {
+        tabManager.clearWebViewData(selection)
+        val accountId = repository.activeAccountId.value
+        appScope.launch {
+            if (selection.clearHistory) repository.clearHistory()
+            if (selection.clearDownloadRecords) clearDownloadHistory(accountId)
+            if (selection.clearAiCache) clearAiCaches()
+        }
+    }
+
+    suspend fun clearAiCaches() {
+        repository.clearTranslationCache()
+        pageTranslateController.clearAllAndDom()
+        pageSummaryController.clearAll()
+        smartAutofillController.clearAll()
+        aiUserscriptAgent.clearAll()
     }
 
     fun clearSiteData(view: WebView, page: HttpUrl, selection: ClearDataSelection) {

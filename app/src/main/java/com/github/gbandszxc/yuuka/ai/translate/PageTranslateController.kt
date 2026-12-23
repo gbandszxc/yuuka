@@ -665,6 +665,21 @@ class PageTranslateController internal constructor(
         _tabStates.value = emptyMap()
     }
 
+    suspend fun clearAllAndDom() {
+        val ids = (_tabStates.value.keys + activeJobs.keys + pass1Cache.keys).toSet()
+        val domTabIds = _tabStates.value.values
+            .filter { it.active || it.translatedCount > 0 }
+            .map { it.tabId }
+        for (id in ids) {
+            activeJobs.remove(id)?.cancel()
+            pass1Cache.remove(id)
+        }
+        _tabStates.value = emptyMap()
+        for (tabId in domTabIds) {
+            runCatching { evalJs(tabId, PageTranslateJs.clear()) }
+        }
+    }
+
     private suspend fun refreshGlossaryState(tabId: String, host: String) {
         val entities = glossaryGet(host)
         val map = entities.associate { it.sourceTerm to it.targetTerm }

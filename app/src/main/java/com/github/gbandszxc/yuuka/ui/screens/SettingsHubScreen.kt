@@ -481,6 +481,7 @@ private fun SettingsCategoryBody(
 
     ClearBrowsingDataDialog(
         visible = showClearDataDialog,
+        aiCacheEnabled = hostState.anyAiCachePluginEnabled,
         onDismiss = { showClearDataDialog = false },
         onConfirm = { selection ->
             showClearDataDialog = false

@@ -108,6 +108,7 @@ data class ClearDataSelection(
     val clearSiteStorage: Boolean = false,
     val clearFormData: Boolean = false,
     val clearDownloadRecords: Boolean = false,
+    val clearAiCache: Boolean = false,
 ) {
     val clearsAllSiteContent: Boolean
         get() = clearCache && clearCookies && clearSiteStorage
@@ -118,7 +119,8 @@ data class ClearDataSelection(
             clearCookies ||
             clearSiteStorage ||
             clearFormData ||
-            clearDownloadRecords
+            clearDownloadRecords ||
+            clearAiCache
 }
 
 data class HomeQuickDialPreset(

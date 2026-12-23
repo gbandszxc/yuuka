@@ -793,6 +793,7 @@ fun BrowserWorkspace(
         val context = LocalContext.current
         ClearBrowsingDataDialog(
             visible = clearDataVisible,
+            aiCacheEnabled = PluginIds.AI_CACHE_PLUGIN_IDS.any { state.pluginStates[it]?.enabled == true },
             onDismiss = { clearDataVisible = false },
             onConfirm = { selection ->
                 actions.onClearBrowsingData(selection)
