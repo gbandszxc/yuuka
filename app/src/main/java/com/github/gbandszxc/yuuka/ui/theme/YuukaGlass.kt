@@ -51,7 +51,7 @@ half4 main(float2 coord) {
 }
 """
 
-private const val MODAL_BLUR_STEPS = 8
+private const val MODAL_BLUR_STEPS = 12
 
 @Composable
 fun Modifier.yuukaLiquidGlass(
@@ -65,7 +65,7 @@ fun Modifier.yuukaLiquidGlass(
     val shader = remember(opticalSheen) {
         if (opticalSheen) runCatching { RuntimeShader(OPTICAL_SHEEN_AGSL) }.getOrNull() else null
     }
-    val hardwareShadowColor = colors.shadow.copy(alpha = if (colors.isDark) 0.90f else 0.55f)
+    val hardwareShadowColor = colors.shadow.copy(alpha = if (colors.isDark) 1f else 0.76f)
     val shadowModifier = if (shadowElevation > 0.dp) {
         Modifier.graphicsLayer {
             this.shadowElevation = shadowElevation.toPx()
@@ -162,7 +162,7 @@ fun Modifier.yuukaCanvasBackdrop(): Modifier {
 
 @Composable
 fun Modifier.yuukaModalBackdropBlur(progress: () -> Float): Modifier {
-    val maxRadiusPx = with(LocalDensity.current) { minOf(16.dp.toPx(), 48f) }
+    val maxRadiusPx = with(LocalDensity.current) { 18.dp.toPx() }
     val effects = remember(maxRadiusPx) {
         Array(MODAL_BLUR_STEPS + 1) { step ->
             val radius = maxRadiusPx * step / MODAL_BLUR_STEPS
