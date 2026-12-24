@@ -228,7 +228,7 @@ fun <T> GlassSegmentedPill(
     val motion = LocalYuukaMotion.current
     val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .height(42.dp)
             .yuukaLiquidGlass(
@@ -240,7 +240,6 @@ fun <T> GlassSegmentedPill(
             .padding(4.dp),
     ) {
         val count = options.size.coerceAtLeast(1)
-        val segmentWidth = maxWidth / count
         val offsetFractionState = animateFloatAsState(
             targetValue = selectedIndex.toFloat(),
             animationSpec = motion.pillSlideSpring(),
@@ -249,7 +248,7 @@ fun <T> GlassSegmentedPill(
 
         Box(
             modifier = Modifier
-                .width(segmentWidth)
+                .fillMaxWidth(1f / count)
                 .height(34.dp)
                 .graphicsLayer { translationX = size.width * offsetFractionState.value }
                 .yuukaLiquidGlass(

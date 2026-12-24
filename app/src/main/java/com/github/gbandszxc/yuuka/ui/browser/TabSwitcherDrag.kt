@@ -169,10 +169,10 @@ internal fun reorderDwellDurationMs(motion: YuukaMotionSpec): Long {
     return motion.effectsDuration(160).coerceIn(110, 220).toLong()
 }
 
-private fun Rect.insetByFraction(fraction: Float): Rect {
+private fun Rect.containsInset(point: Offset, fraction: Float): Boolean {
     val dx = width * fraction
     val dy = height * fraction
-    return Rect(left + dx, top + dy, right - dx, bottom - dy)
+    return point.x >= left + dx && point.x < right - dx && point.y >= top + dy && point.y < bottom - dy
 }
 
 private fun rectDistance(rect: Rect, point: Offset): Float {
@@ -202,25 +202,25 @@ internal fun resolveTabDragIntent(
     magneticMarginPx: Float,
     allowListRowFallback: Boolean = false,
 ): TabDragIntent {
-    val validTargets = groupTargets.filter { it.group != currentGroup }
-    val directGroupHit = validTargets.firstOrNull { target ->
-        Rect(
-            left = target.rect.left - 4f,
-            top = target.rect.top - magneticMarginPx,
-            right = target.rect.right + 4f,
-            bottom = target.rect.bottom + magneticMarginPx,
-        ).contains(pointer)
+    var closest: TabGroupDropTarget? = null
+    var closestDistance = magneticMarginPx * 2.5f
+    for (target in groupTargets) {
+        if (target.group == currentGroup) continue
+        val rect = target.rect
+        if (pointer.x >= rect.left - 4f && pointer.x < rect.right + 4f &&
+            pointer.y >= rect.top - magneticMarginPx && pointer.y < rect.bottom + magneticMarginPx
+        ) {
+            closest = target
+            break
+        }
+        if (pointer.y > groupBarBandBottom) continue
+        val distance = rectDistance(rect, pointer)
+        if (distance < closestDistance || (closest == null && distance == closestDistance)) {
+            closest = target
+            closestDistance = distance
+        }
     }
-    val hitTarget = directGroupHit ?: if (pointer.y <= groupBarBandBottom) {
-        val maxDistance = magneticMarginPx * 2.5f
-        validTargets
-            .map { it to rectDistance(it.rect, pointer) }
-            .filter { (_, distance) -> distance <= maxDistance }
-            .minByOrNull { (_, distance) -> distance }
-            ?.first
-    } else {
-        null
-    }
+    val hitTarget = closest
     if (hitTarget != null) {
         return if (hitTarget.group == null) TabDragIntent.DropToNewGroup else TabDragIntent.DropToGroup(hitTarget.group)
     }
@@ -231,13 +231,13 @@ internal fun resolveTabDragIntent(
     if (allowStackMerge) {
         if (armedMergeTargetId != null && armedMergeTargetId != draggedTabId) {
             val armedRect = slotRects[armedMergeTargetId]
-            if (armedRect != null && armedRect.insetByFraction(0.12f).contains(pointer)) {
+            if (armedRect != null && armedRect.containsInset(pointer, 0.12f)) {
                 return TabDragIntent.MergeArmed(armedMergeTargetId)
             }
         }
         val coreHit = visualTabs.firstOrNull { tab ->
             tab.id != draggedTabId &&
-                slotRects[tab.id]?.insetByFraction(0.21f)?.contains(pointer) == true
+                slotRects[tab.id]?.containsInset(pointer, 0.21f) == true
         }
         if (coreHit != null) {
             return TabDragIntent.MergePending(coreHit.id)

@@ -396,6 +396,7 @@ fun TabSwitcherOverlay(
             val layout = listState.layoutInfo
             val viewportHeight = layout.viewportSize.height
             val width = layout.viewportSize.width.toFloat()
+            val left = origin.x + (listViewportSize.width - width) / 2f
             for (item in layout.visibleItemsInfo) {
                 val id = item.key as? String ?: continue
                 val top = origin.y + listItemTopInContainer(
@@ -404,7 +405,6 @@ fun TabSwitcherOverlay(
                     viewportHeight = viewportHeight,
                     reverseLayout = true,
                 )
-                val left = origin.x + (listViewportSize.width - width) / 2f
                 map[id] = Rect(left, top, left + width, top + item.size.toFloat())
             }
         } else {
@@ -1076,54 +1076,17 @@ fun TabSwitcherOverlay(
                                 listContainerOrigin = it.positionInWindow()
                                 listViewportSize = it.size
                             }
-                        val measuredModes = remember(groupTabs, isDragging) { mutableSetOf<Boolean>() }
-                        Layout(
+                        TabSwitcherLayouts(
+                            listMode = state.tabListMode,
+                            listItems = listItems,
+                            gridItems = gridItems,
+                            listState = listState,
+                            gridState = gridState,
+                            gridColumns = gridColumns,
+                            isDragging = isDragging,
                             modifier = content,
-                            content = {
-                                LazyColumn(
-                                    state = listState,
-                                    reverseLayout = true,
-                                    modifier = Modifier.layoutId(true).fillMaxWidth()
-                                        .padding(horizontal = YuukaSpacing.md)
-                                        .clip(YuukaShapes.control).background(colors.surface),
-                                ) {
-                                    items(listItems.size, key = { listItems[it].id }) { index ->
-                                        cell(true, index, Modifier.animateItem(
-                                            fadeInSpec = motion.effectsTween(160),
-                                            placementSpec = motion.spatialSpring(IntOffset.VisibilityThreshold),
-                                            fadeOutSpec = motion.effectsTween(140),
-                                        ))
-                                    }
-                                }
-                                LazyVerticalGrid(
-                                    columns = GridCells.Fixed(gridColumns),
-                                    state = gridState,
-                                    modifier = Modifier.layoutId(false).fillMaxWidth(),
-                                    contentPadding = PaddingValues(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.xs),
-                                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                                ) {
-                                    items(gridItems.size, key = { gridItems[it].id }) { index ->
-                                        cell(false, index, Modifier.animateItem(
-                                            fadeInSpec = motion.effectsTween(160),
-                                            placementSpec = motion.spatialSpring(IntOffset.VisibilityThreshold),
-                                            fadeOutSpec = motion.effectsTween(140),
-                                        ))
-                                    }
-                                }
-                            },
-                        ) { children, constraints ->
-                            val selected = listMode
-                            measuredModes.add(selected)
-                            val active = children.first { it.layoutId == selected }.measure(constraints)
-                            val inactive = if (measuredModes.size == 2) {
-                                children.first { it.layoutId == !selected }.measure(constraints)
-                            } else null
-                            layout(active.width, active.height) {
-                                inactive?.placeRelativeWithLayer(-active.width, 0) { alpha = 0f }
-                                active.placeRelativeWithLayer(0, 0)
-                            }
-                        }
+                            cell = cell,
+                        )
                     }
                     GlassCircleButton(
                         modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = YuukaSpacing.sm),
@@ -1183,6 +1146,70 @@ fun TabSwitcherOverlay(
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun TabSwitcherLayouts(
+    listMode: State<Boolean>,
+    listItems: List<BrowserTabState>,
+    gridItems: List<BrowserTabState>,
+    listState: LazyListState,
+    gridState: LazyGridState,
+    gridColumns: Int,
+    isDragging: Boolean,
+    modifier: Modifier,
+    cell: @Composable (listMode: Boolean, index: Int, modifier: Modifier) -> Unit,
+) {
+    val colors = LocalYuukaColors.current
+    val motion = LocalYuukaMotion.current
+    val measuredModes = remember(gridItems, listItems, isDragging) { mutableSetOf<Boolean>() }
+    Layout(
+        modifier = modifier,
+        content = {
+            LazyColumn(
+                state = listState,
+                reverseLayout = true,
+                modifier = Modifier.layoutId(true).fillMaxWidth()
+                    .padding(horizontal = YuukaSpacing.md)
+                    .clip(YuukaShapes.control).background(colors.surface),
+            ) {
+                items(listItems.size, key = { listItems[it].id }) { index ->
+                    cell(true, index, Modifier.animateItem(
+                        fadeInSpec = motion.effectsTween(160),
+                        placementSpec = motion.spatialSpring(IntOffset.VisibilityThreshold),
+                        fadeOutSpec = motion.effectsTween(140),
+                    ))
+                }
+            }
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(gridColumns),
+                state = gridState,
+                modifier = Modifier.layoutId(false).fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+            ) {
+                items(gridItems.size, key = { gridItems[it].id }) { index ->
+                    cell(false, index, Modifier.animateItem(
+                        fadeInSpec = motion.effectsTween(160),
+                        placementSpec = motion.spatialSpring(IntOffset.VisibilityThreshold),
+                        fadeOutSpec = motion.effectsTween(140),
+                    ))
+                }
+            }
+        },
+    ) { children, constraints ->
+        val selected = listMode.value
+        measuredModes.add(selected)
+        val active = children.first { it.layoutId == selected }.measure(constraints)
+        val inactive = if (measuredModes.size == 2) {
+            children.first { it.layoutId == !selected }.measure(constraints)
+        } else null
+        layout(active.width, active.height) {
+            inactive?.placeRelativeWithLayer(-active.width, 0) { alpha = 0f }
+            active.placeRelativeWithLayer(0, 0)
         }
     }
 }
