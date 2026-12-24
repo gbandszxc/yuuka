@@ -436,8 +436,13 @@
     <string name="tabs_edit_group">编辑分组</string>
     <string name="tabs_move_group">移动到分组</string>
     <string name="tabs_ungroup">解散分组并保留标签页</string>
+    <string name="tabs_auto_group_prefix">分组</string>
+    <string name="tabs_group_created_toast">已新建「%1$s」</string>
+    <string name="tabs_tab_moved_toast">已移至「%1$s」</string>
+    <string name="tabs_toast_rename">重命名</string>
+    <string name="tabs_toast_view">前往</string>
     <string name="help_faq_tab_groups_question">如何创建分组、移动标签页？</string>
-    <string name="help_faq_tab_groups_answer">点工具栏的标签页数量，选普通或无痕，点文件夹加号创建分组。点组名查看组内标签，底部加号在该组新建标签页。\n长按卡片或列表中的标签可移动。点铅笔可改名或解散，解散后网页会移到「默认分组」。点红色垃圾桶，可关闭当前组、当前模式或两个模式的全部标签。\n普通和无痕分组独立，同一模式内共享网站登录状态。默认按账号在本机恢复普通标签、分组和上次选中的页面，无痕标签不保存。\n在「设置 → 浏览与分组 → 启动后」可改为清空上次标签并显示内置主页，或打开指定网址。设置主页网址后，工具栏主页按钮会打开该网址。</string>
+    <string name="help_faq_tab_groups_answer">点工具栏的标签页数量，选普通或无痕，点文件夹加号创建分组。点组名查看组内标签，底部加号在该组新建标签页。\n长按卡片或列表中的标签后拖动可调整顺序，拖到顶部分组栏可移动到对应分组或拖至「新建分组」。在未分组或默认分组的卡片视图中，将卡片拖到另一张卡片中心并短暂悬停即可自动新建分组，顶部提示支持重命名或撤销。长按不拖动直接松手可打开分组菜单。点铅笔可改名或解散，解散后网页会移到「默认分组」。点红色垃圾桶，可关闭当前组、当前模式或两个模式的全部标签。\n普通和无痕分组独立，同一模式内共享网站登录状态。默认按账号在本机恢复普通标签、分组和上次选中的页面，无痕标签不保存。\n在「设置 → 浏览与分组 → 启动后」可改为清空上次标签并显示内置主页，或打开指定网址。设置主页网址后，工具栏主页按钮会打开该网址。</string>
 
     <string name="crop_avatar_title">裁切头像</string>
     <string name="crop_save_failed">保存失败，请重试</string>
