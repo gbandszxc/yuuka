@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.isSimple
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
@@ -172,6 +173,10 @@ fun Modifier.yuukaModalBackdropBlur(progress: () -> Float): Modifier {
     return graphicsLayer {
         val step = (progress().coerceIn(0f, 1f) * MODAL_BLUR_STEPS).roundToInt()
         renderEffect = effects[step]
+    }.graphicsLayer {
+        compositingStrategy = if (progress() > 0f) {
+            CompositingStrategy.Offscreen
+        } else CompositingStrategy.Auto
     }
 }
 
