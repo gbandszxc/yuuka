@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -49,7 +50,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -109,8 +112,11 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaBottomSystemInsets
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private enum class TabFilterMode {
@@ -351,7 +357,7 @@ fun TabSwitcherOverlay(
 
     var draggedTabId by remember(visible, group, listMode, filterMode) { mutableStateOf<String?>(null) }
     var draggedTabSnapshot by remember(visible, group, listMode, filterMode) { mutableStateOf<BrowserTabState?>(null) }
-    var dragPointer by remember { mutableStateOf(Offset.Zero) }
+    val dragPointerState = remember { mutableStateOf(Offset.Zero) }
     var dragCardSize by remember { mutableStateOf(IntSize.Zero) }
     var previewOrderIds by remember(visible, group, listMode, filterMode) { mutableStateOf<List<String>?>(null) }
     var dragIntent by remember(visible, group, listMode, filterMode) { mutableStateOf<TabDragIntent>(TabDragIntent.None) }
@@ -462,7 +468,7 @@ fun TabSwitcherOverlay(
             val frameNanos = withFrameNanos { it }
             val dtScale = if (lastFrameNanos == 0L) 1f else ((frameNanos - lastFrameNanos) / 16_666_667f).coerceIn(0.5f, 2.5f)
             lastFrameNanos = frameNanos
-            val pointer = dragPointer
+            val pointer = dragPointerState.value
             val bar = latestGroupBarBounds
             val inBar = bar != Rect.Zero && pointer.y <= bar.bottom + barSlackPx
             if (inBar) {
@@ -583,7 +589,7 @@ fun TabSwitcherOverlay(
                                             val finalIntent = dragIntent
                                             val currentGroupNow = latestGroup
                                             val currentOrder = previewOrderIds
-                                            val startGhostCenter = dragPointer - latestSheetOrigin
+                                            val startGhostCenter = dragPointerState.value - latestSheetOrigin
                                             val startPillProgress = if (finalIntent is TabDragIntent.DropToGroup || finalIntent is TabDragIntent.DropToNewGroup) 1f else 0f
                                             val startScale = when {
                                                 finalIntent is TabDragIntent.DropToGroup || finalIntent is TabDragIntent.DropToNewGroup -> 1f
@@ -830,7 +836,7 @@ fun TabSwitcherOverlay(
                                         previewOrderIds = latestOriginalTabs.map { it.id }
                                     }
 
-                                    dragPointer = pointerWindow
+                                    dragPointerState.value = pointerWindow
                                     val bar = latestGroupBarBounds
                                     val barBottom = if (bar == Rect.Zero) Float.NEGATIVE_INFINITY else bar.bottom + magneticMarginPx * 0.5f
                                     val nextIntent = resolveTabDragIntent(
@@ -1141,12 +1147,11 @@ fun TabSwitcherOverlay(
                     val ghostThumb = if (!listMode) {
                         remember(currentGhostTab.id, state.thumbnailVersion) { state.thumbnailProvider(currentGhostTab.id) }
                     } else null
-                    val ghostCenter = dragPointer - sheetRootOrigin
                     TabDragGhost(
                         tab = currentGhostTab,
                         thumbnail = ghostThumb,
                         listMode = listMode,
-                        center = ghostCenter,
+                        centerProvider = { dragPointerState.value - sheetRootOrigin },
                         cardSize = dragCardSize,
                         inGroupBar = inGroupBarHover,
                         mergeArmed = dragIntent is TabDragIntent.MergeArmed,
@@ -1207,9 +1212,8 @@ private fun TabThumbnailCard(
     }
     val activeAccent = if (tab.isIncognito) Color(0xFF8B5CF6) else colors.accent
     val cardShape = YuukaShapes.control
-    var drag by remember(tab.id) { mutableStateOf(0f) }
-    val offset by animateFloatAsState(drag, motion.pillSlideSpring(), label = "tab-swipe")
-    val mergeScale by animateFloatAsState(
+    var swipeOffset by remember(tab.id) { mutableFloatStateOf(0f) }
+    val mergeScaleState = animateFloatAsState(
         targetValue = when {
             isMergeArmed -> 1.04f
             isMergePending -> 1.015f
@@ -1218,12 +1222,12 @@ private fun TabThumbnailCard(
         animationSpec = motion.spatialSpring(),
         label = "merge-scale",
     )
-    val mergeRotation by animateFloatAsState(
+    val mergeRotationState = animateFloatAsState(
         targetValue = if (isMergeArmed) 3f else 0f,
         animationSpec = motion.spatialSpring(),
         label = "merge-rotation",
     )
-    val mergeGlow by animateFloatAsState(
+    val mergeGlowState = animateFloatAsState(
         targetValue = when {
             isMergeArmed -> 1f
             isMergePending -> 0.45f
@@ -1232,6 +1236,8 @@ private fun TabThumbnailCard(
         animationSpec = motion.effectsTween(160),
         label = "merge-glow",
     )
+    val swiping by remember(tab.id) { derivedStateOf { abs(swipeOffset) > 0.5f } }
+    val showMergeGlow by remember { derivedStateOf { mergeGlowState.value > 0.02f } }
     val layout = if (listMode) {
         Modifier.fillMaxWidth()
     } else {
@@ -1258,18 +1264,19 @@ private fun TabThumbnailCard(
 
     Box(
         modifier = modifier
-            .zIndex(if (drag != 0f || abs(offset) > 0.5f || isMergeArmed) 1f else 0f)
+            .zIndex(if (swiping || isMergeArmed) 1f else 0f)
             .then(layout),
     ) {
-        if (!listMode && mergeGlow > 0.02f) {
+        if (!listMode && showMergeGlow) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .graphicsLayer {
-                        translationX = (-3).dp.toPx() * mergeGlow
-                        translationY = 3.dp.toPx() * mergeGlow
-                        rotationZ = -4f * mergeGlow
-                        alpha = 0.65f * mergeGlow
+                        val glow = mergeGlowState.value
+                        translationX = (-3).dp.toPx() * glow
+                        translationY = 3.dp.toPx() * glow
+                        rotationZ = -4f * glow
+                        alpha = 0.65f * glow
                     }
                     .clip(cardShape)
                     .background(if (tab.isIncognito) colors.incognitoTint else colors.surfaceElevated)
@@ -1280,31 +1287,46 @@ private fun TabThumbnailCard(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
+                    val offset = swipeOffset
+                    val s = mergeScaleState.value
                     translationX = offset
-                    scaleX = mergeScale
-                    scaleY = mergeScale
-                    rotationZ = mergeRotation
+                    scaleX = s
+                    scaleY = s
+                    rotationZ = mergeRotationState.value
                     alpha = (1f - abs(offset) / size.width.coerceAtLeast(1f)).coerceIn(0.25f, 1f)
                 }
                 .then(
                     if (dragSessionActive) {
                         Modifier
                     } else {
-                        Modifier.pointerInput(tab.id) {
-                            val reset = { drag = 0f }
-                            detectHorizontalDragGestures(
-                                onDragCancel = reset,
-                                onDragEnd = {
-                                    if (abs(drag) >= minOf(size.width * 0.3f, 120.dp.toPx())) {
-                                        drag = if (drag >= 0f) size.width.toFloat() else -size.width.toFloat()
-                                        currentOnClose()
-                                    } else {
-                                        reset()
+                        Modifier.pointerInput(tab.id, motion) {
+                            coroutineScope {
+                                var rebound: Job? = null
+                                fun resetSwipe() {
+                                    rebound = launch {
+                                        animate(swipeOffset, 0f, animationSpec = motion.pillSlideSpring()) { value, _ ->
+                                            swipeOffset = value
+                                        }
                                     }
-                                },
-                            ) { change, delta ->
-                                change.consume()
-                                drag += delta
+                                }
+                                try {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { rebound?.cancel() },
+                                        onDragCancel = { resetSwipe() },
+                                        onDragEnd = {
+                                            if (abs(swipeOffset) >= minOf(size.width * 0.3f, 120.dp.toPx())) {
+                                                currentOnClose()
+                                            } else {
+                                                resetSwipe()
+                                            }
+                                        },
+                                    ) { change, delta ->
+                                        change.consume()
+                                        swipeOffset += delta
+                                    }
+                                } finally {
+                                    swipeOffset = 0f
+                                }
                             }
                         }
                     },
@@ -1426,15 +1448,16 @@ private fun TabThumbnailCard(
                     )
                 }
             }
-            if (!listMode && mergeGlow > 0.02f) {
+            if (!listMode && showMergeGlow) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(YuukaSpacing.sm)
                         .graphicsLayer {
-                            alpha = mergeGlow
-                            scaleX = 0.8f + 0.2f * mergeGlow
-                            scaleY = 0.8f + 0.2f * mergeGlow
+                            val glow = mergeGlowState.value
+                            alpha = glow
+                            scaleX = 0.8f + 0.2f * glow
+                            scaleY = 0.8f + 0.2f * glow
                         }
                         .size(28.dp)
                         .clip(CircleShape)

@@ -13,19 +13,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -39,7 +38,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.zIndex
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.browser.BrowserTabState
@@ -50,6 +48,7 @@ import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaMotion
 import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaMotionSpec
+import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
@@ -307,14 +306,14 @@ internal fun TabDragGhost(
     tab: BrowserTabState,
     thumbnail: Bitmap?,
     listMode: Boolean,
-    center: Offset,
+    centerProvider: () -> Offset,
     cardSize: IntSize,
     inGroupBar: Boolean,
     mergeArmed: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val motion = LocalYuukaMotion.current
-    val pillProgress by animateFloatAsState(
+    val pillProgressState = animateFloatAsState(
         targetValue = if (inGroupBar) 1f else 0f,
         animationSpec = motion.spatialSpring(),
         label = "drag-ghost-pill",
@@ -325,12 +324,12 @@ internal fun TabDragGhost(
         listMode -> 1.02f
         else -> 1.06f
     }
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = targetScale,
         animationSpec = motion.spatialSpring(),
         label = "drag-ghost-scale",
     )
-    val rotation by animateFloatAsState(
+    val rotationState = animateFloatAsState(
         targetValue = if (mergeArmed && !inGroupBar) -4f else 0f,
         animationSpec = motion.spatialSpring(),
         label = "drag-ghost-rotation",
@@ -339,12 +338,12 @@ internal fun TabDragGhost(
         tab = tab,
         thumbnail = thumbnail,
         listMode = listMode,
-        center = center,
+        centerProvider = centerProvider,
         cardSize = cardSize,
-        pillProgress = pillProgress,
-        scale = scale,
-        rotation = rotation,
-        alpha = 0.96f,
+        pillProgressProvider = { pillProgressState.value },
+        scaleProvider = { scaleState.value },
+        rotationProvider = { rotationState.value },
+        alphaProvider = { 0.96f },
         modifier = modifier,
     )
 }
@@ -365,34 +364,39 @@ internal fun SettlingTabGhost(
         progress.animateTo(1f, motion.spatialSpring(visibilityThreshold = 0.004f))
         onFinished()
     }
-    val p = progress.value.coerceIn(0f, 1.08f)
-    val clamped = p.coerceIn(0f, 1f)
-    val center = Offset(
-        x = ghost.startCenter.x + (ghost.targetCenter.x - ghost.startCenter.x) * p,
-        y = ghost.startCenter.y + (ghost.targetCenter.y - ghost.startCenter.y) * p,
-    )
-    val pillProgress = if (ghost.fadeIntoTarget) {
-        ghost.startPillProgress + (1f - ghost.startPillProgress) * clamped
-    } else {
-        ghost.startPillProgress * (1f - clamped)
-    }
-    val scale = if (ghost.fadeIntoTarget) {
-        ghost.startScale + (0.28f - ghost.startScale) * clamped
-    } else {
-        ghost.startScale + (1f - ghost.startScale) * clamped
-    }
-    val rotation = ghost.startRotation * (1f - clamped)
-    val alpha = if (ghost.fadeIntoTarget) (1f - clamped * clamped).coerceIn(0f, 1f) else 1f
     TabGhostSurface(
         tab = ghost.tab,
         thumbnail = ghost.thumbnail,
         listMode = ghost.listMode,
-        center = center,
+        centerProvider = {
+            val p = progress.value.coerceIn(0f, 1.08f)
+            Offset(
+                x = ghost.startCenter.x + (ghost.targetCenter.x - ghost.startCenter.x) * p,
+                y = ghost.startCenter.y + (ghost.targetCenter.y - ghost.startCenter.y) * p,
+            )
+        },
         cardSize = ghost.cardSize,
-        pillProgress = pillProgress,
-        scale = scale,
-        rotation = rotation,
-        alpha = alpha,
+        pillProgressProvider = {
+            val clamped = progress.value.coerceIn(0f, 1f)
+            if (ghost.fadeIntoTarget) {
+                ghost.startPillProgress + (1f - ghost.startPillProgress) * clamped
+            } else {
+                ghost.startPillProgress * (1f - clamped)
+            }
+        },
+        scaleProvider = {
+            val clamped = progress.value.coerceIn(0f, 1f)
+            if (ghost.fadeIntoTarget) {
+                ghost.startScale + (0.28f - ghost.startScale) * clamped
+            } else {
+                ghost.startScale + (1f - ghost.startScale) * clamped
+            }
+        },
+        rotationProvider = { ghost.startRotation * (1f - progress.value.coerceIn(0f, 1f)) },
+        alphaProvider = {
+            val clamped = progress.value.coerceIn(0f, 1f)
+            if (ghost.fadeIntoTarget) (1f - clamped * clamped).coerceIn(0f, 1f) else 1f
+        },
         modifier = modifier,
     )
 }
@@ -402,25 +406,24 @@ private fun TabGhostSurface(
     tab: BrowserTabState,
     thumbnail: Bitmap?,
     listMode: Boolean,
-    center: Offset,
+    centerProvider: () -> Offset,
     cardSize: IntSize,
-    pillProgress: Float,
-    scale: Float,
-    rotation: Float,
-    alpha: Float,
+    pillProgressProvider: () -> Float,
+    scaleProvider: () -> Float,
+    rotationProvider: () -> Float,
+    alphaProvider: () -> Float,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalYuukaColors.current
     val density = LocalDensity.current
-    val clampedPill = pillProgress.coerceIn(0f, 1f)
     val baseW = with(density) { cardSize.width.coerceAtLeast(1).toDp() }
     val baseH = with(density) { cardSize.height.coerceAtLeast(1).toDp() }
     val pillW = 160.dp
     val pillH = 40.dp
-    val widthDp = lerp(baseW, pillW, clampedPill)
-    val heightDp = lerp(baseH, pillH, clampedPill)
-    val cornerDp = lerp(14.dp, 20.dp, clampedPill)
-    val shape = RoundedCornerShape(cornerDp)
+    val pillWidthPx = with(density) { pillW.toPx() }
+    val pillHeightPx = with(density) { pillH.toPx() }
+    val cardShape = YuukaShapes.control
+    val pillShape = YuukaShapes.pill
     val activeAccent = if (tab.isIncognito) Color(0xFF8B5CF6) else colors.accent
     val host = remember(tab.url) { extractDisplayHost(tab.url) }
     val displayTitle = tab.title.ifBlank {
@@ -430,114 +433,144 @@ private fun TabGhostSurface(
             else -> stringResource(R.string.common_new_tab)
         }
     }
-    val cardAlpha = (1f - clampedPill / 0.55f).coerceIn(0f, 1f)
-    val pillAlpha = ((clampedPill - 0.25f) / 0.5f).coerceIn(0f, 1f)
+    val glassTint = if (tab.isIncognito) colors.incognitoTint else colors.glassStrong
 
     Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .zIndex(10f)
-            .size(width = widthDp, height = heightDp)
+            .preferredFrameRate(FrameRateCategory.High)
+            .size(width = baseW, height = baseH)
             .graphicsLayer {
-                val liftY = -28.dp.toPx() * clampedPill
+                val p = pillProgressProvider().coerceIn(0f, 1f)
+                val center = centerProvider()
+                val liftY = -28.dp.toPx() * p
                 translationX = center.x - size.width / 2f
                 translationY = center.y - size.height / 2f + liftY
-                scaleX = scale
-                scaleY = scale
-                rotationZ = rotation
-                this.alpha = alpha
-            }
-            .yuukaLiquidGlass(
-                shape = shape,
-                tint = if (tab.isIncognito) colors.incognitoTint else colors.glassStrong,
-                shadowElevation = 14.dp,
-                opticalSheen = true,
-            )
-            .clip(shape)
-            .border(1.5.dp, activeAccent.copy(alpha = 0.85f), shape),
+                val s = scaleProvider()
+                scaleX = s
+                scaleY = s
+                rotationZ = rotationProvider()
+                alpha = alphaProvider()
+            },
     ) {
-        if (cardAlpha > 0.01f) {
-            Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = cardAlpha }) {
-                if (!listMode) {
-                    val thumbBitmap = remember(thumbnail) { thumbnail?.asImageBitmap() }
-                    when {
-                        !tab.isHome && thumbBitmap != null -> {
-                            Image(
-                                bitmap = thumbBitmap,
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = pillProgressProvider().coerceIn(0f, 1f)
+                    val targetSx = (pillWidthPx / size.width.coerceAtLeast(1f)).coerceIn(0.1f, 1f)
+                    val targetSy = (pillHeightPx / size.height.coerceAtLeast(1f)).coerceIn(0.1f, 1f)
+                    scaleX = 1f + (targetSx - 1f) * p
+                    scaleY = 1f + (targetSy - 1f) * p
+                    alpha = (1f - p / 0.55f).coerceIn(0f, 1f)
+                }
+                .yuukaLiquidGlass(
+                    shape = cardShape,
+                    tint = glassTint,
+                    shadowElevation = 12.dp,
+                    opticalSheen = true,
+                )
+                .clip(cardShape)
+                .border(1.5.dp, activeAccent.copy(alpha = 0.85f), cardShape),
+        ) {
+            if (!listMode) {
+                val thumbBitmap = remember(thumbnail) { thumbnail?.asImageBitmap() }
+                when {
+                    !tab.isHome && thumbBitmap != null -> {
+                        Image(
+                            bitmap = thumbBitmap,
+                            contentDescription = null,
+                            alignment = Alignment.TopCenter,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    tab.isHome -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize().yuukaCanvasBackdrop(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            YuukaLogo(modifier = Modifier.size(40.dp))
+                        }
+                    }
+                    else -> {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
+                            modifier = Modifier.align(Alignment.Center).padding(YuukaSpacing.md),
+                        ) {
+                            Icon(
+                                imageVector = if (tab.isIncognito) YuukaIcons.Incognito else YuukaIcons.Globe,
                                 contentDescription = null,
-                                alignment = Alignment.TopCenter,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(28.dp),
                             )
-                        }
-                        tab.isHome -> {
-                            Box(
-                                modifier = Modifier.fillMaxSize().yuukaCanvasBackdrop(),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                YuukaLogo(modifier = Modifier.size(40.dp))
-                            }
-                        }
-                        else -> {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),
-                                modifier = Modifier.align(Alignment.Center).padding(YuukaSpacing.md),
-                            ) {
-                                Icon(
-                                    imageVector = if (tab.isIncognito) YuukaIcons.Incognito else YuukaIcons.Globe,
-                                    contentDescription = null,
-                                    tint = colors.textMuted,
-                                    modifier = Modifier.size(28.dp),
+                            if (host.isNotBlank()) {
+                                Text(
+                                    text = host,
+                                    color = colors.textSecondary,
+                                    style = YuukaType.caption,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                if (host.isNotBlank()) {
-                                    Text(
-                                        text = host,
-                                        color = colors.textSecondary,
-                                        style = YuukaType.caption,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
                             }
                         }
                     }
                 }
-                val overlayBrush = remember(colors.surface) {
-                    Brush.verticalGradient(
-                        0f to colors.surface,
-                        0.48f to colors.surface.copy(alpha = 0.96f),
-                        0.7f to colors.surface.copy(alpha = 0.87f),
-                        1f to colors.surface.copy(alpha = 0f),
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (listMode) Modifier else Modifier.background(overlayBrush))
-                        .padding(
-                            horizontal = YuukaSpacing.md,
-                            vertical = if (listMode) 12.dp else 8.dp,
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TabFaviconBadge(tab = tab, isActive = true, activeAccent = activeAccent)
-                    Spacer(Modifier.width(YuukaSpacing.xs))
-                    Text(
-                        text = displayTitle,
-                        color = colors.textPrimary,
-                        style = if (listMode) YuukaType.bodyMedium else YuukaType.caption,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+            }
+            val overlayBrush = remember(colors.surface) {
+                Brush.verticalGradient(
+                    0f to colors.surface,
+                    0.48f to colors.surface.copy(alpha = 0.96f),
+                    0.7f to colors.surface.copy(alpha = 0.87f),
+                    1f to colors.surface.copy(alpha = 0f),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (listMode) Modifier else Modifier.background(overlayBrush))
+                    .padding(
+                        horizontal = YuukaSpacing.md,
+                        vertical = if (listMode) 12.dp else 8.dp,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TabFaviconBadge(tab = tab, isActive = true, activeAccent = activeAccent)
+                Spacer(Modifier.width(YuukaSpacing.xs))
+                Text(
+                    text = displayTitle,
+                    color = colors.textPrimary,
+                    style = if (listMode) YuukaType.bodyMedium else YuukaType.caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
-        if (pillAlpha > 0.01f) {
+        Box(
+            modifier = Modifier
+                .size(width = pillW, height = pillH)
+                .graphicsLayer {
+                    val p = pillProgressProvider().coerceIn(0f, 1f)
+                    val s = 0.78f + 0.22f * p
+                    scaleX = s
+                    scaleY = s
+                    alpha = ((p - 0.25f) / 0.5f).coerceIn(0f, 1f)
+                }
+                .yuukaLiquidGlass(
+                    shape = pillShape,
+                    tint = glassTint,
+                    shadowElevation = 10.dp,
+                    opticalSheen = true,
+                )
+                .clip(pillShape)
+                .border(1.5.dp, activeAccent.copy(alpha = 0.85f), pillShape),
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { this.alpha = pillAlpha }
                     .padding(horizontal = YuukaSpacing.md),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.xs),

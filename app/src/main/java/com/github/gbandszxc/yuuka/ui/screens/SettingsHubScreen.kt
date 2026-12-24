@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -675,12 +673,12 @@ private fun AppearanceMotionCard(
         stringResource(motionRes(preset))
     }
 
-    val orbOffset by animateDpAsState(
-        targetValue = if (activeTestState) 16.dp else 0.dp,
+    val orbProgressState = animateFloatAsState(
+        targetValue = if (activeTestState) 1f else 0f,
         animationSpec = motion.spatialSpring(),
         label = "motion-test-orb",
     )
-    val chipScale by animateFloatAsState(
+    val chipScaleState = animateFloatAsState(
         targetValue = if (activeTestState) 1.04f else 1f,
         animationSpec = motion.spatialSpring(),
         label = "motion-test-scale",
@@ -702,8 +700,9 @@ private fun AppearanceMotionCard(
             Row(
                 modifier = Modifier
                     .graphicsLayer {
-                        scaleX = chipScale
-                        scaleY = chipScale
+                        val s = chipScaleState.value
+                        scaleX = s
+                        scaleY = s
                     }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -727,8 +726,8 @@ private fun AppearanceMotionCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .offset(x = orbOffset)
                             .size(10.dp)
+                            .graphicsLayer { translationX = 16.dp.toPx() * orbProgressState.value }
                             .clip(CircleShape)
                             .background(colors.accent),
                     )

@@ -15,7 +15,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -385,6 +387,7 @@ fun RouteLayerHost(
                 } else {
                     Modifier
                         .fillMaxSize()
+                        .preferredFrameRate(FrameRateCategory.High)
                         .graphicsLayer {
                             val transform = computeRouteLayerTransform(layer.role, layer.style, navigator.currentProgress)
                             translationX = size.width * transform.translationXFraction

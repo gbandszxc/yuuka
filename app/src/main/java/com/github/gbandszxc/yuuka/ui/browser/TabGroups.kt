@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,7 +92,7 @@ internal fun TabGroupBar(
     LaunchedEffect(current, options) {
         options.indexOf(current).takeIf { it >= 0 }?.let { scrollState.scrollToItem(it) }
     }
-    val newGroupPillScale by animateFloatAsState(
+    val newGroupPillScaleState = animateFloatAsState(
         targetValue = when {
             hoveredNewGroup -> 1.08f
             isDragging -> 1f
@@ -100,12 +101,15 @@ internal fun TabGroupBar(
         animationSpec = if (hoveredNewGroup) motion.pressSpring() else motion.spatialSpring(),
         label = "new-group-pill-scale",
     )
-    val newGroupPillAlpha by animateFloatAsState(
+    val newGroupPillAlphaState = animateFloatAsState(
         targetValue = if (options.isEmpty() && isDragging) 1f else 0f,
         animationSpec = motion.effectsTween(160),
         label = "new-group-pill-alpha",
     )
-    val newGroupButtonScale by animateFloatAsState(
+    val showNewGroupPill by remember {
+        derivedStateOf { newGroupPillAlphaState.value > 0.01f }
+    }
+    val newGroupButtonScaleState = animateFloatAsState(
         targetValue = if (hoveredNewGroup) 1.12f else 1f,
         animationSpec = motion.pressSpring(),
         label = "new-group-btn-scale",
@@ -140,7 +144,7 @@ internal fun TabGroupBar(
                                 pulseScale.snapTo(1f)
                             }
                         }
-                        val hoverScale by animateFloatAsState(
+                        val hoverScaleState = animateFloatAsState(
                             targetValue = if (hovered) 1.08f else 1f,
                             animationSpec = motion.pressSpring(),
                             label = "group-chip-hover",
@@ -153,7 +157,7 @@ internal fun TabGroupBar(
                             modifier = Modifier
                                 .height(40.dp)
                                 .graphicsLayer {
-                                    val combined = hoverScale * pulseScale.value
+                                    val combined = hoverScaleState.value * pulseScale.value
                                     scaleX = combined
                                     scaleY = combined
                                 }
@@ -195,7 +199,7 @@ internal fun TabGroupBar(
                         }
                     }
                 }
-            } else if (isDragging || newGroupPillAlpha > 0.01f) {
+            } else if (isDragging || showNewGroupPill) {
                 DisposableEffect(isDragging) {
                     onDispose { onNewGroupBounds("pill", null) }
                 }
@@ -203,9 +207,10 @@ internal fun TabGroupBar(
                     modifier = Modifier
                         .height(40.dp)
                         .graphicsLayer {
-                            scaleX = newGroupPillScale
-                            scaleY = newGroupPillScale
-                            alpha = newGroupPillAlpha
+                            val s = newGroupPillScaleState.value
+                            scaleX = s
+                            scaleY = s
+                            alpha = newGroupPillAlphaState.value
                         }
                         .then(
                             if (isDragging) {
@@ -241,8 +246,9 @@ internal fun TabGroupBar(
         Box(
             modifier = Modifier
                 .graphicsLayer {
-                    scaleX = newGroupButtonScale
-                    scaleY = newGroupButtonScale
+                    val s = newGroupButtonScaleState.value
+                    scaleX = s
+                    scaleY = s
                 }
                 .onGloballyPositioned { onNewGroupBounds("button", it.boundsInWindow()) }
                 .then(

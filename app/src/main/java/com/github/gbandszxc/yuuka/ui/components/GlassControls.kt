@@ -4,7 +4,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -33,7 +32,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -62,7 +60,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -87,7 +87,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -115,12 +114,13 @@ private fun Modifier.yuukaPressScale(
     disabledAlpha: Float? = null,
 ): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (pressed && enabled) pressedScale else 1f,
         animationSpec = LocalYuukaMotion.current.pressSpring(),
         label = "press-scale",
     )
     return graphicsLayer {
+        val scale = scaleState.value
         scaleX = scale
         scaleY = scale
         if (disabledAlpha != null) alpha = if (enabled) 1f else disabledAlpha
@@ -241,17 +241,17 @@ fun <T> GlassSegmentedPill(
     ) {
         val count = options.size.coerceAtLeast(1)
         val segmentWidth = maxWidth / count
-        val offsetX by animateDpAsState(
-            targetValue = segmentWidth * selectedIndex,
+        val offsetFractionState = animateFloatAsState(
+            targetValue = selectedIndex.toFloat(),
             animationSpec = motion.pillSlideSpring(),
             label = "segment-slide",
         )
 
         Box(
             modifier = Modifier
-                .offset { IntOffset(offsetX.roundToPx(), 0) }
                 .width(segmentWidth)
                 .height(34.dp)
+                .graphicsLayer { translationX = size.width * offsetFractionState.value }
                 .yuukaLiquidGlass(
                     shape = YuukaShapes.pill,
                     tint = colors.glassSelected,
@@ -459,14 +459,13 @@ fun GlassSlider(
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
     val dragging by interactions.collectIsDraggedAsState()
-    val pressure by animateFloatAsState(
+    val pressureState = animateFloatAsState(
         if (pressed || dragging) 1f else 0f,
         animationSpec = LocalYuukaMotion.current.pressSpring(),
         label = "slider-pressure",
     )
     val fraction = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
     val diameter = 20.dp
-    val thickness = diameter + 3.dp * pressure
     Row(
         modifier.height(48.dp).graphicsLayer { alpha = if (enabled) 1f else 0.5f },
         verticalAlignment = Alignment.CenterVertically,
@@ -474,11 +473,23 @@ fun GlassSlider(
     ) {
         Icon(lowIcon, null, tint = colors.textSecondary, modifier = Modifier.size(19.dp))
         BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            Box(Modifier.fillMaxWidth().height(thickness).clip(YuukaShapes.pill)
-                .background(colors.textMuted.copy(alpha = if (colors.isDark) 0.26f else 0.15f)))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(diameter)
+                    .graphicsLayer { scaleY = (20f + 3f * pressureState.value) / 20f }
+                    .clip(YuukaShapes.pill)
+                    .background(colors.textMuted.copy(alpha = if (colors.isDark) 0.26f else 0.15f)),
+            )
             val fill = diameter + (maxWidth - diameter) * fraction
-            Box(Modifier.width(fill).height(thickness).clip(YuukaShapes.pill)
-                .background(if (colors.isDark) colors.accent else Color(0xFF0784F9)))
+            Box(
+                Modifier
+                    .width(fill)
+                    .height(diameter)
+                    .graphicsLayer { scaleY = (20f + 3f * pressureState.value) / 20f }
+                    .clip(YuukaShapes.pill)
+                    .background(if (colors.isDark) colors.accent else Color(0xFF0784F9)),
+            )
             Slider(
                 value = value,
                 onValueChange = onValueChange,
@@ -493,6 +504,7 @@ fun GlassSlider(
                             Modifier
                                 .size(18.dp)
                                 .graphicsLayer {
+                                    val pressure = pressureState.value
                                     val s = (12f + 6f * pressure) / 18f
                                     scaleX = s
                                     scaleY = s
@@ -524,8 +536,8 @@ fun GlassSwitch(
 ) {
     val colors = LocalYuukaColors.current
     val motion = LocalYuukaMotion.current
-    val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 22.dp else 3.dp,
+    val progressState = animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
         animationSpec = motion.pillSlideSpring(),
         label = "switch-thumb",
     )
@@ -553,8 +565,8 @@ fun GlassSwitch(
         ) {
             Box(
                 modifier = Modifier
-                    .offset { IntOffset(thumbOffset.roundToPx(), 0) }
                     .size(22.dp)
+                    .graphicsLayer { translationX = (3.dp + 19.dp * progressState.value).toPx() }
                     .yuukaLiquidGlass(
                         shape = CircleShape,
                         tint = Color.White,
@@ -1327,9 +1339,10 @@ private fun AnchoredSnapshotBox(
     val density = LocalDensity.current
     val sheetLayer = rememberGraphicsLayer()
     val snapshot = remember { SheetSnapshotHolder() }
+    val frameRate = if (progress.isRunning) FrameRateCategory.High else FrameRateCategory.Default
 
     Box(
-        modifier = modifier.graphicsLayer {
+        modifier = modifier.preferredFrameRate(frameRate).graphicsLayer {
             val transform = computeAnchoredSheetTransform(progress.value, collapsedScale)
             scaleX = transform.scale
             scaleY = transform.scale

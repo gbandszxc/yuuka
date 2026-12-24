@@ -1,6 +1,5 @@
 package com.github.gbandszxc.yuuka.ui.browser
 
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,19 +25,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.gbandszxc.yuuka.R
@@ -130,13 +127,13 @@ internal fun AiSheetDividerOrProgress(
         return
     }
     if (progress != null) {
-        val animated by animateFloatAsState(
+        val animatedState = animateFloatAsState(
             targetValue = progress.coerceIn(0.04f, 1f),
             animationSpec = LocalYuukaMotion.current.effectsTween(220),
             label = "ai-sheet-progress",
         )
         LinearProgressIndicator(
-            progress = { animated },
+            progress = { animatedState.value },
             color = colors.accent,
             trackColor = colors.accentSoft,
             strokeCap = StrokeCap.Round,
@@ -175,17 +172,17 @@ internal fun <T> AiCompactSegment(
     ) {
         val count = options.size.coerceAtLeast(1)
         val segmentWidth = maxWidth / count
-        val offsetX by animateDpAsState(
-            targetValue = segmentWidth * selectedIndex,
+        val offsetFractionState = animateFloatAsState(
+            targetValue = selectedIndex.toFloat(),
             animationSpec = motion.pillSlideSpring(),
             label = "ai-compact-segment",
         )
 
         Box(
             modifier = Modifier
-                .offset { IntOffset(offsetX.roundToPx(), 0) }
                 .width(segmentWidth)
                 .height(28.dp)
+                .graphicsLayer { translationX = size.width * offsetFractionState.value }
                 .shadow(1.5.dp, YuukaShapes.pill, clip = false)
                 .clip(YuukaShapes.pill)
                 .background(if (colors.isDark) colors.surfaceElevated else colors.surface),
