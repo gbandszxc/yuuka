@@ -50,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -73,6 +74,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
@@ -210,9 +213,7 @@ fun TabSwitcherOverlay(
         ?: state.activeTab?.group?.takeIf { it in groups }
         ?: modeTabs.firstOrNull()?.group ?: ungrouped
     val groupTabs = groups[group].orEmpty()
-    val visualTabs = remember(groupTabs, listMode) {
-        if (listMode) groupTabs.asReversed() else groupTabs
-    }
+    val listTabs = remember(groupTabs) { groupTabs.asReversed() }
 
     var dialog by remember(visible, state.activeAccount.id, filterMode) { mutableStateOf<GroupDialog?>(null) }
     var pulsingGroup by remember(visible, state.activeAccount.id) { mutableStateOf<TabGroup?>(null) }
@@ -333,10 +334,12 @@ fun TabSwitcherOverlay(
     val gridColumns = tabGridColumnCount(state.isCompactWidth, availableWidth.value)
     val panelHeight = (availableHeight * 0.62f + 52.dp).coerceAtLeast(320.dp).coerceAtMost(availableHeight)
 
-    val initialGridIndex = tabSwitcherInitialScrollIndex(groupTabs, state.activeTab?.id, listMode = false)
-    val initialListIndex = tabSwitcherInitialScrollIndex(groupTabs, state.activeTab?.id, listMode = true)
-    val gridState = remember(visible, group, listMode) { LazyGridState(initialGridIndex) }
-    val listState = remember(visible, group, listMode) { LazyListState(initialListIndex) }
+    val gridState = remember(visible, group) {
+        LazyGridState(tabSwitcherInitialScrollIndex(groupTabs, state.activeTab?.id, listMode = false))
+    }
+    val listState = remember(visible, group) {
+        LazyListState(tabSwitcherInitialScrollIndex(groupTabs, state.activeTab?.id, listMode = true))
+    }
     val groupBarScrollState = rememberLazyListState()
 
     var sheetRootOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -355,29 +358,31 @@ fun TabSwitcherOverlay(
         }
     }
 
-    var draggedTabId by remember(visible, group, listMode, filterMode) { mutableStateOf<String?>(null) }
-    var draggedTabSnapshot by remember(visible, group, listMode, filterMode) { mutableStateOf<BrowserTabState?>(null) }
+    var draggedTabId by remember(visible, group, filterMode) { mutableStateOf<String?>(null) }
+    var draggedTabSnapshot by remember(visible, group, filterMode) { mutableStateOf<BrowserTabState?>(null) }
     val dragPointerState = remember { mutableStateOf(Offset.Zero) }
     var dragCardSize by remember { mutableStateOf(IntSize.Zero) }
-    var previewOrderIds by remember(visible, group, listMode, filterMode) { mutableStateOf<List<String>?>(null) }
-    var dragIntent by remember(visible, group, listMode, filterMode) { mutableStateOf<TabDragIntent>(TabDragIntent.None) }
-    var mergePendingTargetId by remember(visible, group, listMode, filterMode) { mutableStateOf<String?>(null) }
-    var mergeArmedTargetId by remember(visible, group, listMode, filterMode) { mutableStateOf<String?>(null) }
-    var reorderPendingTargetIndex by remember(visible, group, listMode, filterMode) { mutableStateOf<Int?>(null) }
+    var previewOrderIds by remember(visible, group, filterMode) { mutableStateOf<List<String>?>(null) }
+    var dragIntent by remember(visible, group, filterMode) { mutableStateOf<TabDragIntent>(TabDragIntent.None) }
+    var mergePendingTargetId by remember(visible, group, filterMode) { mutableStateOf<String?>(null) }
+    var mergeArmedTargetId by remember(visible, group, filterMode) { mutableStateOf<String?>(null) }
+    var reorderPendingTargetIndex by remember(visible, group, filterMode) { mutableStateOf<Int?>(null) }
     var settlingGhost by remember(visible, state.activeAccount.id) { mutableStateOf<SettlingGhost?>(null) }
     var hiddenSettlingTabId by remember(visible, state.activeAccount.id) { mutableStateOf<String?>(null) }
 
-    val activeVisualTabs = remember(visualTabs, previewOrderIds) {
-        val order = previewOrderIds ?: return@remember visualTabs
-        val byId = visualTabs.associateBy { it.id }
-        buildList(visualTabs.size) {
-            for (id in order) byId[id]?.let(::add)
-            for (tab in visualTabs) if (tab.id !in order) add(tab)
+    val previewTabs = remember(groupTabs, previewOrderIds) {
+        val order = previewOrderIds ?: return@remember null
+        val remaining = groupTabs.associateByTo(linkedMapOf()) { it.id }
+        buildList<BrowserTabState>(groupTabs.size) {
+            for (id in order) remaining.remove(id)?.let { add(it) }
+            addAll(remaining.values)
         }
     }
-
-    val latestVisualTabs by rememberUpdatedState(activeVisualTabs)
-    val latestOriginalTabs by rememberUpdatedState(visualTabs)
+    val gridItems = if (previewTabs != null && !listMode) previewTabs else groupTabs
+    val listItems = if (previewTabs != null && listMode) previewTabs else listTabs
+    val latestGridItems by rememberUpdatedState(gridItems)
+    val latestListItems by rememberUpdatedState(listItems)
+    val latestGroupTabs by rememberUpdatedState(groupTabs)
     val latestGroup by rememberUpdatedState(group)
     val latestGroups by rememberUpdatedState(groups)
     val latestMotion by rememberUpdatedState(motion)
@@ -390,7 +395,7 @@ fun TabSwitcherOverlay(
         if (listMode) {
             val layout = listState.layoutInfo
             val viewportHeight = layout.viewportSize.height
-            val width = listViewportSize.width.toFloat()
+            val width = layout.viewportSize.width.toFloat()
             for (item in layout.visibleItemsInfo) {
                 val id = item.key as? String ?: continue
                 val top = origin.y + listItemTopInContainer(
@@ -399,7 +404,8 @@ fun TabSwitcherOverlay(
                     viewportHeight = viewportHeight,
                     reverseLayout = true,
                 )
-                map[id] = Rect(origin.x, top, origin.x + width, top + item.size.toFloat())
+                val left = origin.x + (listViewportSize.width - width) / 2f
+                map[id] = Rect(left, top, left + width, top + item.size.toFloat())
             }
         } else {
             val layout = gridState.layoutInfo
@@ -414,6 +420,10 @@ fun TabSwitcherOverlay(
         return map
     }
 
+    val slotRects by remember(gridState, listState, state.tabListMode) {
+        derivedStateOf { currentSlotRects() }
+    }
+
     fun currentGroupTargets(): List<TabGroupDropTarget> = buildList {
         groupChipBounds.forEach { (targetGroup, rect) ->
             add(TabGroupDropTarget(targetGroup, rect))
@@ -422,6 +432,8 @@ fun TabSwitcherOverlay(
             add(TabGroupDropTarget(null, rect))
         }
     }
+
+    val groupTargets by remember { derivedStateOf { currentGroupTargets() } }
 
     LaunchedEffect(mergePendingTargetId, draggedTabId, motion.systemAnimationsEnabled) {
         val pendingId = mergePendingTargetId ?: return@LaunchedEffect
@@ -451,7 +463,7 @@ fun TabSwitcherOverlay(
         }
     }
 
-    LaunchedEffect(draggedTabId != null, listMode, group) {
+    LaunchedEffect(draggedTabId != null, group) {
         if (draggedTabId == null) return@LaunchedEffect
         var topEdgeEnteredNanos = 0L
         var lastFrameNanos = 0L
@@ -536,11 +548,12 @@ fun TabSwitcherOverlay(
                     .fillMaxWidth()
                     .heightIn(max = panelHeight)
                     .onGloballyPositioned { sheetRootOrigin = it.positionInWindow() }
-                    .pointerInput(visible, listMode, group) {
+                    .pointerInput(visible, group) {
                         if (!visible) return@pointerInput
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            val initialSlots = currentSlotRects()
+                            val startedInList = listMode
+                            val initialSlots = slotRects
                             val downWindow = sheetRootOrigin + down.position
                             val hitEntry = initialSlots.entries.firstOrNull { (_, rect) ->
                                 val inCloseCorner = downWindow.x >= rect.right - closeButtonHitPx &&
@@ -549,7 +562,7 @@ fun TabSwitcherOverlay(
                             } ?: return@awaitEachGesture
                             val startTabId = hitEntry.key
                             val startRect = hitEntry.value
-                            val startTab = latestVisualTabs.firstOrNull { it.id == startTabId } ?: return@awaitEachGesture
+                            val startTab = latestGroupTabs.firstOrNull { it.id == startTabId } ?: return@awaitEachGesture
                             val press = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
 
                             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -571,7 +584,7 @@ fun TabSwitcherOverlay(
                                 while (true) {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
                                     val change = event.changes.firstOrNull { it.id == press.id } ?: break
-                                    if (event.changes.size > 1) {
+                                    if (event.changes.size > 1 || startedInList != listMode) {
                                         change.consume()
                                         break
                                     }
@@ -598,7 +611,7 @@ fun TabSwitcherOverlay(
 
                                             when (finalIntent) {
                                                 is TabDragIntent.MergeArmed -> {
-                                                    val targetTab = latestVisualTabs.firstOrNull { it.id == finalIntent.targetTabId }
+                                                    val targetTab = latestGroupTabs.firstOrNull { it.id == finalIntent.targetTabId }
                                                     if (targetTab != null) {
                                                         val existingNames = latestGroups.keys.mapNotNull { it.name.ifBlank { null } }.toSet()
                                                         val name = suggestAutoTabGroupName(
@@ -611,7 +624,7 @@ fun TabSwitcherOverlay(
                                                         val snapshot = latestActions.onGroupTabs(listOf(targetTab.id, startTabId), targetGroup)
                                                         if (snapshot != null) {
                                                             view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                                                            val targetRect = currentSlotRects()[targetTab.id]
+                                                            val targetRect = slotRects[targetTab.id]
                                                             val targetCenter = if (targetRect != null) {
                                                                 targetRect.center - sheetRootOrigin
                                                             } else {
@@ -763,8 +776,8 @@ fun TabSwitcherOverlay(
                                                     }
                                                 }
                                                 else -> {
-                                                    val originalIds = latestOriginalTabs.map { it.id }
-                                                    val slotsNow = currentSlotRects()
+                                                    val originalIds = (if (listMode) latestGroupTabs.asReversed() else latestGroupTabs).map { it.id }
+                                                    val slotsNow = slotRects
                                                     val targetSlotId = when (finalIntent) {
                                                         is TabDragIntent.ReorderPending -> currentOrder?.getOrNull(finalIntent.targetIndex) ?: startTabId
                                                         is TabDragIntent.MergePending -> finalIntent.targetTabId
@@ -829,7 +842,7 @@ fun TabSwitcherOverlay(
                                         draggedTabId = startTabId
                                         draggedTabSnapshot = startTab
                                         dragCardSize = IntSize(startRect.width.toInt(), startRect.height.toInt())
-                                        previewOrderIds = latestOriginalTabs.map { it.id }
+                                        previewOrderIds = (if (listMode) latestGroupTabs.asReversed() else latestGroupTabs).map { it.id }
                                     }
 
                                     dragPointerState.value = pointerWindow
@@ -838,9 +851,9 @@ fun TabSwitcherOverlay(
                                     val nextIntent = resolveTabDragIntent(
                                         pointer = pointerWindow,
                                         draggedTabId = startTabId,
-                                        visualTabs = latestVisualTabs,
-                                        slotRects = currentSlotRects(),
-                                        groupTargets = currentGroupTargets(),
+                                        visualTabs = if (listMode) latestListItems else latestGridItems,
+                                        slotRects = slotRects,
+                                        groupTargets = groupTargets,
                                         groupBarBandBottom = barBottom,
                                         currentGroup = latestGroup,
                                         allowStackMerge = !listMode && latestGroup.name.isEmpty(),
@@ -970,19 +983,7 @@ fun TabSwitcherOverlay(
                                 )
                             }
                         }
-                        GlassSegmentedPill(
-                            options = listOf(false, true),
-                            selected = listMode,
-                            onSelect = { mode -> actions.onUpdateSettings { it.copy(tabListMode = mode) } },
-                            modifier = Modifier.width(92.dp),
-                        ) { list, selectedView ->
-                            Icon(
-                                imageVector = if (list) YuukaIcons.TabList else YuukaIcons.TabGrid,
-                                contentDescription = stringResource(if (list) R.string.tabs_list_view else R.string.tabs_grid_view),
-                                tint = if (selectedView) colors.accent else colors.textSecondary,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
+                        TabViewSelector(state.tabListMode, actions)
                         if (filterMode == TabFilterMode.Normal) {
                             GlassCircleButton(
                                 icon = YuukaIcons.ReopenTab,
@@ -1029,7 +1030,7 @@ fun TabSwitcherOverlay(
                             if (rect == null) newGroupBounds.remove(key) else newGroupBounds[key] = rect
                         },
                     )
-                    if (activeVisualTabs.isEmpty()) {
+                    if (groupTabs.isEmpty()) {
                         Text(
                             text = stringResource(
                                 if (filterMode == TabFilterMode.Incognito) R.string.tabs_empty_incognito else R.string.tabs_empty_normal,
@@ -1039,25 +1040,26 @@ fun TabSwitcherOverlay(
                             modifier = Modifier.align(Alignment.CenterHorizontally).padding(YuukaSpacing.lg),
                         )
                     } else {
-                        val lastIndex = activeVisualTabs.lastIndex
-                        val cell: @Composable (Int, BrowserTabState, Modifier) -> Unit = { visualIndex, tab, itemModifier ->
+                        val cell: @Composable (Boolean, Int, Modifier) -> Unit = { row, visualIndex, itemModifier ->
+                            val tabs = if (row) listItems else gridItems
+                            val tab = tabs[visualIndex]
                             val isPlaceholder = tab.id == draggedTabId || tab.id == hiddenSettlingTabId
-                            val isMergePending = !listMode && mergePendingTargetId == tab.id
-                            val isMergeArmed = !listMode && mergeArmedTargetId == tab.id
+                            val isMergePending = !row && mergePendingTargetId == tab.id
+                            val isMergeArmed = !row && mergeArmedTargetId == tab.id
                             TabThumbnailCard(
                                 tab = tab,
-                                thumbnail = if (!listMode) {
+                                thumbnail = if (!row) {
                                     remember(tab.id, state.thumbnailVersion) { state.thumbnailProvider(tab.id) }
                                 } else null,
-                                listMode = listMode,
+                                listMode = row,
                                 isActive = tab.id == state.activeTab?.id,
                                 dragSessionActive = isDragging,
                                 isDraggedPlaceholder = isPlaceholder,
                                 isMergePending = isMergePending,
                                 isMergeArmed = isMergeArmed,
-                                modifier = itemModifier.reorderActions(visualIndex, lastIndex) { targetIndex ->
-                                    val nextVisual = activeVisualTabs.map { it.id }.moved(visualIndex, targetIndex)
-                                    val creationOrder = if (listMode) nextVisual.asReversed() else nextVisual
+                                modifier = itemModifier.reorderActions(visualIndex, tabs.lastIndex) { targetIndex ->
+                                    val nextVisual = tabs.map { it.id }.moved(visualIndex, targetIndex)
+                                    val creationOrder = if (row) nextVisual.asReversed() else nextVisual
                                     actions.onReorderGroupTabs(group, creationOrder)
                                 },
                                 onSelect = {
@@ -1074,48 +1076,52 @@ fun TabSwitcherOverlay(
                                 listContainerOrigin = it.positionInWindow()
                                 listViewportSize = it.size
                             }
-                        val animateSpec = Modifier
-                        if (listMode) {
-                            LazyColumn(
-                                state = listState,
-                                reverseLayout = true,
-                                modifier = content.padding(horizontal = YuukaSpacing.md)
-                                    .clip(YuukaShapes.control).background(colors.surface),
-                            ) {
-                                items(activeVisualTabs.size, key = { activeVisualTabs[it].id }) { index ->
-                                    val tab = activeVisualTabs[index]
-                                    cell(
-                                        index,
-                                        tab,
-                                        animateSpec.animateItem(
+                        val measuredModes = remember(groupTabs, isDragging) { mutableSetOf<Boolean>() }
+                        Layout(
+                            modifier = content,
+                            content = {
+                                LazyColumn(
+                                    state = listState,
+                                    reverseLayout = true,
+                                    modifier = Modifier.layoutId(true).fillMaxWidth()
+                                        .padding(horizontal = YuukaSpacing.md)
+                                        .clip(YuukaShapes.control).background(colors.surface),
+                                ) {
+                                    items(listItems.size, key = { listItems[it].id }) { index ->
+                                        cell(true, index, Modifier.animateItem(
                                             fadeInSpec = motion.effectsTween(160),
                                             placementSpec = motion.spatialSpring(IntOffset.VisibilityThreshold),
                                             fadeOutSpec = motion.effectsTween(140),
-                                        ),
-                                    )
+                                        ))
+                                    }
                                 }
-                            }
-                        } else {
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(gridColumns),
-                                state = gridState,
-                                modifier = content,
-                                contentPadding = PaddingValues(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.xs),
-                                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                                verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
-                            ) {
-                                items(activeVisualTabs.size, key = { activeVisualTabs[it].id }) { index ->
-                                    val tab = activeVisualTabs[index]
-                                    cell(
-                                        index,
-                                        tab,
-                                        animateSpec.animateItem(
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(gridColumns),
+                                    state = gridState,
+                                    modifier = Modifier.layoutId(false).fillMaxWidth(),
+                                    contentPadding = PaddingValues(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.xs),
+                                    horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                                    verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+                                ) {
+                                    items(gridItems.size, key = { gridItems[it].id }) { index ->
+                                        cell(false, index, Modifier.animateItem(
                                             fadeInSpec = motion.effectsTween(160),
                                             placementSpec = motion.spatialSpring(IntOffset.VisibilityThreshold),
                                             fadeOutSpec = motion.effectsTween(140),
-                                        ),
-                                    )
+                                        ))
+                                    }
                                 }
+                            },
+                        ) { children, constraints ->
+                            val selected = listMode
+                            measuredModes.add(selected)
+                            val active = children.first { it.layoutId == selected }.measure(constraints)
+                            val inactive = if (measuredModes.size == 2) {
+                                children.first { it.layoutId == !selected }.measure(constraints)
+                            } else null
+                            layout(active.width, active.height) {
+                                inactive?.placeRelativeWithLayer(-active.width, 0) { alpha = 0f }
+                                active.placeRelativeWithLayer(0, 0)
                             }
                         }
                     }
@@ -1178,6 +1184,24 @@ fun TabSwitcherOverlay(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun TabViewSelector(listMode: State<Boolean>, actions: BrowserWorkspaceActions) {
+    val colors = LocalYuukaColors.current
+    GlassSegmentedPill(
+        options = listOf(false, true),
+        selected = listMode.value,
+        onSelect = { mode -> actions.onUpdateSettings { it.copy(tabListMode = mode) } },
+        modifier = Modifier.width(92.dp),
+    ) { list, selectedView ->
+        Icon(
+            imageVector = if (list) YuukaIcons.TabList else YuukaIcons.TabGrid,
+            contentDescription = stringResource(if (list) R.string.tabs_list_view else R.string.tabs_grid_view),
+            tint = if (selectedView) colors.accent else colors.textSecondary,
+            modifier = Modifier.size(19.dp),
+        )
     }
 }
 
