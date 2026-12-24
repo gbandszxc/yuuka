@@ -406,6 +406,9 @@ class DevToolsAgentController(
 
         override suspend fun fetchPageImageBytes(url: String): Pair<ByteArray, String?>? =
             tabManager.fetchTabImageBytes(tabId, url)
+
+        override suspend fun resolveBlobImageDataUrl(blobUrl: String, maxEdge: Int): String? =
+            tabManager.resolveTabBlobImageDataUrl(tabId, blobUrl, maxEdge)
     }
 
     private fun imageSessionKey(sessionId: String): String = "dt_$sessionId"

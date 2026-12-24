@@ -1101,6 +1101,50 @@ class BrowserTabManager(
         }
     }
 
+    suspend fun resolveTabBlobImageDataUrl(
+        tabId: String,
+        blobUrl: String,
+        maxEdge: Int = 1280,
+    ): String? {
+        if (!blobUrl.startsWith("blob:", ignoreCase = true)) return null
+        val safeEdge = maxEdge.coerceIn(128, 2048)
+        val token = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<String>()
+        pendingAiEvals[token] = deferred
+        try {
+            val scheduled = withContext(Dispatchers.Main.immediate) {
+                val wv = liveWebViews[tabId]?.webView ?: return@withContext false
+                val script = """
+                    (function() {
+                        if (!window.__yuukaDevToolsAi || !window.__yuukaDevToolsNet) {
+                            ${pluginHost.buildDevToolsDocumentStartJs()}
+                        }
+                        if (window.__yuukaDevToolsAi && window.__yuukaDevToolsAi.resolveBlobImageAsync) {
+                            return window.__yuukaDevToolsAi.resolveBlobImageAsync(
+                                ${JSONObject.quote(token)},
+                                ${JSONObject.quote(blobUrl)},
+                                $safeEdge
+                            );
+                        }
+                        return 'unavailable';
+                    })()
+                """.trimIndent()
+                suspendCancellableCoroutine { cont ->
+                    wv.evaluateJavascript(script) { raw ->
+                        if (cont.isActive) cont.resume(raw?.trim()?.removeSurrounding("\"") == "scheduled")
+                    }
+                }
+            }
+            if (!scheduled) return null
+            val raw = withTimeoutOrNull(9_500L) { deferred.await() } ?: return null
+            val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+            if (!obj.optBoolean("ok", false)) return null
+            return obj.optString("dataUrl").takeIf { it.startsWith("data:image/", ignoreCase = true) }
+        } finally {
+            pendingAiEvals.remove(token)
+        }
+    }
+
     fun cookiesForTabUrl(tabId: String, url: String): List<Pair<String, String>> {
         if (url.isBlank()) return emptyList()
         val isIncognito = _tabs.value.firstOrNull { it.id == tabId }?.isIncognito ?: return emptyList()

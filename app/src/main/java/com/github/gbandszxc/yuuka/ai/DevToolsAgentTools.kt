@@ -25,6 +25,10 @@ interface DevToolsPageBridge {
     suspend fun evaluateAsync(code: String, timeoutMs: Long): String
     suspend fun captureViewportBitmap(maxEdge: Int = SessionImageStore.MAX_EDGE_PX): Bitmap? = null
     suspend fun fetchPageImageBytes(url: String): Pair<ByteArray, String?>? = null
+    suspend fun resolveBlobImageDataUrl(
+        blobUrl: String,
+        maxEdge: Int = SessionImageStore.MAX_EDGE_PX,
+    ): String? = null
     suspend fun runUserscriptPreview(
         metadata: UserscriptMetadata,
         sourceCode: String,
@@ -903,17 +907,7 @@ class DevToolsAgentTools(
             }
         }
         if (attachment == null && targetUrl.startsWith("blob:", ignoreCase = true)) {
-            val rawBlob = bridge.evaluateAsync(
-                "window.__yuukaDevToolsAi ? window.__yuukaDevToolsAi.resolveBlobImage(${JSONObject.quote(targetUrl)}, ${SessionImageStore.MAX_EDGE_PX}) : { ok: false, error: 'runtime_unavailable' }",
-                8_000L,
-            )
-            val blobObj = decodeJsJsonObject(rawBlob)
-            val valueObj = if (blobObj?.has("ok") == true && blobObj.has("value")) {
-                runCatching { JSONObject(blobObj.optString("value")) }.getOrNull()
-            } else {
-                blobObj
-            }
-            val dataUrl = valueObj?.optString("dataUrl").orEmpty()
+            val dataUrl = bridge.resolveBlobImageDataUrl(targetUrl, SessionImageStore.MAX_EDGE_PX).orEmpty()
             if (dataUrl.startsWith("data:image/", ignoreCase = true)) {
                 decodeDataUriBytes(dataUrl)?.let { bytes ->
                     attachment = runCatching {

@@ -691,6 +691,9 @@ class AiUserscriptAgent internal constructor(
             override suspend fun fetchPageImageBytes(url: String): Pair<ByteArray, String?>? =
                 tabManager.fetchTabImageBytes(tabId, url)
 
+            override suspend fun resolveBlobImageDataUrl(blobUrl: String, maxEdge: Int): String? =
+                tabManager.resolveTabBlobImageDataUrl(tabId, blobUrl, maxEdge)
+
             override suspend fun runUserscriptPreview(
                 metadata: UserscriptMetadata,
                 sourceCode: String,

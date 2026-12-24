@@ -900,6 +900,31 @@ object DevToolsRuntimeJs {
                     });
                 },
 
+                resolveBlobImageAsync: function(token, blobUrl, maxEdge) {
+                    var done = false;
+                    var finish = function(payload) {
+                        if (done) return;
+                        done = true;
+                        if (timer) { clearTimeout(timer); timer = null; }
+                        try {
+                            if (window.__YuukaPluginBridge && window.__YuukaPluginBridge.onAiEvalResult) {
+                                var encoded = JSON.stringify(payload);
+                                if (encoded.length > 6000000) {
+                                    encoded = JSON.stringify({ ok: false, error: 'blob_too_large' });
+                                }
+                                window.__YuukaPluginBridge.onAiEvalResult(String(token), encoded);
+                            }
+                        } catch (_) {}
+                    };
+                    var timer = setTimeout(function() {
+                        finish({ ok: false, error: 'blob_timeout' });
+                    }, 8000);
+                    this.resolveBlobImage(blobUrl, maxEdge).then(finish, function(e) {
+                        finish({ ok: false, error: String(e && e.message ? e.message : 'blob_read_failed') });
+                    });
+                    return 'scheduled';
+                },
+
                 highlightSelector: function(selector) {
                     if (window.__yuukaDevTools && typeof window.__yuukaDevTools.highlightSelector === 'function') {
                         return Boolean(window.__yuukaDevTools.highlightSelector(selector));
