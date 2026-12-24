@@ -1,7 +1,5 @@
 package com.github.gbandszxc.yuuka.ui.theme
 
-import android.graphics.BlurMaskFilter
-import android.graphics.Paint as AndroidPaint
 import android.graphics.RuntimeShader
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -15,26 +13,24 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.isSimple
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.asAndroidPath
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -55,6 +51,8 @@ half4 main(float2 coord) {
 }
 """
 
+private const val MODAL_BLUR_STEPS = 8
+
 @Composable
 fun Modifier.yuukaLiquidGlass(
     shape: Shape,
@@ -67,54 +65,74 @@ fun Modifier.yuukaLiquidGlass(
     val shader = remember(opticalSheen) {
         if (opticalSheen) runCatching { RuntimeShader(OPTICAL_SHEEN_AGSL) }.getOrNull() else null
     }
-    return this.drawWithCache {
-        if (size.width <= 0f || size.height <= 0f) return@drawWithCache onDrawBehind {}
-
-        val outlinePath = shape.createOutline(size, layoutDirection, this).toPath()
-        val volumetricBrush = Brush.verticalGradient(
-            0f to colors.volumetricTop,
-            0.48f to Color.Transparent,
-            1f to colors.volumetricBottom,
-        )
-        val fresnelRim = Brush.linearGradient(
-            0f to colors.rimTopLeft,
-            0.45f to colors.rimMid,
-            1f to colors.rimBottomRight,
-            start = Offset.Zero,
-            end = Offset(size.width, size.height),
-        )
-        val rimStroke = if (rimWidth > 0.dp) Stroke(width = 2f * rimWidth.toPx()) else null
-        val shadowPaint = if (shadowElevation > 0.dp) {
-            createOuterBlurPaint(colors.shadow, blurRadiusPx = shadowElevation.toPx())
-        } else {
-            null
+    val hardwareShadowColor = colors.shadow.copy(alpha = if (colors.isDark) 0.90f else 0.55f)
+    val shadowModifier = if (shadowElevation > 0.dp) {
+        Modifier.graphicsLayer {
+            this.shadowElevation = shadowElevation.toPx()
+            this.shape = shape
+            this.clip = false
+            ambientShadowColor = hardwareShadowColor
+            spotShadowColor = hardwareShadowColor
         }
-        val shadowOffsetY = (shadowElevation.toPx() * 0.35f).coerceAtLeast(1f)
-        val sheenBrush = shader?.let {
-            it.setFloatUniform("uSize", size.width, size.height)
-            it.setFloatUniform("uIntensity", if (colors.isDark) 0.14f else 0.24f)
-            it.setFloatUniform("uDark", if (colors.isDark) 1f else 0f)
-            ShaderBrush(it)
-        }
+    } else {
+        Modifier
+    }
+    return this
+        .then(shadowModifier)
+        .drawWithCache {
+            if (size.width <= 0f || size.height <= 0f) return@drawWithCache onDrawBehind {}
 
-        onDrawWithContent {
-            if (shadowPaint != null) {
-                drawOuterShadow(outlinePath, shadowPaint, offsetY = shadowOffsetY)
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val volumetricBrush = Brush.verticalGradient(
+                0f to colors.volumetricTop,
+                0.48f to Color.Transparent,
+                1f to colors.volumetricBottom,
+            )
+            val fresnelRim = Brush.linearGradient(
+                0f to colors.rimTopLeft,
+                0.45f to colors.rimMid,
+                1f to colors.rimBottomRight,
+                start = Offset.Zero,
+                end = Offset(size.width, size.height),
+            )
+            val sheenBrush = shader?.let {
+                it.setFloatUniform("uSize", size.width, size.height)
+                it.setFloatUniform("uIntensity", if (colors.isDark) 0.14f else 0.24f)
+                it.setFloatUniform("uDark", if (colors.isDark) 1f else 0f)
+                ShaderBrush(it)
             }
-            if (tint.alpha > 0f) {
-                drawPath(outlinePath, color = tint)
-                drawPath(outlinePath, brush = volumetricBrush)
-            }
-            if (sheenBrush != null) {
-                drawPath(outlinePath, brush = sheenBrush)
-            }
-            drawContent()
-            if (rimStroke != null) {
-                clipPath(outlinePath) {
-                    drawPath(outlinePath, brush = fresnelRim, style = rimStroke)
+
+            val rimPx = rimWidth.toPx()
+            val rim = if (rimPx > 0f) outline.insetRim(rimPx * 0.5f) else null
+            val rimClip = if (rimPx > 0f && rim == null) outline.toPath() else null
+            val stroke = if (rimPx > 0f) Stroke(if (rimClip == null) rimPx else 2f * rimPx) else null
+            onDrawWithContent {
+                if (tint.alpha > 0f) {
+                    drawOutline(outline, tint)
+                    drawOutline(outline, volumetricBrush)
+                }
+                if (sheenBrush != null) drawOutline(outline, sheenBrush)
+                drawContent()
+                if (stroke != null && rim != null) {
+                    drawOutline(rim, fresnelRim, style = stroke)
+                } else if (stroke != null && rimClip != null) {
+                    clipPath(rimClip) { drawPath(rimClip, fresnelRim, style = stroke) }
                 }
             }
         }
+}
+
+private fun Outline.insetRim(inset: Float): Outline? {
+    if (bounds.minDimension <= inset * 2f) return null
+    val rect = bounds.deflate(inset)
+    return when (this) {
+        is Outline.Rectangle -> Outline.Rectangle(rect)
+        is Outline.Rounded -> {
+            if (!roundRect.isSimple) return null
+            val radius = (roundRect.topLeftCornerRadius.x - inset).coerceAtLeast(0f)
+            Outline.Rounded(RoundRect(rect, CornerRadius(radius)))
+        }
+        is Outline.Generic -> null
     }
 }
 
@@ -142,17 +160,20 @@ fun Modifier.yuukaCanvasBackdrop(): Modifier {
     }
 }
 
-fun Modifier.yuukaModalBackdropBlur(progress: () -> Float): Modifier =
-    this.graphicsLayer {
-        val p = progress().coerceIn(0f, 1f)
-        val quantized = (p * 12f).roundToInt() / 12f
-        val radiusPx = 18.dp.toPx() * quantized
-        renderEffect = if (radiusPx > 0.5f) {
-            BlurEffect(radiusPx, radiusPx, TileMode.Clamp)
-        } else {
-            null
+@Composable
+fun Modifier.yuukaModalBackdropBlur(progress: () -> Float): Modifier {
+    val maxRadiusPx = with(LocalDensity.current) { minOf(16.dp.toPx(), 48f) }
+    val effects = remember(maxRadiusPx) {
+        Array(MODAL_BLUR_STEPS + 1) { step ->
+            val radius = maxRadiusPx * step / MODAL_BLUR_STEPS
+            if (step == 0) null else BlurEffect(radius, radius, TileMode.Clamp)
         }
     }
+    return graphicsLayer {
+        val step = (progress().coerceIn(0f, 1f) * MODAL_BLUR_STEPS).roundToInt()
+        renderEffect = effects[step]
+    }
+}
 
 @Composable
 fun Modifier.yuukaTopSystemInsets(): Modifier =
@@ -184,27 +205,4 @@ private fun Outline.toPath(): Path = when (this) {
     is Outline.Rectangle -> Path().apply { addRect(rect) }
     is Outline.Rounded -> Path().apply { addRoundRect(roundRect) }
     is Outline.Generic -> path
-}
-
-private fun createOuterBlurPaint(color: Color, blurRadiusPx: Float): AndroidPaint =
-    AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        this.color = color.toArgb()
-        if (blurRadiusPx > 0.5f) {
-            maskFilter = BlurMaskFilter(blurRadiusPx, BlurMaskFilter.Blur.NORMAL)
-        }
-    }
-
-private fun DrawScope.drawOuterShadow(
-    outlinePath: Path,
-    paint: AndroidPaint,
-    offsetY: Float,
-) {
-    clipPath(outlinePath, clipOp = ClipOp.Difference) {
-        drawIntoCanvas { canvas ->
-            canvas.nativeCanvas.save()
-            canvas.nativeCanvas.translate(0f, offsetY)
-            canvas.nativeCanvas.drawPath(outlinePath.asAndroidPath(), paint)
-            canvas.nativeCanvas.restore()
-        }
-    }
 }
