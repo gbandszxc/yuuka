@@ -203,10 +203,18 @@ internal fun SiteDialog(
                         )
                     }
                     if (state.pluginStates[PluginIds.AI_USERSCRIPT]?.enabled == true) {
+                        val usState = state.tabAiUserscriptState
+                        val usRunning = usState?.activeSession?.running == true
+                        val usPreviewing = usState?.previewActive == true
                         add(
                             SiteAiAction(
                                 icon = YuukaIcons.Code,
-                                label = stringResource(R.string.menu_ai_userscript),
+                                label = stringResource(
+                                    if (usPreviewing) R.string.ai_userscript_previewing
+                                    else R.string.menu_ai_userscript,
+                                ),
+                                active = usRunning || usPreviewing,
+                                loading = usRunning,
                                 onClick = { dismiss(); onOpenAiUserscript() },
                             ),
                         )

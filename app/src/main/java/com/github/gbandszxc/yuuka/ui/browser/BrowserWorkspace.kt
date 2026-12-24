@@ -793,6 +793,14 @@ fun BrowserWorkspace(
             }
         }
 
+        AiUserscriptPreviewBubble(
+            visible = !isHome && !anyModalOpen && !findBarVisible && !elementPickerActive &&
+                state.tabAiUserscriptState?.previewActive == true,
+            topClearance = webTopClearance,
+            bottomClearance = webBottomClearance,
+            onExpand = { activeTool = BrowserTool.AiUserscript() },
+        )
+
         if (siteVisible && !isHome) {
             SiteDialog(
                 state = state,
