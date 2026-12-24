@@ -1,5 +1,6 @@
 package com.github.gbandszxc.yuuka.ui.browser
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -18,8 +19,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,9 +30,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,12 +49,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +70,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -81,6 +90,8 @@ import com.github.gbandszxc.yuuka.ai.AiApiProtocol
 import com.github.gbandszxc.yuuka.ai.AiModelCapabilities
 import com.github.gbandszxc.yuuka.ai.AiProviderPresets
 import com.github.gbandszxc.yuuka.ai.AiProviderProfile
+import com.github.gbandszxc.yuuka.ai.AiUsage
+import com.github.gbandszxc.yuuka.ai.resolvedSupportsVision
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
 import com.github.gbandszxc.yuuka.ui.components.GlassCard
@@ -624,6 +635,7 @@ internal fun AiComposerBar(
     placeholder: String,
     onSend: () -> Unit,
     onCancelRun: () -> Unit,
+    showElementPicker: Boolean = true,
 ) {
     val colors = LocalYuukaColors.current
     val inputTextStyle = YuukaType.body.copy(fontSize = 14.5.sp, lineHeight = 20.sp)
@@ -695,28 +707,30 @@ internal fun AiComposerBar(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            val pickDesc = stringResource(R.string.devtools_ai_pick_element)
-            val hasElement = attachedElementLabel != null
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(if (hasElement) colors.accentSoft else colors.surface)
-                    .border(
-                        0.75.dp,
-                        if (hasElement) colors.accent.copy(alpha = 0.42f) else colors.divider,
-                        CircleShape,
+            if (showElementPicker) {
+                val pickDesc = stringResource(R.string.devtools_ai_pick_element)
+                val hasElement = attachedElementLabel != null
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(if (hasElement) colors.accentSoft else colors.surface)
+                        .border(
+                            0.75.dp,
+                            if (hasElement) colors.accent.copy(alpha = 0.42f) else colors.divider,
+                            CircleShape,
+                        )
+                        .clickable(role = Role.Button, onClick = onStartElementPicker)
+                        .semantics { contentDescription = pickDesc },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = YuukaIcons.Crosshair,
+                        contentDescription = null,
+                        tint = if (hasElement) colors.accent else colors.textSecondary,
+                        modifier = Modifier.size(17.dp),
                     )
-                    .clickable(role = Role.Button, onClick = onStartElementPicker)
-                    .semantics { contentDescription = pickDesc },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = YuukaIcons.Crosshair,
-                    contentDescription = null,
-                    tint = if (hasElement) colors.accent else colors.textSecondary,
-                    modifier = Modifier.size(17.dp),
-                )
+                }
             }
 
             if (visionSupported) {
@@ -1440,4 +1454,389 @@ internal fun formatTokenCount(count: Int): String = when {
     count >= 1_000_000 -> String.format(Locale.US, "%.1fM", count / 1_000_000.0).replace(".0M", "M")
     count >= 1_000 -> String.format(Locale.US, "%.1fk", count / 1_000.0).replace(".0k", "k")
     else -> count.toString()
+}
+
+@Composable
+internal fun AiAgentChatScaffold(
+    tabId: String,
+    activeSessionId: String,
+    profiles: List<AiProviderProfile>,
+    activeProfile: AiProviderProfile?,
+    messages: List<AgentMessage>,
+    running: Boolean,
+    totalUsage: AiUsage,
+    historySessions: List<AiSessionHistoryItem>,
+    hasOtherSavedSessions: Boolean,
+    canNewChat: Boolean,
+    attachedElementLabel: String?,
+    pendingImages: List<AgentImageAttachment>,
+    placeholder: String,
+    unconfiguredMessage: String,
+    onSendMessage: (String) -> Unit,
+    onCancelRun: () -> Unit,
+    onClearAttachedElement: () -> Unit,
+    onStartElementPicker: () -> Unit,
+    onAttachImage: (Bitmap) -> Unit,
+    onAttachScreenshot: () -> Unit,
+    onRemovePendingImage: (String) -> Unit,
+    onNewSession: () -> Unit,
+    onSelectSession: (String) -> Unit,
+    onDeleteSession: (String) -> Unit,
+    onSelectModel: (profileId: String, model: String) -> Unit,
+    onFetchModels: suspend (AiProviderProfile) -> Result<List<String>>,
+    onOpenAiModels: () -> Unit,
+    onOpenUrl: (String) -> Unit,
+    onShowToast: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    showElementPicker: Boolean = true,
+    showHeaderDivider: Boolean = false,
+    scrollTriggerKey: Any? = null,
+    headerExtraChip: @Composable RowScope.() -> Unit = {},
+    emptyContent: @Composable () -> Unit = {},
+    bottomAccessory: @Composable () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val colors = LocalYuukaColors.current
+    val focusManager = LocalFocusManager.current
+    val visionSupported = activeProfile?.resolvedSupportsVision() == true
+    val visibleMessages = remember(messages) { messages.filter(AgentMessage::shouldRender) }
+
+    var inputDraft by rememberSaveable(tabId, activeSessionId) { mutableStateOf("") }
+    var modelPickerOpen by remember { mutableStateOf(false) }
+    var historyDialogOpen by remember { mutableStateOf(false) }
+    var attachMenuOpen by remember { mutableStateOf(false) }
+    var previewImage by remember { mutableStateOf<AgentImageAttachment?>(null) }
+    val modelCache = remember { mutableStateMapOf<String, List<String>>() }
+    val expandedReasoning = remember(tabId, activeSessionId) { mutableStateMapOf<String, Boolean>() }
+    val expandedTools = remember(tabId, activeSessionId) { mutableStateMapOf<String, Boolean>() }
+    val listState = rememberLazyListState()
+    val openImagePicker = rememberImagePicker(allowUrl = false, maxEdge = 1280, onPicked = onAttachImage)
+
+    val userMessageCount = remember(visibleMessages) { visibleMessages.count { it is AgentMessage.User } }
+    val lastMsg = visibleMessages.lastOrNull()
+    val lastContentLen = when (lastMsg) {
+        is AgentMessage.Assistant -> lastMsg.text.length + lastMsg.reasoning.length + (lastMsg.error?.length ?: 0)
+        is AgentMessage.Tool -> lastMsg.output.length + lastMsg.images.size
+        is AgentMessage.User -> lastMsg.text.length + lastMsg.images.size
+        null -> 0
+    }
+    val nearBottom by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            info.totalItemsCount == 0 || lastVisible >= info.totalItemsCount - 2
+        }
+    }
+
+    LaunchedEffect(tabId, activeSessionId, userMessageCount) {
+        if (visibleMessages.isEmpty()) return@LaunchedEffect
+        listState.scrollToItem(visibleMessages.size)
+    }
+
+    LaunchedEffect(tabId, activeSessionId, visibleMessages.size, lastContentLen, scrollTriggerKey) {
+        if (visibleMessages.isEmpty() || !nearBottom) return@LaunchedEffect
+        val isStreamingTail = lastMsg is AgentMessage.Assistant && lastMsg.isStreaming
+        if (isStreamingTail) {
+            listState.scrollToItem(visibleMessages.size)
+        } else {
+            listState.animateScrollToItem(visibleMessages.size)
+        }
+    }
+
+    fun copyText(text: String) {
+        copyToClipboard(context, text)
+        onShowToast(context.getString(R.string.devtools_ai_copied))
+    }
+
+    fun submitInput() {
+        val trimmed = inputDraft.trim()
+        if ((trimmed.isEmpty() && pendingImages.isEmpty()) || running) return
+        inputDraft = ""
+        onSendMessage(trimmed)
+    }
+
+    if (modelPickerOpen && activeProfile != null) {
+        AiModelSwitcherDialog(
+            profiles = profiles,
+            activeProfile = activeProfile,
+            modelCache = modelCache,
+            onFetchModels = onFetchModels,
+            onSelectModel = { profileId, model ->
+                modelPickerOpen = false
+                onSelectModel(profileId, model)
+            },
+            onDismiss = { modelPickerOpen = false },
+        )
+    }
+
+    if (historyDialogOpen) {
+        AiSessionHistoryDialog(
+            sessions = historySessions,
+            activeSessionId = activeSessionId,
+            onSelect = { sid ->
+                historyDialogOpen = false
+                onSelectSession(sid)
+            },
+            onDelete = onDeleteSession,
+            onDismiss = { historyDialogOpen = false },
+        )
+    }
+
+    if (attachMenuOpen) {
+        AiImageAttachDialog(
+            onPickFromLibrary = openImagePicker,
+            onCapturePage = onAttachScreenshot,
+            onDismiss = { attachMenuOpen = false },
+        )
+    }
+
+    previewImage?.let { img ->
+        AiImageLightboxDialog(
+            attachment = img,
+            onDismiss = { previewImage = null },
+        )
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
+    ) {
+        val totalPromptTokens = totalUsage.inputTokens + totalUsage.cacheReadTokens
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val modelLabel = activeProfile?.let { it.model.ifBlank { it.name } }
+                        ?: stringResource(R.string.devtools_ai_switch_model)
+                    Row(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .height(34.dp)
+                            .clip(YuukaShapes.pill)
+                            .background(colors.accentSoft)
+                            .border(0.75.dp, colors.accent.copy(alpha = 0.28f), YuukaShapes.pill)
+                            .clickable(
+                                onClickLabel = stringResource(R.string.devtools_ai_switch_model),
+                                role = Role.Button,
+                                onClick = {
+                                    if (activeProfile != null) {
+                                        modelPickerOpen = true
+                                    } else {
+                                        focusManager.clearFocus()
+                                        onOpenAiModels()
+                                    }
+                                },
+                            )
+                            .padding(horizontal = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (visionSupported) YuukaIcons.Eye else YuukaIcons.Ai,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = modelLabel,
+                            color = colors.accent,
+                            style = YuukaType.caption,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (activeProfile != null) {
+                            Icon(
+                                imageVector = YuukaIcons.ChevronDown,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                    }
+                    headerExtraChip()
+                }
+
+                Row(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(YuukaShapes.pill)
+                        .background(colors.surface)
+                        .border(0.75.dp, colors.divider, YuukaShapes.pill),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AiCapsuleActionIcon(
+                        icon = YuukaIcons.History,
+                        contentDescription = stringResource(R.string.devtools_ai_history),
+                        enabled = historySessions.isNotEmpty(),
+                        showBadgeDot = hasOtherSavedSessions,
+                        onClick = { historyDialogOpen = true },
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(0.5.dp)
+                            .fillMaxHeight(0.52f)
+                            .background(colors.divider.copy(alpha = 0.6f)),
+                    )
+                    AiCapsuleActionIcon(
+                        icon = YuukaIcons.Plus,
+                        contentDescription = stringResource(R.string.devtools_ai_new_chat),
+                        enabled = canNewChat,
+                        onClick = onNewSession,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(0.5.dp)
+                            .fillMaxHeight(0.52f)
+                            .background(colors.divider.copy(alpha = 0.6f)),
+                    )
+                    AiCapsuleActionIcon(
+                        icon = YuukaIcons.Settings,
+                        contentDescription = stringResource(R.string.devtools_ai_open_settings),
+                        enabled = true,
+                        onClick = {
+                            focusManager.clearFocus()
+                            onOpenAiModels()
+                        },
+                    )
+                }
+            }
+
+            if (totalPromptTokens > 0) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    val formatted = formatTokenCount(totalPromptTokens)
+                    if (totalUsage.cacheReadTokens > 0) {
+                        val pct = ((totalUsage.cacheReadTokens * 100L) / totalPromptTokens).toInt().coerceIn(0, 100)
+                        ValueChip(
+                            text = stringResource(R.string.devtools_ai_cache_hit, formatted, pct),
+                            tint = colors.success.copy(alpha = 0.14f),
+                            textColor = colors.success,
+                        )
+                    } else {
+                        ValueChip(
+                            text = formatted,
+                            tint = colors.surfaceSunken,
+                            textColor = colors.textMuted,
+                        )
+                    }
+
+                    if (historySessions.size > 1) {
+                        val idx = historySessions.indexOfFirst { it.sessionId == activeSessionId }
+                        val badgeText = if (idx >= 0) "${idx + 1}/${historySessions.size}" else "${historySessions.size}"
+                        ValueChip(
+                            text = badgeText,
+                            tint = colors.surfaceSunken,
+                            textColor = colors.textSecondary,
+                            modifier = Modifier
+                                .clip(YuukaShapes.pill)
+                                .clickable(role = Role.Button) { historyDialogOpen = true },
+                        )
+                    }
+                }
+            }
+
+            if (showHeaderDivider) {
+                HorizontalDivider(
+                    color = colors.divider.copy(alpha = 0.55f),
+                    thickness = 0.5.dp,
+                )
+            }
+        }
+
+        if (activeProfile == null) {
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                AiUnconfiguredChatCard(
+                    message = unconfiguredMessage,
+                    onOpenSettings = {
+                        focusManager.clearFocus()
+                        onOpenAiModels()
+                    },
+                )
+            }
+        } else if (visibleMessages.isEmpty()) {
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth().heightIn(min = 120.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                emptyContent()
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(visibleMessages, key = { it.itemKey() }) { message ->
+                    when (message) {
+                        is AgentMessage.User -> AiUserBubble(
+                            message = message,
+                            onOpenImage = { previewImage = it },
+                        )
+                        is AgentMessage.Assistant -> AiAssistantCard(
+                            message = message,
+                            reasoningExpanded = expandedReasoning[message.id] == true,
+                            onToggleReasoning = {
+                                expandedReasoning[message.id] = !(expandedReasoning[message.id] ?: false)
+                            },
+                            onCopy = ::copyText,
+                            onOpenUrl = onOpenUrl,
+                        )
+                        is AgentMessage.Tool -> AiToolCard(
+                            message = message,
+                            expanded = expandedTools[message.id] == true,
+                            onToggle = {
+                                expandedTools[message.id] = !(expandedTools[message.id] ?: false)
+                            },
+                            onCopy = ::copyText,
+                            onOpenImage = { previewImage = it },
+                        )
+                    }
+                }
+                item(key = "bottom_anchor") {
+                    Spacer(Modifier.height(1.dp))
+                }
+            }
+        }
+
+        bottomAccessory()
+
+        if (activeProfile != null) {
+            AiComposerBar(
+                draft = inputDraft,
+                onDraftChange = { inputDraft = it },
+                running = running,
+                attachedElementLabel = attachedElementLabel,
+                onClearAttachedElement = onClearAttachedElement,
+                onStartElementPicker = onStartElementPicker,
+                visionSupported = visionSupported,
+                pendingImages = pendingImages,
+                onAttachImageClick = { attachMenuOpen = true },
+                onRemovePendingImage = onRemovePendingImage,
+                placeholder = placeholder,
+                onSend = ::submitInput,
+                onCancelRun = onCancelRun,
+                showElementPicker = showElementPicker,
+            )
+        }
+    }
 }

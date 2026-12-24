@@ -12,19 +12,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -33,10 +29,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,8 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -56,12 +47,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.gbandszxc.yuuka.R
-import com.github.gbandszxc.yuuka.ai.AgentImageAttachment
-import com.github.gbandszxc.yuuka.ai.AgentMessage
 import com.github.gbandszxc.yuuka.ai.AiModelRole
 import com.github.gbandszxc.yuuka.ai.AiProviderProfile
 import com.github.gbandszxc.yuuka.ai.AiUsage
-import com.github.gbandszxc.yuuka.ai.resolvedSupportsVision
 import com.github.gbandszxc.yuuka.ai.userscript.TabUserscriptAiState
 import com.github.gbandszxc.yuuka.ai.userscript.UserscriptDraftState
 import com.github.gbandszxc.yuuka.ai.userscript.draft
@@ -127,9 +115,7 @@ fun AiUserscriptSheet(
     onShowToast: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
     val colors = LocalYuukaColors.current
-    val focusManager = LocalFocusManager.current
     BackHandler(enabled = visible && isRouteInteractive, onBack = onDismiss)
 
     GlassAnchoredSheet(
@@ -147,18 +133,12 @@ fun AiUserscriptSheet(
     ) {
         val activeProfile = aiConfigState.profileFor(AiModelRole.Smart)
             ?: aiConfigState.profileFor(AiModelRole.Default)
-        val visionSupported = activeProfile?.resolvedSupportsVision() == true
         val session = tabState?.activeSession
         val activeSessionId = session?.sessionId ?: "empty"
-        val historySessions = tabState?.historySessions.orEmpty()
-        val hasOtherSavedSessions = tabState?.hasOtherSavedSessions == true
         val pageHost = remember(pageUrl) { extractDisplayHost(pageUrl) }
         val messages = session?.messages.orEmpty()
-        val visibleMessages = remember(messages) { messages.filter(AgentMessage::shouldRender) }
         val running = session?.running == true
-        val attachedElementLabel = session?.attachedElementLabel?.takeIf { it.isNotBlank() }
         val pendingImages = session?.pendingImages.orEmpty()
-        val totalUsage = session?.totalUsage ?: AiUsage()
         val previewActive = tabState?.previewActive == true
         val previewError = tabState?.previewError?.takeIf { it.isNotBlank() }
         val draft = session?.draft
@@ -167,94 +147,8 @@ fun AiUserscriptSheet(
         val targetRepairName = session?.targetRepairScriptName?.takeIf { it.isNotBlank() }
             ?: targetRepairId?.let { id -> installedScripts.firstOrNull { it.id == id }?.metadata?.displayName() }
 
-        var inputDraft by rememberSaveable(tabId, activeSessionId) { mutableStateOf("") }
-        var modelPickerOpen by remember { mutableStateOf(false) }
-        var historyDialogOpen by remember { mutableStateOf(false) }
         var repairPickerOpen by remember { mutableStateOf(false) }
-        var attachMenuOpen by remember { mutableStateOf(false) }
-        var previewImage by remember { mutableStateOf<AgentImageAttachment?>(null) }
         var codeExpanded by rememberSaveable(tabId, activeSessionId) { mutableStateOf(false) }
-        val modelCache = remember { mutableStateMapOf<String, List<String>>() }
-        val expandedReasoning = remember(tabId, activeSessionId) { mutableStateMapOf<String, Boolean>() }
-        val expandedTools = remember(tabId, activeSessionId) { mutableStateMapOf<String, Boolean>() }
-        val listState = rememberLazyListState()
-        val openImagePicker = rememberImagePicker(allowUrl = false, maxEdge = 1280, onPicked = onAttachImage)
-
-        val userMessageCount = remember(visibleMessages) { visibleMessages.count { it is AgentMessage.User } }
-        val lastMsg = visibleMessages.lastOrNull()
-        val lastContentLen = when (lastMsg) {
-            is AgentMessage.Assistant -> lastMsg.text.length + lastMsg.reasoning.length + (lastMsg.error?.length ?: 0)
-            is AgentMessage.Tool -> lastMsg.output.length + lastMsg.images.size
-            is AgentMessage.User -> lastMsg.text.length + lastMsg.images.size
-            null -> 0
-        }
-        val nearBottom by remember {
-            derivedStateOf {
-                val info = listState.layoutInfo
-                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-                info.totalItemsCount == 0 || lastVisible >= info.totalItemsCount - 2
-            }
-        }
-
-        LaunchedEffect(tabId, activeSessionId, userMessageCount) {
-            if (visibleMessages.isEmpty()) return@LaunchedEffect
-            listState.scrollToItem(visibleMessages.size)
-        }
-        LaunchedEffect(tabId, activeSessionId, visibleMessages.size, lastContentLen) {
-            if (visibleMessages.isEmpty() || !nearBottom) return@LaunchedEffect
-            val isStreamingTail = lastMsg is AgentMessage.Assistant && lastMsg.isStreaming
-            if (isStreamingTail) {
-                listState.scrollToItem(visibleMessages.size)
-            } else {
-                listState.animateScrollToItem(visibleMessages.size)
-            }
-        }
-
-        fun copyText(text: String) {
-            copyToClipboard(context, text)
-            onShowToast(context.getString(R.string.devtools_ai_copied))
-        }
-
-        fun submitInput() {
-            val trimmed = inputDraft.trim()
-            if ((trimmed.isEmpty() && pendingImages.isEmpty()) || running) return
-            inputDraft = ""
-            onSendMessage(trimmed)
-        }
-
-        if (modelPickerOpen && activeProfile != null) {
-            AiModelSwitcherDialog(
-                profiles = aiConfigState.profiles,
-                activeProfile = activeProfile,
-                modelCache = modelCache,
-                onFetchModels = onFetchModels,
-                onSelectModel = { profileId, model ->
-                    modelPickerOpen = false
-                    onSelectModel(profileId, model)
-                },
-                onDismiss = { modelPickerOpen = false },
-            )
-        }
-
-        if (historyDialogOpen) {
-            AiSessionHistoryDialog(
-                sessions = historySessions.map {
-                    AiSessionHistoryItem(
-                        sessionId = it.sessionId,
-                        title = it.displayTitle,
-                        turnCount = it.turnCount,
-                        updatedAt = it.updatedAt,
-                    )
-                },
-                activeSessionId = activeSessionId,
-                onSelect = { sid ->
-                    historyDialogOpen = false
-                    onSelectSession(sid)
-                },
-                onDelete = onDeleteSession,
-                onDismiss = { historyDialogOpen = false },
-            )
-        }
 
         if (repairPickerOpen) {
             RepairScriptPickerDialog(
@@ -266,21 +160,6 @@ fun AiUserscriptSheet(
                     onSelectRepairScript(id, name)
                 },
                 onDismiss = { repairPickerOpen = false },
-            )
-        }
-
-        if (attachMenuOpen) {
-            AiImageAttachDialog(
-                onPickFromLibrary = openImagePicker,
-                onCapturePage = onAttachScreenshot,
-                onDismiss = { attachMenuOpen = false },
-            )
-        }
-
-        previewImage?.let { img ->
-            AiImageLightboxDialog(
-                attachment = img,
-                onDismiss = { previewImage = null },
             )
         }
 
@@ -298,52 +177,109 @@ fun AiUserscriptSheet(
 
             AiSheetDividerOrProgress(active = running)
 
-            if (activeProfile == null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 200.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AiUnconfiguredChatCard(
-                        message = stringResource(R.string.ai_userscript_no_model),
-                        onOpenSettings = {
-                            focusManager.clearFocus()
-                            onOpenAiModels()
-                        },
-                    )
-                }
-                return@GlassAnchoredSheet
-            }
-
-            UserscriptHeaderStrip(
+            AiAgentChatScaffold(
+                tabId = tabId,
+                activeSessionId = activeSessionId,
+                profiles = aiConfigState.profiles,
                 activeProfile = activeProfile,
-                visionSupported = visionSupported,
-                targetRepairName = targetRepairName,
-                canPickRepair = installedScripts.isNotEmpty(),
-                totalUsage = totalUsage,
-                historyCount = historySessions.size,
-                hasOtherSavedSessions = hasOtherSavedSessions,
-                canNewChat = messages.isNotEmpty() || running || pendingImages.isNotEmpty() || draft != null,
-                onModelClick = { modelPickerOpen = true },
-                onRepairClick = { repairPickerOpen = true },
-                onClearRepair = { onSelectRepairScript(null, null) },
-                onOpenHistory = { historyDialogOpen = true },
-                onNewChat = onNewSession,
-                onOpenSettings = {
-                    focusManager.clearFocus()
-                    onOpenAiModels()
+                messages = messages,
+                running = running,
+                totalUsage = session?.totalUsage ?: AiUsage(),
+                historySessions = tabState?.historySessions.orEmpty().map {
+                    AiSessionHistoryItem(
+                        sessionId = it.sessionId,
+                        title = it.displayTitle,
+                        turnCount = it.turnCount,
+                        updatedAt = it.updatedAt,
+                    )
                 },
-            )
-
-            if (visibleMessages.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f, fill = true)
-                        .fillMaxWidth()
-                        .heightIn(min = 120.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
+                hasOtherSavedSessions = tabState?.hasOtherSavedSessions == true,
+                canNewChat = messages.isNotEmpty() || running || pendingImages.isNotEmpty() || draft != null,
+                attachedElementLabel = session?.attachedElementLabel?.takeIf { it.isNotBlank() },
+                pendingImages = pendingImages,
+                placeholder = stringResource(R.string.ai_userscript_input_placeholder),
+                unconfiguredMessage = stringResource(R.string.ai_userscript_no_model),
+                onSendMessage = onSendMessage,
+                onCancelRun = onCancel,
+                onClearAttachedElement = onClearAttachedElement,
+                onStartElementPicker = onStartElementPicker,
+                onAttachImage = onAttachImage,
+                onAttachScreenshot = onAttachScreenshot,
+                onRemovePendingImage = onRemovePendingImage,
+                onNewSession = onNewSession,
+                onSelectSession = onSelectSession,
+                onDeleteSession = onDeleteSession,
+                onSelectModel = onSelectModel,
+                onFetchModels = onFetchModels,
+                onOpenAiModels = onOpenAiModels,
+                onOpenUrl = onOpenUrl,
+                onShowToast = onShowToast,
+                scrollTriggerKey = draft != null || previewActive || previewError != null,
+                headerExtraChip = {
+                    if (targetRepairName != null) {
+                        Row(
+                            modifier = Modifier
+                                .height(34.dp)
+                                .clip(YuukaShapes.pill)
+                                .background(colors.warning.copy(alpha = 0.14f))
+                                .border(0.75.dp, colors.warning.copy(alpha = 0.4f), YuukaShapes.pill)
+                                .clickable(role = Role.Button) { repairPickerOpen = true }
+                                .padding(start = 8.dp, end = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = targetRepairName,
+                                color = colors.warning,
+                                style = YuukaType.caption,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button) { onSelectRepairScript(null, null) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = YuukaIcons.Close,
+                                    contentDescription = stringResource(R.string.common_close),
+                                    tint = colors.warning,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                            }
+                        }
+                    } else if (installedScripts.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .height(34.dp)
+                                .clip(YuukaShapes.pill)
+                                .background(colors.surface)
+                                .border(0.75.dp, colors.divider, YuukaShapes.pill)
+                                .clickable(role = Role.Button) { repairPickerOpen = true }
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = YuukaIcons.Code,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.ai_userscript_repair_chip),
+                                color = colors.textSecondary,
+                                style = YuukaType.caption,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                },
+                emptyContent = {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
@@ -384,286 +320,44 @@ fun AiUserscriptSheet(
                             }
                         }
                     }
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.weight(1f, fill = true).fillMaxWidth(),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(visibleMessages, key = { it.itemKey() }) { message ->
-                        when (message) {
-                            is AgentMessage.User -> AiUserBubble(
-                                message = message,
-                                onOpenImage = { previewImage = it },
-                            )
-                            is AgentMessage.Assistant -> AiAssistantCard(
-                                message = message,
-                                reasoningExpanded = expandedReasoning[message.id] == true,
-                                onToggleReasoning = {
-                                    expandedReasoning[message.id] = !(expandedReasoning[message.id] ?: false)
-                                },
-                                onCopy = ::copyText,
-                                onOpenUrl = onOpenUrl,
-                            )
-                            is AgentMessage.Tool -> AiToolCard(
-                                message = message,
-                                expanded = expandedTools[message.id] == true,
-                                onToggle = {
-                                    expandedTools[message.id] = !(expandedTools[message.id] ?: false)
-                                },
-                                onCopy = ::copyText,
-                                onOpenImage = { previewImage = it },
-                            )
-                        }
-                    }
-                    item(key = "bottom_anchor") {
-                        Box(Modifier.height(1.dp))
-                    }
-                }
-            }
-
-            if (previewError != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(YuukaShapes.control)
-                        .background(colors.dangerSoft)
-                        .border(0.75.dp, colors.danger.copy(alpha = 0.35f), YuukaShapes.control)
-                        .padding(horizontal = YuukaSpacing.md, vertical = 7.dp),
-                ) {
-                    Text(
-                        text = previewError,
-                        color = colors.danger,
-                        style = YuukaType.caption,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            if (draft != null || editableCode.isNotBlank()) {
-                UserscriptDraftBar(
-                    draft = draft,
-                    editableCode = editableCode,
-                    running = running,
-                    previewActive = previewActive,
-                    codeExpanded = codeExpanded,
-                    onToggleCode = { codeExpanded = !codeExpanded },
-                    onEditableCodeChange = onEditableCodeChange,
-                    onStartPreview = onStartPreview,
-                    onRevertPreview = onRevertPreview,
-                    onViewPage = onDismiss,
-                    onInstall = onInstall,
-                    onClearDraft = onClearDraft,
-                )
-            }
-
-            AiComposerBar(
-                draft = inputDraft,
-                onDraftChange = { inputDraft = it },
-                running = running,
-                attachedElementLabel = attachedElementLabel,
-                onClearAttachedElement = onClearAttachedElement,
-                onStartElementPicker = onStartElementPicker,
-                visionSupported = visionSupported,
-                pendingImages = pendingImages,
-                onAttachImageClick = { attachMenuOpen = true },
-                onRemovePendingImage = onRemovePendingImage,
-                placeholder = stringResource(R.string.ai_userscript_input_placeholder),
-                onSend = ::submitInput,
-                onCancelRun = onCancel,
-            )
-        }
-    }
-}
-
-@Composable
-private fun UserscriptHeaderStrip(
-    activeProfile: AiProviderProfile,
-    visionSupported: Boolean,
-    targetRepairName: String?,
-    canPickRepair: Boolean,
-    totalUsage: AiUsage,
-    historyCount: Int,
-    hasOtherSavedSessions: Boolean,
-    canNewChat: Boolean,
-    onModelClick: () -> Unit,
-    onRepairClick: () -> Unit,
-    onClearRepair: () -> Unit,
-    onOpenHistory: () -> Unit,
-    onNewChat: () -> Unit,
-    onOpenSettings: () -> Unit,
-) {
-    val colors = LocalYuukaColors.current
-    val totalPromptTokens = totalUsage.inputTokens + totalUsage.cacheReadTokens
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .height(32.dp)
-                        .clip(YuukaShapes.pill)
-                        .background(colors.accentSoft)
-                        .border(0.75.dp, colors.accent.copy(alpha = 0.28f), YuukaShapes.pill)
-                        .clickable(role = Role.Button, onClick = onModelClick)
-                        .padding(horizontal = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = if (visionSupported) YuukaIcons.Eye else YuukaIcons.Ai,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Text(
-                        text = activeProfile.model.ifBlank { activeProfile.name },
-                        color = colors.accent,
-                        style = YuukaType.caption,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Icon(
-                        imageVector = YuukaIcons.ChevronDown,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(12.dp),
-                    )
-                }
-
-                if (targetRepairName != null) {
-                    Row(
-                        modifier = Modifier
-                            .height(32.dp)
-                            .clip(YuukaShapes.pill)
-                            .background(colors.warning.copy(alpha = 0.14f))
-                            .border(0.75.dp, colors.warning.copy(alpha = 0.4f), YuukaShapes.pill)
-                            .clickable(role = Role.Button, onClick = onRepairClick)
-                            .padding(start = 8.dp, end = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = targetRepairName,
-                            color = colors.warning,
-                            style = YuukaType.caption,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
+                },
+                bottomAccessory = {
+                    if (previewError != null) {
                         Box(
                             modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button, onClick = onClearRepair),
-                            contentAlignment = Alignment.Center,
+                                .fillMaxWidth()
+                                .clip(YuukaShapes.control)
+                                .background(colors.dangerSoft)
+                                .border(0.75.dp, colors.danger.copy(alpha = 0.35f), YuukaShapes.control)
+                                .padding(horizontal = YuukaSpacing.md, vertical = 7.dp),
                         ) {
-                            Icon(
-                                imageVector = YuukaIcons.Close,
-                                contentDescription = stringResource(R.string.common_close),
-                                tint = colors.warning,
-                                modifier = Modifier.size(12.dp),
+                            Text(
+                                text = previewError,
+                                color = colors.danger,
+                                style = YuukaType.caption,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
-                } else if (canPickRepair) {
-                    Row(
-                        modifier = Modifier
-                            .height(32.dp)
-                            .clip(YuukaShapes.pill)
-                            .background(colors.surface)
-                            .border(0.75.dp, colors.divider, YuukaShapes.pill)
-                            .clickable(role = Role.Button, onClick = onRepairClick)
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = YuukaIcons.Code,
-                            contentDescription = null,
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(12.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.ai_userscript_repair_chip),
-                            color = colors.textSecondary,
-                            style = YuukaType.caption,
-                            maxLines = 1,
-                            softWrap = false,
+                    if (draft != null || editableCode.isNotBlank()) {
+                        UserscriptDraftBar(
+                            draft = draft,
+                            editableCode = editableCode,
+                            running = running,
+                            previewActive = previewActive,
+                            codeExpanded = codeExpanded,
+                            onToggleCode = { codeExpanded = !codeExpanded },
+                            onEditableCodeChange = onEditableCodeChange,
+                            onStartPreview = onStartPreview,
+                            onRevertPreview = onRevertPreview,
+                            onViewPage = onDismiss,
+                            onInstall = onInstall,
+                            onClearDraft = onClearDraft,
                         )
                     }
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .height(32.dp)
-                    .clip(YuukaShapes.pill)
-                    .background(colors.surface)
-                    .border(0.75.dp, colors.divider, YuukaShapes.pill),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AiCapsuleActionIcon(
-                    icon = YuukaIcons.History,
-                    contentDescription = stringResource(R.string.devtools_ai_history),
-                    enabled = historyCount > 0,
-                    showBadgeDot = hasOtherSavedSessions,
-                    onClick = onOpenHistory,
-                )
-                Box(
-                    modifier = Modifier
-                        .width(0.5.dp)
-                        .fillMaxHeight(0.52f)
-                        .background(colors.divider.copy(alpha = 0.6f)),
-                )
-                AiCapsuleActionIcon(
-                    icon = YuukaIcons.Plus,
-                    contentDescription = stringResource(R.string.devtools_ai_new_chat),
-                    enabled = canNewChat,
-                    onClick = onNewChat,
-                )
-                Box(
-                    modifier = Modifier
-                        .width(0.5.dp)
-                        .fillMaxHeight(0.52f)
-                        .background(colors.divider.copy(alpha = 0.6f)),
-                )
-                AiCapsuleActionIcon(
-                    icon = YuukaIcons.Settings,
-                    contentDescription = stringResource(R.string.devtools_ai_open_settings),
-                    enabled = true,
-                    onClick = onOpenSettings,
-                )
-            }
-        }
-
-        if (totalPromptTokens > 0) {
-            val formatted = formatTokenCount(totalPromptTokens)
-            val cacheText = if (totalUsage.cacheReadTokens > 0) {
-                val pct = ((totalUsage.cacheReadTokens * 100L) / totalPromptTokens).toInt().coerceIn(0, 100)
-                stringResource(R.string.devtools_ai_cache_hit, formatted, pct)
-            } else {
-                formatted
-            }
-            ValueChip(
-                text = cacheText,
-                tint = if (totalUsage.cacheReadTokens > 0) colors.success.copy(alpha = 0.14f) else colors.surfaceSunken,
-                textColor = if (totalUsage.cacheReadTokens > 0) colors.success else colors.textMuted,
+                },
+                modifier = Modifier.weight(1f),
             )
         }
     }
