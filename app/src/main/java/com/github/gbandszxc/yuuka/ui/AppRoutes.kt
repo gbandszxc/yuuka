@@ -3,6 +3,7 @@ package com.github.gbandszxc.yuuka.ui
 import android.view.View
 import android.webkit.WebView
 import androidx.annotation.StringRes
+import androidx.compose.runtime.State
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.ai.AiProviderProfile
 import com.github.gbandszxc.yuuka.ai.DevToolsTabAiState
@@ -33,8 +34,12 @@ import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.repository.AiConfigState
 import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
 import com.github.gbandszxc.yuuka.data.repository.ClearDataSelection
+import com.github.gbandszxc.yuuka.data.repository.HomeStyle
+import com.github.gbandszxc.yuuka.data.repository.HomeTextColor
+import com.github.gbandszxc.yuuka.data.repository.HomeWallpaper
 import com.github.gbandszxc.yuuka.data.repository.ProfileVaultState
 import com.github.gbandszxc.yuuka.data.repository.SearchEngine
+import com.github.gbandszxc.yuuka.data.repository.SearchPreview
 import com.github.gbandszxc.yuuka.data.repository.SiteSettings
 import com.github.gbandszxc.yuuka.data.repository.UserAccount
 import com.github.gbandszxc.yuuka.plugin.ConsoleLogEntry
@@ -90,13 +95,52 @@ sealed interface AppRoute {
     data object HelpFaq : AppRoute
 }
 
+data class BrowserWorkspaceSettings(
+    val homeUrl: String,
+    val homeStyle: HomeStyle,
+    val homeShowLogo: Boolean,
+    val homeSwipeToSearch: Boolean,
+    val homeGridColumns: Int,
+    val homeGridRows: Int,
+    val homeTextColor: HomeTextColor,
+    val wallpaper: HomeWallpaper,
+    val menuActionIds: List<String>,
+    val searchEngine: SearchEngine,
+    val searchPreview: SearchPreview,
+    val webPullToRefresh: Boolean,
+    val sites: Map<String, SiteSettings>,
+    val acceptCookies: Boolean,
+    val blockThirdPartyCookies: Boolean,
+    val textZoomPercent: Int,
+)
+
+fun BrowserSettings.workspaceSettings() = BrowserWorkspaceSettings(
+    homeUrl = homeUrl,
+    homeStyle = homeStyle,
+    homeShowLogo = homeShowLogo,
+    homeSwipeToSearch = homeSwipeToSearch,
+    homeGridColumns = homeGridColumns,
+    homeGridRows = homeGridRows,
+    homeTextColor = homeTextColor,
+    wallpaper = wallpaper,
+    menuActionIds = menuActionIds,
+    searchEngine = searchEngine,
+    searchPreview = searchPreview,
+    webPullToRefresh = webPullToRefresh,
+    sites = sites,
+    acceptCookies = acceptCookies,
+    blockThirdPartyCookies = blockThirdPartyCookies,
+    textZoomPercent = textZoomPercent,
+)
+
 data class BrowserWorkspaceState(
     val tabs: List<BrowserTabState>,
     val activeTab: BrowserTabState?,
     val activeWebView: WebView?,
     val thumbnailProvider: (String) -> android.graphics.Bitmap? = { null },
     val thumbnailVersion: Int = 0,
-    val settings: BrowserSettings,
+    val settings: BrowserWorkspaceSettings,
+    val tabListMode: State<Boolean>,
     val activeAccount: UserAccount,
     val homeWallpaperPath: String?,
     val quickDials: List<QuickDialEntity>,

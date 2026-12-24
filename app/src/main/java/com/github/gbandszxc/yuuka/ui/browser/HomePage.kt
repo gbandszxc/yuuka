@@ -87,7 +87,7 @@ import com.github.gbandszxc.yuuka.data.db.QuickDialEntity
 import com.github.gbandszxc.yuuka.data.repository.HomeQuickDialPresets
 import com.github.gbandszxc.yuuka.data.repository.QuickDialSite
 import com.github.gbandszxc.yuuka.data.repository.HomeStyle
-import com.github.gbandszxc.yuuka.data.repository.BrowserSettings
+import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceSettings
 import com.github.gbandszxc.yuuka.i18n.AppLocale
 import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
@@ -391,7 +391,7 @@ private fun HomeBrandBlock(
 
 @Composable
 private fun HomeSearchBar(
-    settings: BrowserSettings,
+    settings: BrowserWorkspaceSettings,
     contentColor: Color,
     onOpen: (String) -> Unit,
     onShowToast: (String) -> Unit,

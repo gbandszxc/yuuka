@@ -64,6 +64,7 @@ import com.github.gbandszxc.yuuka.data.repository.WallpaperSlot
 import com.github.gbandszxc.yuuka.i18n.AppLocale
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
+import com.github.gbandszxc.yuuka.ui.workspaceSettings
 import com.github.gbandszxc.yuuka.ui.components.DeleteConfirmDialog
 import com.github.gbandszxc.yuuka.ui.components.GlassButton
 import com.github.gbandszxc.yuuka.ui.components.GlassButtonTone
@@ -318,6 +319,7 @@ internal fun rememberAvatarPicker(
 
 @Composable
 internal fun HomeEditor(
+    initialSettings: BrowserSettings,
     state: BrowserWorkspaceState,
     actions: BrowserWorkspaceActions,
     onDismiss: () -> Unit,
@@ -330,7 +332,7 @@ internal fun HomeEditor(
     val aspect = window.width.toFloat() / window.height
     val colors = LocalYuukaColors.current
     val scope = rememberCoroutineScope()
-    var draft by remember { mutableStateOf(state.settings) }
+    var draft by remember { mutableStateOf(initialSettings) }
     val path = remember { state.homeWallpaperPath }
     var loading by remember { mutableStateOf(path != null) }
     var saving by remember { mutableStateOf(false) }
@@ -714,7 +716,7 @@ private fun HomePreview(
             bitmap.homeTextColor(draft.homeTextColor, colors.canvas, opacity, left, top, width, height)
         } ?: draft.homeTextColor.onCanvas(colors.textPrimary)
     }
-    val preview = state.copy(settings = draft, activeTab = state.activeTab?.copy(isHome = true),
+    val preview = state.copy(settings = draft.workspaceSettings(), activeTab = state.activeTab?.copy(isHome = true),
         homeWallpaperPath = state.homeWallpaperPath.takeIf { crop != null })
     val previewDesc = stringResource(R.string.home_editor_preview_desc)
     BoxWithConstraints(

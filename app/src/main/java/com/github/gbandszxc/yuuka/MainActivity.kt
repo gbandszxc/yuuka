@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +62,7 @@ import com.github.gbandszxc.yuuka.ui.AppRoute
 import com.github.gbandszxc.yuuka.ui.BrowserTool
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceActions
 import com.github.gbandszxc.yuuka.ui.BrowserWorkspaceState
+import com.github.gbandszxc.yuuka.ui.workspaceSettings
 import com.github.gbandszxc.yuuka.ui.RouteLayerHost
 import com.github.gbandszxc.yuuka.ui.RouteTransitionStyle
 import com.github.gbandszxc.yuuka.ui.SettingsCategory
@@ -359,6 +361,9 @@ private fun YuukaRootHost(
         onShowToast = { app.showToast(it) },
     )
     val settings by app.repository.settings.collectAsStateWithLifecycle()
+    val themeMode by remember(app) { derivedStateOf { settings.themeMode } }
+    val motionPreset by remember(app) { derivedStateOf { settings.motionPreset } }
+    val tabListMode = remember(app) { derivedStateOf { settings.tabListMode } }
     val tabs by app.tabManager.tabs.collectAsStateWithLifecycle()
     val activeTabId by app.tabManager.activeTabId.collectAsStateWithLifecycle()
     val activeWebView by app.activeWebView.collectAsStateWithLifecycle()
@@ -410,21 +415,21 @@ private fun YuukaRootHost(
     val toastMessage by app.toastMessage.collectAsStateWithLifecycle()
 
     val systemDark = isSystemInDarkTheme()
-    val useDark = when (settings.themeMode) {
+    val useDark = when (themeMode) {
         ThemeMode.System -> systemDark
         ThemeMode.Light -> false
         ThemeMode.Dark -> true
     }
 
-    LaunchedEffect(settings.themeMode, useDark) {
-        onThemeModeChanged(settings.themeMode, useDark)
+    LaunchedEffect(themeMode, useDark) {
+        onThemeModeChanged(themeMode, useDark)
     }
 
     val saveableStateHolder = rememberSaveableStateHolder()
     var tabletSettingsCategory by rememberSaveable { mutableStateOf(SettingsCategory.Appearance) }
     var latestMotion by remember { mutableStateOf<com.github.gbandszxc.yuuka.ui.theme.YuukaMotionSpec?>(null) }
     val navigator = rememberRouteNavigator(saveableStateHolder) {
-        latestMotion ?: com.github.gbandszxc.yuuka.ui.theme.YuukaMotionSpec(settings.motionPreset, true)
+        latestMotion ?: com.github.gbandszxc.yuuka.ui.theme.YuukaMotionSpec(motionPreset, true)
     }
 
     LaunchedEffect(navigateToBrowserTrigger) {
@@ -523,8 +528,8 @@ private fun YuukaRootHost(
     }
 
     YuukaTheme(
-        themeMode = settings.themeMode,
-        motionPreset = settings.motionPreset,
+        themeMode = themeMode,
+        motionPreset = motionPreset,
     ) {
         latestMotion = LocalYuukaMotion.current
         imageChooser()
@@ -544,7 +549,9 @@ private fun YuukaRootHost(
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isCompactWidth = maxWidth < 600.dp
             val slot = WallpaperSlot.forScreen(LocalConfiguration.current.smallestScreenWidthDp, maxWidth > maxHeight)
-            val homeSettings = remember(settings, slot) { settings.copy(wallpaperSlot = slot) }
+            val homeSettings by remember(app, slot) {
+                derivedStateOf { settings.copy(wallpaperSlot = slot).workspaceSettings() }
+            }
             val wallpaperPath by androidx.compose.runtime.produceState<String?>(
                 initialValue = null,
                 key1 = activeAccount.id,
@@ -563,6 +570,7 @@ private fun YuukaRootHost(
                 thumbnailProvider = app.tabManager::thumbnailFor,
                 thumbnailVersion = thumbnailVersion,
                 settings = homeSettings,
+                tabListMode = tabListMode,
                 activeAccount = activeAccount,
                 homeWallpaperPath = wallpaperPath,
                 quickDials = quickDials,
@@ -1246,6 +1254,7 @@ private fun YuukaRootHost(
             }
             if (editingHome) androidx.compose.runtime.key(activeAccount.id, slot) {
                 HomeEditor(
+                    initialSettings = settings.copy(wallpaperSlot = slot),
                     state = workspaceState,
                     actions = workspaceActions,
                     onDismiss = { editingHome = false },

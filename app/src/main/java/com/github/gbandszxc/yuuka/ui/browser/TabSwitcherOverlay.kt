@@ -166,7 +166,7 @@ fun TabSwitcherOverlay(
     val context = LocalContext.current
     val view = LocalView.current
     val density = LocalDensity.current
-    val listMode = state.settings.tabListMode
+    val listMode by state.tabListMode
 
     var filterMode by remember(visible, state.activeAccount.id) {
         mutableStateOf(
@@ -383,18 +383,14 @@ fun TabSwitcherOverlay(
     val latestMotion by rememberUpdatedState(motion)
     val latestActions by rememberUpdatedState(actions)
     val latestThumbnailProvider by rememberUpdatedState(state.thumbnailProvider)
-    val latestSheetOrigin by rememberUpdatedState(sheetRootOrigin)
-    val latestListOrigin by rememberUpdatedState(listContainerOrigin)
-    val latestListSize by rememberUpdatedState(listViewportSize)
-    val latestGroupBarBounds by rememberUpdatedState(groupBarBounds)
 
     fun currentSlotRects(): Map<String, Rect> {
         val map = HashMap<String, Rect>()
-        val origin = latestListOrigin
+        val origin = listContainerOrigin
         if (listMode) {
             val layout = listState.layoutInfo
             val viewportHeight = layout.viewportSize.height
-            val width = latestListSize.width.toFloat()
+            val width = listViewportSize.width.toFloat()
             for (item in layout.visibleItemsInfo) {
                 val id = item.key as? String ?: continue
                 val top = origin.y + listItemTopInContainer(
@@ -469,7 +465,7 @@ fun TabSwitcherOverlay(
             val dtScale = if (lastFrameNanos == 0L) 1f else ((frameNanos - lastFrameNanos) / 16_666_667f).coerceIn(0.5f, 2.5f)
             lastFrameNanos = frameNanos
             val pointer = dragPointerState.value
-            val bar = latestGroupBarBounds
+            val bar = groupBarBounds
             val inBar = bar != Rect.Zero && pointer.y <= bar.bottom + barSlackPx
             if (inBar) {
                 topEdgeEnteredNanos = 0L
@@ -481,9 +477,9 @@ fun TabSwitcherOverlay(
                     maxStepPx = horizMaxStepPx,
                 ) * dtScale
                 if (hStep != 0f) groupBarScrollState.scrollBy(hStep)
-            } else if (latestListSize.height > 0) {
-                val vpTop = latestListOrigin.y
-                val vpBottom = vpTop + latestListSize.height
+            } else if (listViewportSize.height > 0) {
+                val vpTop = listContainerOrigin.y
+                val vpBottom = vpTop + listViewportSize.height
                 val rawVStep = computeVerticalEdgeScrollPx(
                     pointerY = pointer.y,
                     viewportTop = vpTop,
@@ -545,7 +541,7 @@ fun TabSwitcherOverlay(
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val initialSlots = currentSlotRects()
-                            val downWindow = latestSheetOrigin + down.position
+                            val downWindow = sheetRootOrigin + down.position
                             val hitEntry = initialSlots.entries.firstOrNull { (_, rect) ->
                                 val inCloseCorner = downWindow.x >= rect.right - closeButtonHitPx &&
                                     downWindow.y <= rect.top + closeButtonHitPx
@@ -559,7 +555,7 @@ fun TabSwitcherOverlay(
                             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                             var moved = false
                             var lastHoverTargetKey: String? = null
-                            val pressWindow = latestSheetOrigin + press.position
+                            val pressWindow = sheetRootOrigin + press.position
 
                             fun resetDrag() {
                                 draggedTabId = null
@@ -580,7 +576,7 @@ fun TabSwitcherOverlay(
                                         break
                                     }
                                     change.consume()
-                                    val pointerWindow = latestSheetOrigin + change.position
+                                    val pointerWindow = sheetRootOrigin + change.position
 
                                     if (!change.pressed) {
                                         if (!moved) {
@@ -589,7 +585,7 @@ fun TabSwitcherOverlay(
                                             val finalIntent = dragIntent
                                             val currentGroupNow = latestGroup
                                             val currentOrder = previewOrderIds
-                                            val startGhostCenter = dragPointerState.value - latestSheetOrigin
+                                            val startGhostCenter = dragPointerState.value - sheetRootOrigin
                                             val startPillProgress = if (finalIntent is TabDragIntent.DropToGroup || finalIntent is TabDragIntent.DropToNewGroup) 1f else 0f
                                             val startScale = when {
                                                 finalIntent is TabDragIntent.DropToGroup || finalIntent is TabDragIntent.DropToNewGroup -> 1f
@@ -617,7 +613,7 @@ fun TabSwitcherOverlay(
                                                             view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                                                             val targetRect = currentSlotRects()[targetTab.id]
                                                             val targetCenter = if (targetRect != null) {
-                                                                targetRect.center - latestSheetOrigin
+                                                                targetRect.center - sheetRootOrigin
                                                             } else {
                                                                 Offset(startGhostCenter.x, 48f)
                                                             }
@@ -672,9 +668,9 @@ fun TabSwitcherOverlay(
                                                     val snapshot = latestActions.onGroupTabs(listOf(startTabId), targetGroup)
                                                     if (snapshot != null) {
                                                         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                                                        val targetRect = newGroupBounds["pill"] ?: newGroupBounds["button"] ?: latestGroupBarBounds
+                                                        val targetRect = newGroupBounds["pill"] ?: newGroupBounds["button"] ?: groupBarBounds
                                                         val targetCenter = if (targetRect != Rect.Zero) {
-                                                            targetRect.center - latestSheetOrigin
+                                                            targetRect.center - sheetRootOrigin
                                                         } else {
                                                             Offset(startGhostCenter.x, 48f)
                                                         }
@@ -721,9 +717,9 @@ fun TabSwitcherOverlay(
                                                     val snapshot = latestActions.onMoveTabWithUndo(startTabId, targetGroup)
                                                     if (snapshot != null) {
                                                         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                                                        val targetRect = groupChipBounds[targetGroup] ?: latestGroupBarBounds
+                                                        val targetRect = groupChipBounds[targetGroup] ?: groupBarBounds
                                                         val targetCenter = if (targetRect != Rect.Zero) {
-                                                            targetRect.center - latestSheetOrigin
+                                                            targetRect.center - sheetRootOrigin
                                                         } else {
                                                             Offset(startGhostCenter.x, 48f)
                                                         }
@@ -808,7 +804,7 @@ fun TabSwitcherOverlay(
                                                             thumbnail = thumb,
                                                             listMode = listMode,
                                                             startCenter = startGhostCenter,
-                                                            targetCenter = landedRect.center - latestSheetOrigin,
+                                                            targetCenter = landedRect.center - sheetRootOrigin,
                                                             cardSize = dragCardSize,
                                                             startPillProgress = startPillProgress,
                                                             startScale = startScale,
@@ -837,7 +833,7 @@ fun TabSwitcherOverlay(
                                     }
 
                                     dragPointerState.value = pointerWindow
-                                    val bar = latestGroupBarBounds
+                                    val bar = groupBarBounds
                                     val barBottom = if (bar == Rect.Zero) Float.NEGATIVE_INFINITY else bar.bottom + magneticMarginPx * 0.5f
                                     val nextIntent = resolveTabDragIntent(
                                         pointer = pointerWindow,

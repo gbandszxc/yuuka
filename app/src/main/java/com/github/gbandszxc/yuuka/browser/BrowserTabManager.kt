@@ -268,16 +268,23 @@ class BrowserTabManager(
         customUa: String,
         searchEngineUrlTemplate: String,
     ) {
+        this.searchEngineUrlTemplate = searchEngineUrlTemplate
+        val zoom = textZoomPercent.coerceIn(50, 200)
+        val userAgent = customUa.trim()
         val gestureSettingsChanged = this.webPullToRefresh != webPullToRefresh || jsEnabled != javaScriptEnabled
+        if (!gestureSettingsChanged && this.sites == sites && cookiesEnabled == acceptCookies &&
+            this.blockThirdPartyCookies == blockThirdPartyCookies && this.textZoomPercent == zoom &&
+            this.defaultDesktopUa == defaultDesktopUa && customUserAgent == userAgent
+        ) return
+
         this.webPullToRefresh = webPullToRefresh
         this.sites = sites
         this.jsEnabled = javaScriptEnabled
         this.cookiesEnabled = acceptCookies
         this.blockThirdPartyCookies = blockThirdPartyCookies
-        this.textZoomPercent = textZoomPercent.coerceIn(50, 200)
+        this.textZoomPercent = zoom
         this.defaultDesktopUa = defaultDesktopUa
-        this.customUserAgent = customUa.trim()
-        this.searchEngineUrlTemplate = searchEngineUrlTemplate
+        this.customUserAgent = userAgent
 
         if (liveWebViews.isNotEmpty()) {
             runCatching {
