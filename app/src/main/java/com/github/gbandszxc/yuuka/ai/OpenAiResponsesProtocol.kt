@@ -12,16 +12,80 @@ object OpenAiResponsesProtocol {
         tools: List<ToolSpec>,
         messages: List<AgentMessage>,
         options: AiRequestOptions = AiRequestOptions(),
+        imageEncoder: (AgentImageAttachment) -> String? = ::encodeAttachmentBase64,
     ): JSONObject {
         val input = JSONArray()
+        val includedImageIds = if (options.allowVision) selectIncludedImageIds(messages) else emptySet()
+        val pendingToolImages = mutableListOf<AgentImageAttachment>()
+
+        fun flushToolImages() {
+            if (pendingToolImages.isEmpty()) return
+            val parts = JSONArray()
+            parts.put(JSONObject().put("type", "input_text").put("text", "Attached image(s) from tool output:"))
+            for (img in pendingToolImages) {
+                val b64 = imageEncoder(img)
+                if (b64 != null) {
+                    parts.put(
+                        JSONObject()
+                            .put("type", "input_image")
+                            .put("image_url", "data:${img.mimeType};base64,$b64")
+                            .put("detail", "auto"),
+                    )
+                }
+            }
+            pendingToolImages.clear()
+            if (parts.length() > 1) {
+                input.put(JSONObject().put("role", "user").put("content", parts))
+            }
+        }
+
         for (message in messages) {
+            if (message !is AgentMessage.Tool) {
+                flushToolImages()
+            }
             when (message) {
                 is AgentMessage.User -> {
-                    input.put(
-                        JSONObject()
-                            .put("role", "user")
-                            .put("content", message.wireText()),
-                    )
+                    val baseText = message.wireText()
+                    if (message.images.isEmpty()) {
+                        input.put(
+                            JSONObject()
+                                .put("role", "user")
+                                .put("content", baseText),
+                        )
+                    } else {
+                        val imageParts = mutableListOf<JSONObject>()
+                        val notes = mutableListOf<String>()
+                        for (img in message.images) {
+                            if (!options.allowVision) {
+                                notes.add(imageOmittedNote(img, visionDisabled = true))
+                            } else if (img.id !in includedImageIds) {
+                                notes.add(imageOmittedNote(img, visionDisabled = false))
+                            } else {
+                                val b64 = imageEncoder(img)
+                                if (b64 != null) {
+                                    imageParts.add(
+                                        JSONObject()
+                                            .put("type", "input_image")
+                                            .put("image_url", "data:${img.mimeType};base64,$b64")
+                                            .put("detail", "auto"),
+                                    )
+                                } else {
+                                    notes.add(imageOmittedNote(img, visionDisabled = false))
+                                }
+                            }
+                        }
+                        val mergedText = (listOf(baseText).filter { it.isNotBlank() } + notes).joinToString("\n")
+                        if (imageParts.isEmpty()) {
+                            input.put(JSONObject().put("role", "user").put("content", mergedText))
+                        } else {
+                            val parts = JSONArray()
+                            if (mergedText.isNotBlank()) {
+                                parts.put(JSONObject().put("type", "input_text").put("text", mergedText))
+                            }
+                            imageParts.forEach(parts::put)
+                            input.put(JSONObject().put("role", "user").put("content", parts))
+                        }
+                    }
                 }
                 is AgentMessage.Assistant -> {
                     if (message.error != null && message.text.isBlank() && message.toolCalls.isEmpty()) {
@@ -45,15 +109,29 @@ object OpenAiResponsesProtocol {
                     }
                 }
                 is AgentMessage.Tool -> {
+                    val notes = mutableListOf<String>()
+                    for (img in message.images) {
+                        when {
+                            !options.allowVision -> notes.add(imageOmittedNote(img, visionDisabled = true))
+                            img.id !in includedImageIds -> notes.add(imageOmittedNote(img, visionDisabled = false))
+                            else -> pendingToolImages.add(img)
+                        }
+                    }
+                    val output = if (notes.isEmpty()) {
+                        message.output
+                    } else {
+                        listOf(message.output).filter { it.isNotBlank() }.plus(notes).joinToString("\n")
+                    }
                     input.put(
                         JSONObject()
                             .put("type", "function_call_output")
                             .put("call_id", message.toolCallId)
-                            .put("output", message.output),
+                            .put("output", output),
                     )
                 }
             }
         }
+        flushToolImages()
 
         val base = JSONObject()
             .put("model", profile.model)

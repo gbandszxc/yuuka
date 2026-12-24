@@ -20,6 +20,8 @@ class DevToolsAgentLoop(
         onRequestJsApproval: suspend (PendingJsApproval) -> JsApprovalDecision,
         onMessagesUpdated: (List<AgentMessage>) -> Unit,
         onUsageAdded: (AiUsage) -> Unit,
+        systemPrompt: String = DevToolsAgentPrompts.SYSTEM_PROMPT,
+        requestOptions: AiRequestOptions = AiRequestOptions(),
     ) {
         val working = initialMessages.toMutableList()
         val specsByName = toolExecutor.specs.associateBy { it.name }
@@ -62,9 +64,10 @@ class DevToolsAgentLoop(
                 transport.stream(
                     profile = profile,
                     sessionId = sessionId,
-                    systemPrompt = DevToolsAgentPrompts.SYSTEM_PROMPT,
+                    systemPrompt = systemPrompt,
                     tools = toolExecutor.specs,
                     messages = requestHistory,
+                    options = requestOptions,
                 ) { event ->
                     when (event) {
                         is StreamEvent.TextDelta -> {
@@ -153,6 +156,7 @@ class DevToolsAgentLoop(
                         output = capOutput(result.output),
                         isError = result.isError,
                         durationMs = result.durationMs,
+                        images = result.images,
                     ),
                 )
                 onMessagesUpdated(working.toList())

@@ -58,6 +58,7 @@ import com.github.gbandszxc.yuuka.ai.AiProviderPresets
 import com.github.gbandszxc.yuuka.ai.AiProviderProfile
 import com.github.gbandszxc.yuuka.ai.AiRoleBinding
 import com.github.gbandszxc.yuuka.ai.OkHttpAiLlmClient
+import com.github.gbandszxc.yuuka.ai.resolvedSupportsVision
 import com.github.gbandszxc.yuuka.data.repository.AiCloudPrepareResult
 import com.github.gbandszxc.yuuka.data.repository.AiConfigState
 import com.github.gbandszxc.yuuka.data.repository.AiConfigStore
@@ -92,6 +93,27 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal enum class AiMasterDialogMode { Create, Unlock }
+
+private enum class AiVisionSetting {
+    Auto,
+    Enabled,
+    Disabled,
+    ;
+
+    fun toBooleanOrNull(): Boolean? = when (this) {
+        Auto -> null
+        Enabled -> true
+        Disabled -> false
+    }
+
+    companion object {
+        fun fromBooleanOrNull(value: Boolean?): AiVisionSetting = when (value) {
+            null -> Auto
+            true -> Enabled
+            false -> Disabled
+        }
+    }
+}
 
 @Composable
 fun AiModelsScreen(
@@ -889,6 +911,13 @@ private fun AiProfileRow(
                 if (profile.model.isNotBlank()) {
                     ValueChip(text = profile.model)
                 }
+                if (profile.resolvedSupportsVision()) {
+                    ValueChip(
+                        text = stringResource(R.string.ai_models_vision_badge),
+                        tint = colors.accentSoft,
+                        textColor = colors.accent,
+                    )
+                }
             }
         }
 
@@ -930,6 +959,7 @@ private fun AiProfileEditorDialog(
     var apiKeyInput by remember(initial) { mutableStateOf("") }
     var showApiKey by remember(initial) { mutableStateOf(false) }
     var model by remember(initial) { mutableStateOf(initial?.model ?: defaultPreset.defaultModel) }
+    var supportsVision by remember(initial) { mutableStateOf(AiVisionSetting.fromBooleanOrNull(initial?.supportsVision)) }
     var extraParamsJson by remember(initial) { mutableStateOf(initial?.extraParamsJson.orEmpty()) }
     var fetchedModels by remember(initial) { mutableStateOf<List<String>>(emptyList()) }
     var showPresetPicker by remember(initial) { mutableStateOf(false) }
@@ -982,6 +1012,7 @@ private fun AiProfileEditorDialog(
         apiKey = effectiveApiKey,
         model = model.trim(),
         extraParamsJson = extraParamsJson.trim(),
+        supportsVision = supportsVision.toBooleanOrNull(),
     )
 
     fun applyPreset(preset: AiProviderPreset) {
@@ -1259,6 +1290,22 @@ private fun AiProfileEditorDialog(
                     },
                     placeholder = stringResource(R.string.ai_models_model_placeholder),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(YuukaSpacing.xs)) {
+                FieldLabel(stringResource(R.string.ai_models_vision))
+                val visionLabels = mapOf(
+                    AiVisionSetting.Auto to stringResource(R.string.ai_models_vision_auto),
+                    AiVisionSetting.Enabled to stringResource(R.string.ai_models_vision_on),
+                    AiVisionSetting.Disabled to stringResource(R.string.ai_models_vision_off),
+                )
+                GlassSegmentedPill(
+                    options = AiVisionSetting.entries,
+                    selected = supportsVision,
+                    labelOf = visionLabels::getValue,
+                    onSelect = { supportsVision = it },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

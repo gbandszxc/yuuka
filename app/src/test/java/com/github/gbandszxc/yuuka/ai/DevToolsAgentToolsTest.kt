@@ -183,6 +183,39 @@ class DevToolsAgentToolsTest {
         assertTrue(deltaHeader.startsWith("[Context unchanged"))
     }
 
+    @Test
+    fun visionToolsRegisteredOnlyWhenEnabledAndListImagesDelegatesToRuntime() = runBlocking {
+        val tempDir = java.nio.file.Files.createTempDirectory("yuuka-dt-vision-").toFile()
+        try {
+            val bridge = FakeBridge()
+            val store = SessionImageStore(tempDir)
+            val withoutVision = DevToolsAgentTools(bridge, visionEnabled = false, imageStore = store, sessionKey = "dt_1")
+            assertFalse(withoutVision.specs.any { it.name == "capture_page_screenshot" })
+            assertFalse(withoutVision.specs.any { it.name == "inspect_page_image" })
+
+            val withVision = DevToolsAgentTools(bridge, visionEnabled = true, imageStore = store, sessionKey = "dt_1")
+            assertTrue(withVision.specs.any { it.name == "capture_page_screenshot" })
+            assertTrue(withVision.specs.any { it.name == "inspect_page_image" })
+
+            bridge.jsHandler = { script ->
+                if (script.contains("listImages(0, 10)")) {
+                    JSONObject.quote("""{"total":1,"offset":0,"limit":10,"hasMore":false,"items":[{"selector":"img.logo","kind":"img"}]}""")
+                } else {
+                    "null"
+                }
+            }
+            val listResult = withVision.execute(
+                ToolCall("v1", "inspect_page_image", """{"mode":"list","offset":0,"limit":10}"""),
+            )
+            assertFalse(listResult.isError)
+            assertTrue(listResult.output.contains("img.logo"))
+            assertTrue(DevToolsAgentPrompts.systemPrompt(visionEnabled = true).contains("capture_page_screenshot"))
+            assertFalse(DevToolsAgentPrompts.systemPrompt(visionEnabled = false).contains("capture_page_screenshot"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
     private fun findItem(items: JSONArray, key: String): String {
         for (i in 0 until items.length()) {
             val row = items.getJSONObject(i)

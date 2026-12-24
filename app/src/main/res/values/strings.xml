@@ -915,6 +915,11 @@
     <string name="ai_models_api_key_keep">Leave blank to keep saved key</string>
     <string name="ai_models_model">Model ID</string>
     <string name="ai_models_model_placeholder">e.g. deepseek-chat</string>
+    <string name="ai_models_vision">Vision</string>
+    <string name="ai_models_vision_auto">Auto</string>
+    <string name="ai_models_vision_on">On</string>
+    <string name="ai_models_vision_off">Off</string>
+    <string name="ai_models_vision_badge">Vision</string>
     <string name="ai_models_fetch_models">Fetch</string>
     <string name="ai_models_fetching_models">Loading…</string>
     <string name="ai_models_pick_model">Select model</string>
@@ -942,6 +947,9 @@
     <string name="devtools_ai_send">Send</string>
     <string name="devtools_ai_stop">Stop</string>
     <string name="devtools_ai_pick_element">Pick element</string>
+    <string name="devtools_ai_attach_image">Attach image</string>
+    <string name="devtools_ai_capture_page">Capture current page</string>
+    <string name="devtools_ai_image_attached">Image</string>
     <string name="devtools_ai_switch_model">Switch model</string>
     <string name="devtools_ai_provider_label">Provider</string>
     <string name="devtools_ai_use_custom_model">Use \"%1$s\"</string>

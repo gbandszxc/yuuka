@@ -14,8 +14,10 @@ object AnthropicProtocol {
         tools: List<ToolSpec>,
         messages: List<AgentMessage>,
         options: AiRequestOptions = AiRequestOptions(),
+        imageEncoder: (AgentImageAttachment) -> String? = ::encodeAttachmentBase64,
     ): JSONObject {
         val wirePairs = mutableListOf<Pair<String, JSONArray>>()
+        val includedImageIds = if (options.allowVision) selectIncludedImageIds(messages) else emptySet()
         fun appendBlock(role: String, block: JSONObject) {
             val last = wirePairs.lastOrNull()
             if (last != null && last.first == role) {
@@ -28,23 +30,111 @@ object AnthropicProtocol {
         for (message in messages) {
             when (message) {
                 is AgentMessage.User -> {
-                    appendBlock(
-                        "user",
-                        JSONObject()
-                            .put("type", "text")
-                            .put("text", message.wireText()),
-                    )
+                    val baseText = message.wireText()
+                    if (message.images.isEmpty()) {
+                        appendBlock(
+                            "user",
+                            JSONObject()
+                                .put("type", "text")
+                                .put("text", baseText),
+                        )
+                    } else {
+                        val imageBlocks = mutableListOf<JSONObject>()
+                        val notes = mutableListOf<String>()
+                        for (img in message.images) {
+                            if (!options.allowVision) {
+                                notes.add(imageOmittedNote(img, visionDisabled = true))
+                            } else if (img.id !in includedImageIds) {
+                                notes.add(imageOmittedNote(img, visionDisabled = false))
+                            } else {
+                                val b64 = imageEncoder(img)
+                                if (b64 != null) {
+                                    imageBlocks.add(
+                                        JSONObject()
+                                            .put("type", "image")
+                                            .put(
+                                                "source",
+                                                JSONObject()
+                                                    .put("type", "base64")
+                                                    .put("media_type", img.mimeType)
+                                                    .put("data", b64),
+                                            ),
+                                    )
+                                } else {
+                                    notes.add(imageOmittedNote(img, visionDisabled = false))
+                                }
+                            }
+                        }
+                        val mergedText = (listOf(baseText).filter { it.isNotBlank() } + notes).joinToString("\n")
+                        if (mergedText.isNotBlank() || imageBlocks.isEmpty()) {
+                            appendBlock(
+                                "user",
+                                JSONObject()
+                                    .put("type", "text")
+                                    .put("text", mergedText),
+                            )
+                        }
+                        imageBlocks.forEach { appendBlock("user", it) }
+                    }
                 }
                 is AgentMessage.Tool -> {
                     // Anthropic requires consecutive tool results merged into one user turn to preserve role alternation.
-                    appendBlock(
-                        "user",
-                        JSONObject()
-                            .put("type", "tool_result")
-                            .put("tool_use_id", message.toolCallId)
-                            .put("content", message.output)
-                            .put("is_error", message.isError),
-                    )
+                    if (message.images.isEmpty()) {
+                        appendBlock(
+                            "user",
+                            JSONObject()
+                                .put("type", "tool_result")
+                                .put("tool_use_id", message.toolCallId)
+                                .put("content", message.output)
+                                .put("is_error", message.isError),
+                        )
+                    } else {
+                        val imageBlocks = mutableListOf<JSONObject>()
+                        val notes = mutableListOf<String>()
+                        for (img in message.images) {
+                            if (!options.allowVision) {
+                                notes.add(imageOmittedNote(img, visionDisabled = true))
+                            } else if (img.id !in includedImageIds) {
+                                notes.add(imageOmittedNote(img, visionDisabled = false))
+                            } else {
+                                val b64 = imageEncoder(img)
+                                if (b64 != null) {
+                                    imageBlocks.add(
+                                        JSONObject()
+                                            .put("type", "image")
+                                            .put(
+                                                "source",
+                                                JSONObject()
+                                                    .put("type", "base64")
+                                                    .put("media_type", img.mimeType)
+                                                    .put("data", b64),
+                                            ),
+                                    )
+                                } else {
+                                    notes.add(imageOmittedNote(img, visionDisabled = false))
+                                }
+                            }
+                        }
+                        val mergedText = (listOf(message.output).filter { it.isNotBlank() } + notes).joinToString("\n")
+                        val content: Any = if (imageBlocks.isEmpty()) {
+                            mergedText
+                        } else {
+                            JSONArray().apply {
+                                if (mergedText.isNotBlank()) {
+                                    put(JSONObject().put("type", "text").put("text", mergedText))
+                                }
+                                imageBlocks.forEach(::put)
+                            }
+                        }
+                        appendBlock(
+                            "user",
+                            JSONObject()
+                                .put("type", "tool_result")
+                                .put("tool_use_id", message.toolCallId)
+                                .put("content", content)
+                                .put("is_error", message.isError),
+                        )
+                    }
                 }
                 is AgentMessage.Assistant -> {
                     if (message.error != null && message.text.isBlank() && message.toolCalls.isEmpty()) {

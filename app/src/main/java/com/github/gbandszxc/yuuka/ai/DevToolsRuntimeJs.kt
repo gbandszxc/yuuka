@@ -716,6 +716,190 @@ object DevToolsRuntimeJs {
                     }
                 },
 
+                listImages: function(offset, limit) {
+                    var safeOffset = Math.max(0, parseInt(offset, 10) || 0);
+                    var safeLimit = clampInt(limit, 20, 1, 50);
+                    var seen = new Set();
+                    var items = [];
+                    var pushItem = function(el, kind, url, naturalW, naturalH, alt) {
+                        var rect = getRect(el);
+                        if (!isVisible(el, rect)) return;
+                        if (rect.w < 16 || rect.h < 16) return;
+                        var selector = buildSelector(el);
+                        var dedupeKey = selector + '|' + (url || '').slice(0, 160);
+                        if (seen.has(dedupeKey)) return;
+                        seen.add(dedupeKey);
+                        items.push({
+                            selector: selector,
+                            tag: (el.tagName || '').toLowerCase(),
+                            kind: kind,
+                            alt: truncate(alt || '', 120),
+                            url: truncate(url || '', 300),
+                            naturalW: naturalW || rect.w,
+                            naturalH: naturalH || rect.h,
+                            rect: rect
+                        });
+                    };
+
+                    var imgs = document.querySelectorAll('img');
+                    for (var i = 0; i < imgs.length; i++) {
+                        var im = imgs[i];
+                        pushItem(im, 'img', im.currentSrc || im.src || '', im.naturalWidth || 0, im.naturalHeight || 0, im.alt || im.title || '');
+                    }
+                    var svgs = document.querySelectorAll('svg');
+                    for (var s = 0; s < svgs.length; s++) {
+                        var sv = svgs[s];
+                        var sr = getRect(sv);
+                        if (sr.w >= 16 && sr.h >= 16) {
+                            pushItem(sv, 'svg', '', sr.w, sr.h, sv.getAttribute('aria-label') || '');
+                        }
+                    }
+                    var canvases = document.querySelectorAll('canvas');
+                    for (var c = 0; c < canvases.length; c++) {
+                        var cv = canvases[c];
+                        pushItem(cv, 'canvas', '', cv.width || 0, cv.height || 0, cv.getAttribute('aria-label') || '');
+                    }
+                    if (items.length < safeOffset + safeLimit + 20) {
+                        var allEls = document.body ? document.body.getElementsByTagName('*') : [];
+                        var scanCap = Math.min(allEls.length, 600);
+                        for (var b = 0; b < scanCap; b++) {
+                            var be = allEls[b];
+                            var tag = (be.tagName || '').toUpperCase();
+                            if (tag === 'IMG' || tag === 'SVG' || tag === 'CANVAS' || SKIP_TAGS[tag]) continue;
+                            var cs = window.getComputedStyle(be);
+                            var bg = cs ? cs.backgroundImage : '';
+                            if (!bg || bg === 'none' || bg.indexOf('url(') < 0) continue;
+                            var m = bg.match(/url\(["']?([^"')]+)["']?\)/i);
+                            if (m && m[1]) {
+                                pushItem(be, 'background', m[1], 0, 0, be.getAttribute('aria-label') || '');
+                            }
+                        }
+                    }
+                    var page = items.slice(safeOffset, safeOffset + safeLimit);
+                    return JSON.stringify({
+                        total: items.length,
+                        offset: safeOffset,
+                        limit: safeLimit,
+                        hasMore: safeOffset + page.length < items.length,
+                        items: page
+                    });
+                },
+
+                inspectImageTarget: function(selector) {
+                    var el;
+                    try {
+                        el = resolveElement(selector);
+                    } catch (e) {
+                        return JSON.stringify({ error: 'invalid_selector', message: String(e && e.message ? e.message : e) });
+                    }
+                    if (!el || el.nodeType !== 1) {
+                        return JSON.stringify({ error: 'element_not_found' });
+                    }
+                    var tag = (el.tagName || '').toLowerCase();
+                    var rect = getRect(el);
+                    var vp = { w: window.innerWidth || 0, h: window.innerHeight || 0 };
+                    var result = {
+                        kind: tag === 'img' ? 'img' : (tag === 'svg' ? 'svg' : (tag === 'canvas' ? 'canvas' : 'background')),
+                        selector: buildSelector(el),
+                        alt: truncate(el.getAttribute('alt') || el.getAttribute('aria-label') || el.getAttribute('title') || '', 120),
+                        url: '',
+                        rect: rect,
+                        viewport: vp
+                    };
+                    if (tag === 'img') {
+                        result.url = el.currentSrc || el.src || '';
+                    } else if (tag === 'canvas') {
+                        try {
+                            var maxEdge = 1280;
+                            var cw = el.width || rect.w || 0;
+                            var ch = el.height || rect.h || 0;
+                            if (cw > 0 && ch > 0) {
+                                var scale = Math.min(1, maxEdge / Math.max(cw, ch));
+                                if (scale < 1) {
+                                    var off = document.createElement('canvas');
+                                    off.width = Math.max(1, Math.round(cw * scale));
+                                    off.height = Math.max(1, Math.round(ch * scale));
+                                    off.getContext('2d').drawImage(el, 0, 0, off.width, off.height);
+                                    result.dataUrl = off.toDataURL('image/png');
+                                } else {
+                                    result.dataUrl = el.toDataURL('image/png');
+                                }
+                            }
+                        } catch (_) {
+                            result.tainted = true;
+                        }
+                    } else if (tag !== 'svg') {
+                        var cs = window.getComputedStyle(el);
+                        var bg = cs ? cs.backgroundImage : '';
+                        var m = bg && bg.match(/url\(["']?([^"')]+)["']?\)/i);
+                        if (m && m[1]) result.url = m[1];
+                    }
+                    return JSON.stringify(result);
+                },
+
+                elementViewportRect: function(selector, scrollIntoView) {
+                    var el;
+                    try {
+                        el = resolveElement(selector);
+                    } catch (e) {
+                        return JSON.stringify({ found: false, error: 'invalid_selector', message: String(e && e.message ? e.message : e) });
+                    }
+                    if (!el || el.nodeType !== 1) {
+                        return JSON.stringify({ found: false, error: 'element_not_found' });
+                    }
+                    if (scrollIntoView) {
+                        try { el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'nearest' }); } catch (_) {
+                            try { el.scrollIntoView(true); } catch (__) {}
+                        }
+                    }
+                    return JSON.stringify({
+                        found: true,
+                        selector: buildSelector(el),
+                        rect: getRect(el),
+                        viewport: { w: window.innerWidth || 0, h: window.innerHeight || 0 }
+                    });
+                },
+
+                resolveBlobImage: function(blobUrl, maxEdge) {
+                    var limit = clampInt(maxEdge, 1280, 128, 2048);
+                    return new Promise(function(resolve) {
+                        var fail = function(msg) { resolve({ ok: false, error: String(msg || 'blob_read_failed') }); };
+                        var drawImg = function(img) {
+                            try {
+                                var w = img.naturalWidth || img.width || 0;
+                                var h = img.naturalHeight || img.height || 0;
+                                if (w <= 0 || h <= 0) return fail('empty_image');
+                                var scale = Math.min(1, limit / Math.max(w, h));
+                                var c = document.createElement('canvas');
+                                c.width = Math.max(1, Math.round(w * scale));
+                                c.height = Math.max(1, Math.round(h * scale));
+                                c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                                resolve({ ok: true, dataUrl: c.toDataURL('image/png'), width: c.width, height: c.height });
+                            } catch (e) {
+                                fail(e && e.message ? e.message : 'canvas_export_failed');
+                            }
+                        };
+                        var existing = null;
+                        for (var i = 0; i < document.images.length; i++) {
+                            var candidate = document.images[i];
+                            if ((candidate.currentSrc || candidate.src) === blobUrl && candidate.complete && candidate.naturalWidth > 0) {
+                                existing = candidate;
+                                break;
+                            }
+                        }
+                        if (existing) {
+                            drawImg(existing);
+                            return;
+                        }
+                        fetch(blobUrl).then(function(r) { return r.blob(); }).then(function(b) {
+                            var fr = new FileReader();
+                            fr.onload = function() { resolve({ ok: true, dataUrl: String(fr.result || '') }); };
+                            fr.onerror = function() { fail('file_reader_error'); };
+                            fr.readAsDataURL(b);
+                        }).catch(function(e) { fail(e && e.message ? e.message : 'fetch_blob_failed'); });
+                    });
+                },
+
                 highlightSelector: function(selector) {
                     if (window.__yuukaDevTools && typeof window.__yuukaDevTools.highlightSelector === 'function') {
                         return Boolean(window.__yuukaDevTools.highlightSelector(selector));

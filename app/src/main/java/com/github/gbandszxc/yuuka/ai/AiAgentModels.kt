@@ -16,10 +16,29 @@ data class ToolCall(
     val argumentsJson: String,
 )
 
+enum class AgentImageSource {
+    UserUpload,
+    PageImage,
+    PageScreenshot,
+}
+
+data class AgentImageAttachment(
+    val id: String,
+    val filePath: String,
+    val mimeType: String,
+    val width: Int,
+    val height: Int,
+    val byteSize: Long,
+    val source: AgentImageSource,
+    val label: String = "",
+    val sourceUrl: String = "",
+)
+
 data class ToolExecutionResult(
     val output: String,
     val isError: Boolean = false,
     val durationMs: Long = 0L,
+    val images: List<AgentImageAttachment> = emptyList(),
 )
 
 interface AgentToolExecutor {
@@ -56,6 +75,7 @@ sealed interface AgentMessage {
         val text: String,
         val contextHeader: String = "",
         val pickedElementLabel: String? = null,
+        val images: List<AgentImageAttachment> = emptyList(),
     ) : AgentMessage
 
     data class Assistant(
@@ -77,6 +97,7 @@ sealed interface AgentMessage {
         val output: String,
         val isError: Boolean = false,
         val durationMs: Long = 0L,
+        val images: List<AgentImageAttachment> = emptyList(),
     ) : AgentMessage
 }
 
@@ -106,6 +127,7 @@ data class DevToolsChatSessionState(
     val pendingApproval: PendingJsApproval? = null,
     val attachedElementLabel: String? = null,
     val attachedElementSelector: String? = null,
+    val pendingImages: List<AgentImageAttachment> = emptyList(),
     val totalUsage: AiUsage = AiUsage(),
     val lastPageUrl: String = "",
     val createdAt: Long = System.currentTimeMillis(),
@@ -145,9 +167,18 @@ data class DevToolsTabAiState(
             session.copy(running = false, pendingApproval = null, messages = settledMessages)
         }
 
+    fun evictedSessionIdsForNewSession(): List<String> {
+        val current = activeSession
+        if (current.messages.isEmpty() && !current.running && current.pendingImages.isEmpty()) return emptyList()
+        val kept = sessions.filter { it.sessionId == current.sessionId || it.messages.isNotEmpty() }
+        if (kept.size < MAX_SESSIONS_PER_TAB) return emptyList()
+        val evictCount = kept.size - MAX_SESSIONS_PER_TAB + 1
+        return kept.sortedBy { it.updatedAt }.take(evictCount).map { it.sessionId }
+    }
+
     fun startNewSession(newSessionId: String, now: Long): DevToolsTabAiState {
         val current = activeSession
-        if (current.messages.isEmpty() && !current.running) return this
+        if (current.messages.isEmpty() && !current.running && current.pendingImages.isEmpty()) return this
         val stopped = finalizeSessionStopped(current.sessionId)
         val kept = stopped.sessions.filter { it.sessionId == current.sessionId || it.messages.isNotEmpty() }
         val trimmed = if (kept.size >= MAX_SESSIONS_PER_TAB) {

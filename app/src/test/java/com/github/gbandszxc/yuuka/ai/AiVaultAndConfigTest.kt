@@ -374,5 +374,42 @@ class AiVaultAndConfigTest {
         assertEquals(0L, decoded.smartChangedAt)
         assertEquals("p1", decoded.resolveProfile(AiModelRole.Fast)?.id)
         assertEquals("p1", decoded.resolveProfile(AiModelRole.Smart)?.id)
+        assertNull(decoded.profiles.single().supportsVision)
+    }
+
+    @Test
+    fun supportsVisionOverrideRoundTripsMergesAndCapabilitiesInferCorrectly() {
+        AiModelCapabilities.clearRemoteHintsForTesting()
+        try {
+            assertTrue(AiModelCapabilities.inferFromModelId("gpt-4o"))
+            assertTrue(AiModelCapabilities.inferFromModelId("openai/gpt-5.4-mini"))
+            assertTrue(AiModelCapabilities.inferFromModelId("claude-sonnet-4-6"))
+            assertTrue(AiModelCapabilities.inferFromModelId("gemini-2.5-flash"))
+            assertTrue(AiModelCapabilities.inferFromModelId("qwen3.8-max"))
+            assertTrue(AiModelCapabilities.inferFromModelId("kimi-k3"))
+            assertFalse(AiModelCapabilities.inferFromModelId("deepseek-chat"))
+            assertFalse(AiModelCapabilities.inferFromModelId("deepseek-reasoner"))
+            assertFalse(AiModelCapabilities.inferFromModelId("text-embedding-3-large"))
+            assertFalse(AiModelCapabilities.inferFromModelId("o3-mini"))
+
+            AiModelCapabilities.recordRemoteHint("custom/my-model", true)
+            assertTrue(AiModelCapabilities.supportsVision("custom/my-model", explicitOverride = null))
+            assertFalse(AiModelCapabilities.supportsVision("custom/my-model", explicitOverride = false))
+            assertTrue(AiModelCapabilities.supportsVision("deepseek-chat", explicitOverride = true))
+
+            val p1 = profile(id = "v1", updatedAt = 100L).copy(supportsVision = true)
+            val p1Off = p1.copy(supportsVision = false)
+            val mergedLR = AiProviderVault(records = listOf(p1)).merge(AiProviderVault(records = listOf(p1Off)))
+            val mergedRL = AiProviderVault(records = listOf(p1Off)).merge(AiProviderVault(records = listOf(p1)))
+            assertEquals(mergedLR.encode(), mergedRL.encode())
+            assertEquals(true, mergedLR.profiles.single().supportsVision)
+
+            val roundTripped = AiProviderVault.decode(mergedLR.encode())
+            assertEquals(true, roundTripped.profiles.single().supportsVision)
+            val deleted = roundTripped.delete("v1")
+            assertNull(deleted.allRecords().single().supportsVision)
+        } finally {
+            AiModelCapabilities.clearRemoteHintsForTesting()
+        }
     }
 }

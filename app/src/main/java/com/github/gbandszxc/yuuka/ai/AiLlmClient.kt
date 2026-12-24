@@ -3,7 +3,9 @@ package com.github.gbandszxc.yuuka.ai
 import com.github.gbandszxc.yuuka.BuildConfig
 import com.github.gbandszxc.yuuka.data.net.SharedHttp
 import com.github.gbandszxc.yuuka.data.net.SharedHttp.readBodyBytesCapped
+import java.io.File
 import java.io.IOException
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -23,6 +25,7 @@ data class AiRequestOptions(
     val temperature: Double? = null,
     val enablePromptCache: Boolean = true,
     val cacheKeyPrefix: String? = "yuuka-dt",
+    val allowVision: Boolean = false,
 )
 
 interface AiStreamTransport {
@@ -154,7 +157,12 @@ class OkHttpAiLlmClient(
                         for (i in 0 until data.length()) {
                             val item = data.optJSONObject(i) ?: continue
                             val id = item.optNonNullString("id").trim()
-                            if (id.isNotEmpty()) ids.add(id)
+                            if (id.isNotEmpty()) {
+                                ids.add(id)
+                                extractVisionSupportHint(item)?.let { supported ->
+                                    AiModelCapabilities.recordRemoteHint(id, supported)
+                                }
+                            }
                         }
                     }
                     val models = root.optJSONArray("models")
@@ -164,7 +172,12 @@ class OkHttpAiLlmClient(
                             val id = item.optNonNullString("id")
                                 .ifBlank { item.optNonNullString("name") }
                                 .trim()
-                            if (id.isNotEmpty()) ids.add(id)
+                            if (id.isNotEmpty()) {
+                                ids.add(id)
+                                extractVisionSupportHint(item)?.let { supported ->
+                                    AiModelCapabilities.recordRemoteHint(id, supported)
+                                }
+                            }
                         }
                     }
                     Result.success(ids.distinct().sorted())
@@ -438,4 +451,74 @@ class OkHttpAiLlmClient(
 internal fun formatOpenCodeSessionHeader(sessionId: String): String {
     val clean = sessionId.trim().removePrefix("ses_")
     return "ses_${clean.ifEmpty { UUID.randomUUID().toString().replace("-", "") }}"
+}
+
+private const val MAX_INLINE_IMAGE_BYTES = 4L * 1024L * 1024L
+internal const val MAX_INCLUDED_IMAGES = 6
+
+internal fun encodeAttachmentBase64(attachment: AgentImageAttachment): String? {
+    val file = File(attachment.filePath)
+    if (!file.isFile || file.length() <= 0L || file.length() > MAX_INLINE_IMAGE_BYTES) return null
+    return runCatching { Base64.getEncoder().encodeToString(file.readBytes()) }.getOrNull()
+}
+
+internal fun selectIncludedImageIds(
+    messages: List<AgentMessage>,
+    maxImages: Int = MAX_INCLUDED_IMAGES,
+): Set<String> {
+    if (maxImages <= 0) return emptySet()
+    val orderedIds = ArrayList<String>()
+    for (message in messages) {
+        val imgs = when (message) {
+            is AgentMessage.User -> message.images
+            is AgentMessage.Tool -> message.images
+            is AgentMessage.Assistant -> emptyList()
+        }
+        for (img in imgs) orderedIds.add(img.id)
+    }
+    return if (orderedIds.size <= maxImages) {
+        orderedIds.toSet()
+    } else {
+        orderedIds.subList(orderedIds.size - maxImages, orderedIds.size).toSet()
+    }
+}
+
+internal fun imageOmittedNote(attachment: AgentImageAttachment, visionDisabled: Boolean): String {
+    val name = attachment.label.ifBlank { attachment.source.name }
+    return if (visionDisabled) {
+        "[Image omitted (model has no vision): $name]"
+    } else {
+        "[Earlier image omitted: $name (${attachment.width}x${attachment.height})]"
+    }
+}
+
+internal fun extractVisionSupportHint(item: JSONObject): Boolean? {
+    val archModalities = item.optJSONObject("architecture")?.optJSONArray("input_modalities")
+    if (archModalities != null && archModalities.length() > 0) {
+        return jsonArrayContainsImage(archModalities)
+    }
+    val modalitiesInput = item.optJSONObject("modalities")?.optJSONArray("input")
+    if (modalitiesInput != null && modalitiesInput.length() > 0) {
+        return jsonArrayContainsImage(modalitiesInput)
+    }
+    val capabilities = item.optJSONObject("capabilities")
+    if (capabilities != null) {
+        if (capabilities.has("vision") && !capabilities.isNull("vision")) {
+            return capabilities.optBoolean("vision")
+        }
+        if (capabilities.has("image_input") && !capabilities.isNull("image_input")) {
+            return capabilities.optBoolean("image_input")
+        }
+    }
+    if (item.has("vision") && !item.isNull("vision")) {
+        return item.optBoolean("vision")
+    }
+    return null
+}
+
+private fun jsonArrayContainsImage(array: org.json.JSONArray): Boolean {
+    for (i in 0 until array.length()) {
+        if (array.optString(i).equals("image", ignoreCase = true)) return true
+    }
+    return false
 }

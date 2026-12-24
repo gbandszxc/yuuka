@@ -1,11 +1,15 @@
 package com.github.gbandszxc.yuuka.ai
 
+import android.graphics.Bitmap
 import com.github.gbandszxc.yuuka.browser.DevToolsNetworkEntry
 import com.github.gbandszxc.yuuka.plugin.ConsoleLogEntry
+import com.github.gbandszxc.yuuka.userscript.UserscriptMetadata
+import java.util.Base64
+import java.util.Locale
+import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
-import java.util.Locale
 
 interface DevToolsPageBridge {
     val tabId: String
@@ -19,6 +23,15 @@ interface DevToolsPageBridge {
     fun cookiesForUrl(url: String): List<Pair<String, String>>
     suspend fun evaluateJs(script: String): String?
     suspend fun evaluateAsync(code: String, timeoutMs: Long): String
+    suspend fun captureViewportBitmap(maxEdge: Int = SessionImageStore.MAX_EDGE_PX): Bitmap? = null
+    suspend fun fetchPageImageBytes(url: String): Pair<ByteArray, String?>? = null
+    suspend fun runUserscriptPreview(
+        metadata: UserscriptMetadata,
+        sourceCode: String,
+        verifyJs: String? = null,
+        timeoutMs: Long = 8_000L,
+    ): String = """{"ok":false,"error":"Preview unavailable"}"""
+    suspend fun revertUserscriptPreview(): String = """{"reverted":false}"""
 }
 
 private val SENSITIVE_KEY_REGEX = Regex("(?i)(token|auth|session|jwt|secret|key|pass|sid|csrf|bearer)")
@@ -247,8 +260,15 @@ fun sliceText(
 
 class DevToolsAgentTools(
     private val bridge: DevToolsPageBridge,
+    private val visionEnabled: Boolean = false,
+    private val imageStore: SessionImageStore? = null,
+    private val sessionKey: String = "",
 ) : AgentToolExecutor {
-    override val specs: List<ToolSpec> = listOf(
+    private val hasVisionTools: Boolean
+        get() = visionEnabled && imageStore != null && sessionKey.isNotBlank()
+
+    override val specs: List<ToolSpec> = buildList {
+        add(
         ToolSpec(
             name = "get_page_state",
             description = "Return compact overview of the current page: URL, title, viewport, selected element, DOM node count, cookie/storage key names, script and frame counts.",
@@ -257,6 +277,8 @@ class DevToolsAgentTools(
                 .put("properties", JSONObject())
                 .put("additionalProperties", false),
         ),
+        )
+        add(
         ToolSpec(
             name = "query_dom",
             description = "Inspect the DOM in tree, search, or detail mode.",
@@ -281,6 +303,8 @@ class DevToolsAgentTools(
                 )
                 .put("required", JSONArray().put("mode")),
         ),
+        )
+        add(
         ToolSpec(
             name = "read_content",
             description = "Read element HTML, full page source, network body, or inline script with pagination and optional grep.",
@@ -298,6 +322,8 @@ class DevToolsAgentTools(
                 )
                 .put("required", JSONArray().put("target")),
         ),
+        )
+        add(
         ToolSpec(
             name = "get_console_logs",
             description = "Filter and paginate console logs captured for the current tab.",
@@ -312,6 +338,8 @@ class DevToolsAgentTools(
                         .put("limit", intProp("Page size (1..100, default 30).")),
                 ),
         ),
+        )
+        add(
         ToolSpec(
             name = "get_network_requests",
             description = "Filter and paginate network requests captured for the current tab.",
@@ -327,6 +355,8 @@ class DevToolsAgentTools(
                         .put("limit", intProp("Page size (1..100, default 30).")),
                 ),
         ),
+        )
+        add(
         ToolSpec(
             name = "read_storage",
             description = "Read localStorage, sessionStorage, or cookies with automatic sensitive value masking.",
@@ -344,6 +374,8 @@ class DevToolsAgentTools(
                 )
                 .put("required", JSONArray().put("kind")),
         ),
+        )
+        add(
         ToolSpec(
             name = "highlight_element",
             description = "Scroll an element into view and briefly highlight it on the page.",
@@ -355,6 +387,8 @@ class DevToolsAgentTools(
                 )
                 .put("required", JSONArray().put("selector")),
         ),
+        )
+        add(
         ToolSpec(
             name = "eval_js",
             description = "Execute JavaScript (supports expressions, statements, async/await, $0, $, $$) in the page context. Requires user approval.",
@@ -370,6 +404,8 @@ class DevToolsAgentTools(
                 .put("required", JSONArray().put("code").put("reason")),
             requiresApproval = true,
         ),
+        )
+        add(
         ToolSpec(
             name = "load_guide",
             description = "Load a focused debugging guide by topic.",
@@ -386,7 +422,42 @@ class DevToolsAgentTools(
                 )
                 .put("required", JSONArray().put("topic")),
         ),
-    )
+        )
+        if (hasVisionTools) {
+            add(
+                ToolSpec(
+                    name = "capture_page_screenshot",
+                    description = "Capture the live rendered webpage viewport as an image, optionally scrolling and cropping around a CSS selector.",
+                    parametersSchema = JSONObject()
+                        .put("type", "object")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put("selector", stringProp("Optional CSS selector to scroll into view and crop around."))
+                                .put("scroll_to", enumProp("keep", "top", "middle", "bottom")),
+                        ),
+                ),
+            )
+            add(
+                ToolSpec(
+                    name = "inspect_page_image",
+                    description = "List visible page images (img, svg, canvas, CSS background) or read a specific image by selector or URL for visual inspection.",
+                    parametersSchema = JSONObject()
+                        .put("type", "object")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put("mode", enumProp("list", "read"))
+                                .put("selector", stringProp("CSS selector of the image element (for read mode)."))
+                                .put("url", stringProp("Direct image URL, data URI, or blob URL (for read mode)."))
+                                .put("offset", intProp("Result offset (for list mode)."))
+                                .put("limit", intProp("Page size 1..50 (for list mode, default 20).")),
+                        )
+                        .put("required", JSONArray().put("mode")),
+                ),
+            )
+        }
+    }
 
     suspend fun buildUserContextHeader(
         previousUrl: String,
@@ -450,6 +521,12 @@ class DevToolsAgentTools(
                 "highlight_element" -> execHighlight(args)
                 "eval_js" -> execEvalJs(args)
                 "load_guide" -> execLoadGuide(args)
+                "capture_page_screenshot" -> if (hasVisionTools) execCaptureScreenshot(args) else {
+                    ToolExecutionResult("Vision tools are disabled for this model", isError = true)
+                }
+                "inspect_page_image" -> if (hasVisionTools) execInspectImage(args) else {
+                    ToolExecutionResult("Vision tools are disabled for this model", isError = true)
+                }
                 else -> ToolExecutionResult("Unknown tool: ${call.name}", isError = true)
             }
         } catch (err: Throwable) {
@@ -703,6 +780,236 @@ class DevToolsAgentTools(
                 isError = true,
             )
         return ToolExecutionResult(content)
+    }
+
+    private suspend fun execCaptureScreenshot(args: JSONObject): ToolExecutionResult {
+        val store = imageStore ?: return ToolExecutionResult("Image store unavailable", isError = true)
+        val selector = args.optString("selector").trim()
+        val scrollTo = args.optString("scroll_to", "keep").trim().lowercase(Locale.US)
+        if (scrollTo != "keep" && selector.isEmpty()) {
+            val scrollExpr = when (scrollTo) {
+                "top" -> "window.scrollTo(0, 0)"
+                "middle" -> "window.scrollTo(0, Math.max(0, (document.documentElement.scrollHeight - window.innerHeight) / 2))"
+                "bottom" -> "window.scrollTo(0, Math.max(0, document.documentElement.scrollHeight - window.innerHeight))"
+                else -> null
+            }
+            if (scrollExpr != null) {
+                bridge.evaluateJs(scrollExpr)
+                delay(120L)
+            }
+        }
+        val cropInfo = if (selector.isNotEmpty()) {
+            val rectObj = decodeJsJsonObject(
+                bridge.evaluateJs(
+                    "window.__yuukaDevToolsAi ? window.__yuukaDevToolsAi.elementViewportRect(${JSONObject.quote(selector)}, true) : null",
+                ),
+            )
+            if (rectObj == null || !rectObj.optBoolean("found", false)) {
+                return ToolExecutionResult("Element not found for screenshot: $selector", isError = true)
+            }
+            delay(120L)
+            rectObj
+        } else {
+            null
+        }
+        val fullBitmap = bridge.captureViewportBitmap(SessionImageStore.MAX_EDGE_PX)
+            ?: return ToolExecutionResult("Unable to capture page screenshot", isError = true)
+        val cropped = if (cropInfo != null) cropBitmapToElement(fullBitmap, cropInfo) else null
+        val targetBitmap = cropped ?: fullBitmap
+        return try {
+            val label = if (selector.isNotEmpty()) "screenshot:$selector" else "screenshot:viewport"
+            val attachment = store.saveBitmap(
+                sessionKey = sessionKey,
+                bitmap = targetBitmap,
+                source = AgentImageSource.PageScreenshot,
+                label = label,
+                sourceUrl = bridge.tabUrl(),
+            )
+            val meta = JSONObject()
+                .put("url", bridge.tabUrl())
+                .put("width", attachment.width)
+                .put("height", attachment.height)
+                .put("cropped", cropped != null)
+                .apply {
+                    if (selector.isNotEmpty()) put("selector", selector)
+                }
+            ToolExecutionResult(output = meta.toString(), images = listOf(attachment))
+        } finally {
+            if (cropped != null && cropped !== fullBitmap && !cropped.isRecycled) {
+                cropped.recycle()
+            }
+            if (!fullBitmap.isRecycled) {
+                fullBitmap.recycle()
+            }
+        }
+    }
+
+    private suspend fun execInspectImage(args: JSONObject): ToolExecutionResult {
+        val store = imageStore ?: return ToolExecutionResult("Image store unavailable", isError = true)
+        val mode = args.optString("mode").trim().lowercase(Locale.US)
+        if (mode == "list") {
+            val offset = args.optInt("offset", 0).coerceAtLeast(0)
+            val limit = args.optInt("limit", 20).coerceIn(1, 50)
+            return runRuntimeJson(
+                "window.__yuukaDevToolsAi ? window.__yuukaDevToolsAi.listImages($offset, $limit) : null",
+            )
+        }
+        if (mode != "read") {
+            return ToolExecutionResult("Invalid inspect_page_image mode: $mode (expected list or read)", isError = true)
+        }
+
+        val selector = args.optString("selector").trim()
+        val explicitUrl = args.optString("url").trim()
+        if (selector.isEmpty() && explicitUrl.isEmpty()) {
+            return ToolExecutionResult("selector or url is required for inspect_page_image read mode", isError = true)
+        }
+
+        val targetInfo = if (selector.isNotEmpty()) {
+            decodeJsJsonObject(
+                bridge.evaluateJs(
+                    "window.__yuukaDevToolsAi ? window.__yuukaDevToolsAi.inspectImageTarget(${JSONObject.quote(selector)}) : null",
+                ),
+            )
+        } else {
+            null
+        }
+        if (targetInfo != null && targetInfo.has("error") && explicitUrl.isEmpty()) {
+            return ToolExecutionResult(targetInfo.toString(), isError = true)
+        }
+
+        val targetUrl = explicitUrl.ifBlank { targetInfo?.optString("url").orEmpty().trim() }
+        val kind = targetInfo?.optString("kind").orEmpty().ifBlank { "url" }
+        val label = targetInfo?.optString("alt")?.takeIf { it.isNotBlank() }
+            ?: selector.ifBlank { targetUrl.take(48) }
+        val dataUrlFromTarget = targetInfo?.optString("dataUrl").orEmpty().trim()
+
+        var attachment: AgentImageAttachment? = null
+        var method = ""
+
+        if (dataUrlFromTarget.startsWith("data:image/", ignoreCase = true)) {
+            decodeDataUriBytes(dataUrlFromTarget)?.let { bytes ->
+                attachment = runCatching {
+                    store.saveEncodedBytes(sessionKey, bytes, AgentImageSource.PageImage, label, targetUrl)
+                }.getOrNull()
+                if (attachment != null) method = "canvas_data_url"
+            }
+        }
+        if (attachment == null && targetUrl.startsWith("data:image/", ignoreCase = true)) {
+            decodeDataUriBytes(targetUrl)?.let { bytes ->
+                attachment = runCatching {
+                    store.saveEncodedBytes(sessionKey, bytes, AgentImageSource.PageImage, label, "")
+                }.getOrNull()
+                if (attachment != null) method = "data_uri"
+            }
+        }
+        if (attachment == null && targetUrl.startsWith("blob:", ignoreCase = true)) {
+            val rawBlob = bridge.evaluateAsync(
+                "window.__yuukaDevToolsAi ? window.__yuukaDevToolsAi.resolveBlobImage(${JSONObject.quote(targetUrl)}, ${SessionImageStore.MAX_EDGE_PX}) : { ok: false, error: 'runtime_unavailable' }",
+                8_000L,
+            )
+            val blobObj = decodeJsJsonObject(rawBlob)
+            val valueObj = if (blobObj?.has("ok") == true && blobObj.has("value")) {
+                runCatching { JSONObject(blobObj.optString("value")) }.getOrNull()
+            } else {
+                blobObj
+            }
+            val dataUrl = valueObj?.optString("dataUrl").orEmpty()
+            if (dataUrl.startsWith("data:image/", ignoreCase = true)) {
+                decodeDataUriBytes(dataUrl)?.let { bytes ->
+                    attachment = runCatching {
+                        store.saveEncodedBytes(sessionKey, bytes, AgentImageSource.PageImage, label, targetUrl)
+                    }.getOrNull()
+                    if (attachment != null) method = "blob_resolve"
+                }
+            }
+        }
+        if (attachment == null && (targetUrl.startsWith("https://", ignoreCase = true) || targetUrl.startsWith("http://", ignoreCase = true))) {
+            val fetched = bridge.fetchPageImageBytes(targetUrl)
+            if (fetched != null) {
+                attachment = runCatching {
+                    store.saveEncodedBytes(sessionKey, fetched.first, AgentImageSource.PageImage, label, targetUrl)
+                }.getOrNull()
+                if (attachment != null) method = "http_fetch"
+            }
+        }
+        if (attachment == null && selector.isNotEmpty()) {
+            val rectObj = decodeJsJsonObject(
+                bridge.evaluateJs(
+                    "window.__yuukaDevToolsAi ? window.__yuukaDevToolsAi.elementViewportRect(${JSONObject.quote(selector)}, true) : null",
+                ),
+            )
+            if (rectObj != null && rectObj.optBoolean("found", false)) {
+                delay(120L)
+                val fullBitmap = bridge.captureViewportBitmap(SessionImageStore.MAX_EDGE_PX)
+                if (fullBitmap != null) {
+                    val cropped = cropBitmapToElement(fullBitmap, rectObj)
+                    val targetBitmap = cropped ?: fullBitmap
+                    try {
+                        attachment = store.saveBitmap(
+                            sessionKey = sessionKey,
+                            bitmap = targetBitmap,
+                            source = AgentImageSource.PageImage,
+                            label = label,
+                            sourceUrl = targetUrl,
+                        )
+                        method = "element_screenshot_fallback"
+                    } finally {
+                        if (cropped != null && cropped !== fullBitmap && !cropped.isRecycled) {
+                            cropped.recycle()
+                        }
+                        if (!fullBitmap.isRecycled) {
+                            fullBitmap.recycle()
+                        }
+                    }
+                }
+            }
+        }
+
+        val saved = attachment
+            ?: return ToolExecutionResult(
+                "Unable to read image (selector=$selector, url=${targetUrl.take(120)})",
+                isError = true,
+            )
+        val meta = JSONObject()
+            .put("kind", kind)
+            .put("method", method)
+            .put("selector", selector)
+            .put("url", targetUrl.take(300))
+            .put("label", saved.label)
+            .put("width", saved.width)
+            .put("height", saved.height)
+        return ToolExecutionResult(output = meta.toString(), images = listOf(saved))
+    }
+
+    private fun cropBitmapToElement(bitmap: Bitmap, rectObj: JSONObject): Bitmap? {
+        val rect = rectObj.optJSONObject("rect") ?: return null
+        val vp = rectObj.optJSONObject("viewport") ?: return null
+        val vpW = vp.optDouble("w", 0.0)
+        val vpH = vp.optDouble("h", 0.0)
+        if (vpW <= 0.0 || vpH <= 0.0) return null
+        val scaleX = bitmap.width.toDouble() / vpW
+        val scaleY = bitmap.height.toDouble() / vpH
+        val margin = 16.0
+        val left = ((rect.optDouble("x", 0.0) - margin) * scaleX).toInt().coerceIn(0, bitmap.width - 1)
+        val top = ((rect.optDouble("y", 0.0) - margin) * scaleY).toInt().coerceIn(0, bitmap.height - 1)
+        val right = ((rect.optDouble("x", 0.0) + rect.optDouble("w", 0.0) + margin) * scaleX)
+            .toInt().coerceIn(left + 1, bitmap.width)
+        val bottom = ((rect.optDouble("y", 0.0) + rect.optDouble("h", 0.0) + margin) * scaleY)
+            .toInt().coerceIn(top + 1, bitmap.height)
+        val cropW = right - left
+        val cropH = bottom - top
+        if (cropW < 4 || cropH < 4) return null
+        return runCatching { Bitmap.createBitmap(bitmap, left, top, cropW, cropH) }.getOrNull()
+    }
+
+    private fun decodeDataUriBytes(dataUri: String): ByteArray? {
+        val commaIdx = dataUri.indexOf(',')
+        if (commaIdx < 0) return null
+        val header = dataUri.substring(0, commaIdx)
+        if (!header.contains(";base64", ignoreCase = true)) return null
+        val payload = dataUri.substring(commaIdx + 1).trim()
+        return runCatching { Base64.getDecoder().decode(payload) }.getOrNull()
+            ?.takeIf { it.isNotEmpty() && it.size <= 16 * 1024 * 1024 }
     }
 
     private suspend fun runRuntimeJson(script: String): ToolExecutionResult {

@@ -140,9 +140,13 @@ data class AiProviderProfile(
     val apiKey: String,
     val model: String,
     val extraParamsJson: String = "",
+    val supportsVision: Boolean? = null,
     val updatedAt: Long = System.currentTimeMillis(),
     val deletedAt: Long? = null,
 )
+
+fun AiProviderProfile.resolvedSupportsVision(): Boolean =
+    AiModelCapabilities.supportsVision(model, supportsVision)
 
 object AiJsonConfig {
     fun validateExtraParams(raw: String): Result<JSONObject> = runCatching {
@@ -301,7 +305,13 @@ class AiProviderVault(
         val prev = records.firstOrNull { it.id == id } ?: return this
         if (prev.deletedAt != null) return this
         val deletedAt = nextTimestamp(recordTimestamp(prev))
-        val tombstone = prev.copy(apiKey = "", extraParamsJson = "", updatedAt = deletedAt, deletedAt = deletedAt)
+        val tombstone = prev.copy(
+            apiKey = "",
+            extraParamsJson = "",
+            supportsVision = null,
+            updatedAt = deletedAt,
+            deletedAt = deletedAt,
+        )
         val nextRecords = records.filterNot { it.id == id } + tombstone
         val clearFast = fastBinding?.profileId == id
         val clearSmart = smartBinding?.profileId == id
@@ -401,6 +411,13 @@ class AiProviderVault(
                     { it.model },
                     { it.apiKey },
                     { it.extraParamsJson },
+                    {
+                        when (it.supportsVision) {
+                            true -> 2
+                            false -> 1
+                            null -> 0
+                        }
+                    },
                 ),
             )
         }
@@ -428,6 +445,7 @@ class AiProviderVault(
                     .put("apiKey", item.apiKey)
                     .put("model", item.model)
                     .put("extraParamsJson", item.extraParamsJson)
+                    .put("supportsVision", item.supportsVision ?: JSONObject.NULL)
                     .put("updatedAt", item.updatedAt)
                     .put("deletedAt", item.deletedAt ?: JSONObject.NULL),
             )
@@ -479,6 +497,11 @@ class AiProviderVault(
                     apiKey = row.optString("apiKey", ""),
                     model = row.optString("model", ""),
                     extraParamsJson = row.optString("extraParamsJson", ""),
+                    supportsVision = if (!row.has("supportsVision") || row.isNull("supportsVision")) {
+                        null
+                    } else {
+                        row.optBoolean("supportsVision")
+                    },
                     updatedAt = row.getLong("updatedAt"),
                     deletedAt = if (row.isNull("deletedAt")) null else row.getLong("deletedAt"),
                 )

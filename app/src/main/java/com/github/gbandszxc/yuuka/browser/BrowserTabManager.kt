@@ -5,9 +5,15 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Rect
 import android.view.PixelCopy
 import android.net.Uri
+import com.github.gbandszxc.yuuka.data.net.SharedHttp
+import com.github.gbandszxc.yuuka.data.net.SharedHttp.readBodyBytesCapped
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
 import com.github.gbandszxc.yuuka.userscript.greasyForkPageRegex
 import android.os.Bundle
 import android.os.Handler
@@ -914,6 +920,83 @@ class BrowserTabManager(
                 ?: JSONObject().put("ok", false).put("value", "Evaluation timed out after ${safeTimeout}ms").toString()
         } finally {
             pendingAiEvals.remove(token)
+        }
+    }
+
+    suspend fun captureWebViewBitmap(tabId: String, maxEdge: Int = 1280): Bitmap? =
+        withContext(Dispatchers.Main.immediate) {
+            val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return@withContext null
+            val wv = liveWebViews[tabId]?.webView ?: return@withContext null
+            val width = wv.width
+            val height = wv.height
+            if (tab.isHome || wv.visibility != View.VISIBLE || width <= 0 || height <= 0) {
+                return@withContext null
+            }
+            val safeEdge = maxEdge.coerceIn(128, 2048)
+            val maxSide = maxOf(width, height)
+            val scale = if (maxSide > safeEdge) safeEdge.toFloat() / maxSide.toFloat() else 1f
+            val targetW = (width * scale).toInt().coerceAtLeast(1)
+            val targetH = (height * scale).toInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+            try {
+                // WebView.draw captures live unblurred web content even when modal sheets are stacked above it.
+                val canvas = Canvas(bitmap)
+                canvas.drawColor(if (darkModeEnabled) 0xFF181A1F.toInt() else Color.WHITE)
+                canvas.scale(scale, scale)
+                canvas.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
+                wv.draw(canvas)
+                bitmap
+            } catch (_: Throwable) {
+                bitmap.recycle()
+                null
+            }
+        }
+
+    suspend fun fetchTabImageBytes(tabId: String, imageUrl: String): Pair<ByteArray, String?>? {
+        val url = imageUrl.trim().toHttpUrlOrNull() ?: return null
+        if (!url.isHttps && url.scheme != "http") return null
+        if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+        val (pageUrl, userAgent, isIncognito) = withContext(Dispatchers.Main.immediate) {
+            val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return@withContext null
+            val wv = liveWebViews[tabId]?.webView
+            Triple(tab.url, wv?.settings?.userAgentString.orEmpty(), tab.isIncognito)
+        } ?: return null
+        val page = pageUrl.toHttpUrlOrNull()
+        val sameOrigin = page != null &&
+            url.host == page.host &&
+            url.scheme == page.scheme &&
+            url.port == page.port
+        val cookies = runCatching {
+            if (sameOrigin) activeCookieManager(isIncognito).getCookie(url.toString()) else null
+        }.getOrNull()
+        return withContext(Dispatchers.IO) {
+            val client = SharedHttp.client.newBuilder()
+                .callTimeout(15, TimeUnit.SECONDS)
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .followSslRedirects(false)
+                .build()
+            val req = Request.Builder()
+                .url(url)
+                .apply {
+                    if (userAgent.isNotBlank()) header("User-Agent", userAgent)
+                    if (page != null && (!page.isHttps || url.isHttps)) {
+                        val origin = page.resolve("/")?.newBuilder()?.username("")?.password("")?.build()?.toString()
+                        if (origin != null) header("Referer", origin)
+                    }
+                    if (!cookies.isNullOrBlank()) header("Cookie", cookies)
+                    header("Accept", "image/*,*/*;q=0.8")
+                }
+                .build()
+            runCatching {
+                client.newCall(req).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    val bytes = response.readBodyBytesCapped(16L * 1024L * 1024L)
+                    if (bytes.isEmpty()) return@use null
+                    val mime = response.header("Content-Type")?.substringBefore(';')?.trim()?.ifBlank { null }
+                    bytes to mime
+                }
+            }.getOrNull()
         }
     }
 

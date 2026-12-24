@@ -13,20 +13,92 @@ object OpenAiChatProtocol {
         messages: List<AgentMessage>,
         options: AiRequestOptions = AiRequestOptions(),
         includeStreamOptions: Boolean = true,
+        imageEncoder: (AgentImageAttachment) -> String? = ::encodeAttachmentBase64,
     ): JSONObject {
         val wireMessages = JSONArray()
         if (systemPrompt.isNotBlank()) {
             wireMessages.put(JSONObject().put("role", "system").put("content", systemPrompt))
         }
 
+        val includedImageIds = if (options.allowVision) selectIncludedImageIds(messages) else emptySet()
+        val pendingToolImages = mutableListOf<AgentImageAttachment>()
+
+        fun flushToolImages() {
+            if (pendingToolImages.isEmpty()) return
+            val parts = JSONArray()
+            parts.put(JSONObject().put("type", "text").put("text", "Attached image(s) from tool output:"))
+            for (img in pendingToolImages) {
+                val b64 = imageEncoder(img)
+                if (b64 != null) {
+                    parts.put(
+                        JSONObject()
+                            .put("type", "image_url")
+                            .put(
+                                "image_url",
+                                JSONObject()
+                                    .put("url", "data:${img.mimeType};base64,$b64")
+                                    .put("detail", "auto"),
+                            ),
+                    )
+                }
+            }
+            pendingToolImages.clear()
+            if (parts.length() > 1) {
+                wireMessages.put(JSONObject().put("role", "user").put("content", parts))
+            }
+        }
+
         for (message in messages) {
+            if (message !is AgentMessage.Tool) {
+                flushToolImages()
+            }
             when (message) {
                 is AgentMessage.User -> {
-                    wireMessages.put(
-                        JSONObject()
-                            .put("role", "user")
-                            .put("content", message.wireText()),
-                    )
+                    val baseText = message.wireText()
+                    if (message.images.isEmpty()) {
+                        wireMessages.put(
+                            JSONObject()
+                                .put("role", "user")
+                                .put("content", baseText),
+                        )
+                    } else {
+                        val imageParts = mutableListOf<JSONObject>()
+                        val notes = mutableListOf<String>()
+                        for (img in message.images) {
+                            if (!options.allowVision) {
+                                notes.add(imageOmittedNote(img, visionDisabled = true))
+                            } else if (img.id !in includedImageIds) {
+                                notes.add(imageOmittedNote(img, visionDisabled = false))
+                            } else {
+                                val b64 = imageEncoder(img)
+                                if (b64 != null) {
+                                    imageParts.add(
+                                        JSONObject()
+                                            .put("type", "image_url")
+                                            .put(
+                                                "image_url",
+                                                JSONObject()
+                                                    .put("url", "data:${img.mimeType};base64,$b64")
+                                                    .put("detail", "auto"),
+                                            ),
+                                    )
+                                } else {
+                                    notes.add(imageOmittedNote(img, visionDisabled = false))
+                                }
+                            }
+                        }
+                        val mergedText = (listOf(baseText).filter { it.isNotBlank() } + notes).joinToString("\n")
+                        if (imageParts.isEmpty()) {
+                            wireMessages.put(JSONObject().put("role", "user").put("content", mergedText))
+                        } else {
+                            val parts = JSONArray()
+                            if (mergedText.isNotBlank()) {
+                                parts.put(JSONObject().put("type", "text").put("text", mergedText))
+                            }
+                            imageParts.forEach(parts::put)
+                            wireMessages.put(JSONObject().put("role", "user").put("content", parts))
+                        }
+                    }
                 }
                 is AgentMessage.Assistant -> {
                     if (message.error != null && message.text.isBlank() && message.toolCalls.isEmpty()) {
@@ -62,15 +134,30 @@ object OpenAiChatProtocol {
                     wireMessages.put(obj)
                 }
                 is AgentMessage.Tool -> {
+                    val notes = mutableListOf<String>()
+                    for (img in message.images) {
+                        when {
+                            !options.allowVision -> notes.add(imageOmittedNote(img, visionDisabled = true))
+                            img.id !in includedImageIds -> notes.add(imageOmittedNote(img, visionDisabled = false))
+                            // OpenAI Chat and compatible gateways reject image blocks inside role="tool".
+                            else -> pendingToolImages.add(img)
+                        }
+                    }
+                    val content = if (notes.isEmpty()) {
+                        message.output
+                    } else {
+                        listOf(message.output).filter { it.isNotBlank() }.plus(notes).joinToString("\n")
+                    }
                     wireMessages.put(
                         JSONObject()
                             .put("role", "tool")
                             .put("tool_call_id", message.toolCallId)
-                            .put("content", message.output),
+                            .put("content", content),
                     )
                 }
             }
         }
+        flushToolImages()
 
         val base = JSONObject()
             .put("model", profile.model)

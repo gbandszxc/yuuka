@@ -16,6 +16,8 @@ import androidx.webkit.WebViewFeature
 import androidx.work.await
 import com.github.gbandszxc.yuuka.ai.DevToolsAgentController
 import com.github.gbandszxc.yuuka.ai.OkHttpAiLlmClient
+import com.github.gbandszxc.yuuka.ai.SessionImageStore
+import java.io.File
 import com.github.gbandszxc.yuuka.ai.autofill.SmartAutofillController
 import com.github.gbandszxc.yuuka.ai.summary.PageSummaryController
 import com.github.gbandszxc.yuuka.ai.translate.PageTranslateController
@@ -111,6 +113,8 @@ class YuukaApp : Application() {
     lateinit var tabManager: BrowserTabManager
         private set
     val aiLlmClient by lazy { OkHttpAiLlmClient() }
+    lateinit var sessionImageStore: SessionImageStore
+        private set
     lateinit var devToolsAgentController: DevToolsAgentController
         private set
     lateinit var pageTranslateController: PageTranslateController
@@ -501,6 +505,9 @@ class YuukaApp : Application() {
             userscriptBridge = webViewUserscriptBridge,
             initialAccountId = AccountIds.DEFAULT,
         )
+        sessionImageStore = SessionImageStore(File(cacheDir, "ai_session_images")).apply {
+            clearAll()
+        }
         devToolsAgentController = DevToolsAgentController(
             scope = appScope,
             aiConfigs = repository.aiConfigs,
@@ -513,6 +520,7 @@ class YuukaApp : Application() {
                     .filter { UserscriptUrlMatcher.matches(it.metadata, url) }
                     .map { it.metadata.displayName(locale) }
             },
+            imageStore = sessionImageStore,
         )
         pageTranslateController = PageTranslateController(
             scope = appScope,
@@ -652,6 +660,7 @@ class YuukaApp : Application() {
                     pageSummaryController.clearAll()
                     smartAutofillController.clearAll()
                     aiUserscriptAgent.clearAll()
+                    sessionImageStore.clearAll()
                     mainHandler.post {
                         notifications.clearDownloads()
                         notifications.clearSources()

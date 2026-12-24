@@ -759,6 +759,21 @@ private fun YuukaRootHost(
                             app.devToolsAgentController.clearAttachedElement(it)
                         }
                     },
+                    onAttachAiImage = { bitmap ->
+                        app.tabManager.activeTab?.id?.let {
+                            app.devToolsAgentController.attachUserImage(it, bitmap)
+                        }
+                    },
+                    onAttachAiScreenshot = {
+                        app.tabManager.activeTab?.id?.let {
+                            app.devToolsAgentController.attachPageScreenshot(it)
+                        }
+                    },
+                    onRemoveAiPendingImage = { imageId ->
+                        app.tabManager.activeTab?.id?.let {
+                            app.devToolsAgentController.removePendingImage(it, imageId)
+                        }
+                    },
                     onNewAiSession = {
                         app.tabManager.activeTab?.id?.let {
                             app.devToolsAgentController.startNewSession(it)

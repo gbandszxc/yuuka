@@ -728,4 +728,130 @@ class AiProtocolsAndLoopTest {
         assertNull(AiJsonExtractor.extractObject("<think>{\"hidden\":true}</think>   "))
         assertNull(AiJsonExtractor.extractArray("no array here"))
     }
+
+    @Test
+    fun protocolsEncodeMultimodalImagesAndFallbackWhenVisionDisabled() {
+        val img = AgentImageAttachment(
+            id = "img_1",
+            filePath = "/tmp/fake.png",
+            mimeType = "image/png",
+            width = 100,
+            height = 50,
+            byteSize = 16,
+            source = AgentImageSource.PageScreenshot,
+            label = "hero",
+        )
+        val encoder: (AgentImageAttachment) -> String? = { "QUJD" }
+        val messages = listOf(
+            AgentMessage.User(id = "u1", text = "check screenshot", images = listOf(img)),
+            AgentMessage.Assistant(
+                id = "a1",
+                text = "",
+                toolCalls = listOf(ToolCall("c1", "capture_page_screenshot", "{}")),
+            ),
+            AgentMessage.Tool(
+                id = "t1",
+                toolCallId = "c1",
+                toolName = "capture_page_screenshot",
+                argumentsSummary = "",
+                output = "{\"width\":100}",
+                images = listOf(img.copy(id = "img_2", label = "logo")),
+            ),
+        )
+
+        val chatVision = OpenAiChatProtocol.buildRequest(
+            profile = sampleProfile(AiApiProtocol.OpenAiChat),
+            sessionId = "s1",
+            systemPrompt = "SYS",
+            tools = sampleTools,
+            messages = messages,
+            options = AiRequestOptions(allowVision = true),
+            imageEncoder = encoder,
+        )
+        val chatMsgs = chatVision.getJSONArray("messages")
+        val chatUserParts = chatMsgs.getJSONObject(1).getJSONArray("content")
+        assertEquals("image_url", chatUserParts.getJSONObject(1).getString("type"))
+        assertEquals("data:image/png;base64,QUJD", chatUserParts.getJSONObject(1).getJSONObject("image_url").getString("url"))
+        assertEquals("{\"width\":100}", chatMsgs.getJSONObject(3).getString("content"))
+        val syntheticUser = chatMsgs.getJSONObject(4)
+        assertEquals("user", syntheticUser.getString("role"))
+        assertEquals("image_url", syntheticUser.getJSONArray("content").getJSONObject(1).getString("type"))
+
+        val chatNoVision = OpenAiChatProtocol.buildRequest(
+            profile = sampleProfile(AiApiProtocol.OpenAiChat),
+            sessionId = "s1",
+            systemPrompt = "SYS",
+            tools = sampleTools,
+            messages = messages,
+            options = AiRequestOptions(allowVision = false),
+            imageEncoder = encoder,
+        )
+        assertTrue(chatNoVision.getJSONArray("messages").getJSONObject(1).getString("content").contains("no vision"))
+        assertEquals(4, chatNoVision.getJSONArray("messages").length())
+
+        val respVision = OpenAiResponsesProtocol.buildRequest(
+            profile = sampleProfile(AiApiProtocol.OpenAiResponses),
+            sessionId = "s1",
+            systemPrompt = "SYS",
+            tools = sampleTools,
+            messages = messages,
+            options = AiRequestOptions(allowVision = true),
+            imageEncoder = encoder,
+        )
+        val respInput = respVision.getJSONArray("input")
+        assertEquals("input_image", respInput.getJSONObject(0).getJSONArray("content").getJSONObject(1).getString("type"))
+        assertEquals("function_call_output", respInput.getJSONObject(2).getString("type"))
+        assertEquals("{\"width\":100}", respInput.getJSONObject(2).getString("output"))
+        assertEquals("input_image", respInput.getJSONObject(3).getJSONArray("content").getJSONObject(1).getString("type"))
+
+        val anthropicVision = AnthropicProtocol.buildRequest(
+            profile = sampleProfile(AiApiProtocol.Anthropic),
+            sessionId = "s1",
+            systemPrompt = "SYS",
+            tools = sampleTools,
+            messages = messages,
+            options = AiRequestOptions(allowVision = true),
+            imageEncoder = encoder,
+        )
+        val anthMsgs = anthropicVision.getJSONArray("messages")
+        assertEquals("image", anthMsgs.getJSONObject(0).getJSONArray("content").getJSONObject(1).getString("type"))
+        val toolResultContent = anthMsgs.getJSONObject(2).getJSONArray("content").getJSONObject(0).getJSONArray("content")
+        assertEquals("image", toolResultContent.getJSONObject(1).getString("type"))
+        assertEquals("QUJD", toolResultContent.getJSONObject(1).getJSONObject("source").getString("data"))
+
+        val manyMsgs = listOf(
+            AgentMessage.User(
+                id = "u_many",
+                text = "many",
+                images = (1..8).map { img.copy(id = "m$it", label = "pic$it") },
+            ),
+        )
+        val trimmedIds = selectIncludedImageIds(manyMsgs)
+        assertEquals((3..8).map { "m$it" }.toSet(), trimmedIds)
+    }
+
+    @Test
+    fun extractVisionSupportHintParsesCommonProviderFormats() {
+        assertEquals(
+            true,
+            extractVisionSupportHint(JSONObject("""{"architecture":{"input_modalities":["text","image"]}}""")),
+        )
+        assertEquals(
+            false,
+            extractVisionSupportHint(JSONObject("""{"architecture":{"input_modalities":["text"]}}""")),
+        )
+        assertEquals(
+            true,
+            extractVisionSupportHint(JSONObject("""{"modalities":{"input":["text","image"]}}""")),
+        )
+        assertEquals(
+            true,
+            extractVisionSupportHint(JSONObject("""{"capabilities":{"vision":true}}""")),
+        )
+        assertEquals(
+            false,
+            extractVisionSupportHint(JSONObject("""{"vision":false}""")),
+        )
+        assertNull(extractVisionSupportHint(JSONObject("""{"id":"mystery-model"}""")))
+    }
 }

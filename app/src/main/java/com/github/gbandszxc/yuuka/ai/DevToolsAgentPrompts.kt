@@ -15,6 +15,16 @@ Response style:
 - Structure findings as cause, concrete evidence, and actionable fix.
 - If a probe is denied or data is missing, state the gap and continue with read-only inspection."""
 
+    fun systemPrompt(visionEnabled: Boolean): String = if (!visionEnabled) {
+        SYSTEM_PROMPT
+    } else {
+        SYSTEM_PROMPT + """
+
+Vision tools:
+- Use capture_page_screenshot (optionally with selector or scroll_to) to inspect rendered layout, overlap, contrast, icons, or visual defects.
+- Use inspect_page_image(mode="list") to enumerate visible img/svg/canvas/background images, then inspect_page_image(mode="read", selector=...) to view a specific webpage image."""
+    }
+
     val GUIDE_TOPICS: List<String> = listOf(
         "layout_css",
         "network_api",

@@ -1,5 +1,6 @@
 package com.github.gbandszxc.yuuka.ai
 
+import android.graphics.Bitmap
 import com.github.gbandszxc.yuuka.browser.BrowserTabManager
 import com.github.gbandszxc.yuuka.browser.DevToolsNetworkEntry
 import com.github.gbandszxc.yuuka.data.repository.AiConfigStore
@@ -24,6 +25,7 @@ class DevToolsAgentController(
     private val tabManager: BrowserTabManager,
     private val pluginHost: PluginHost,
     private val matchedUserscriptNamesProvider: (String) -> List<String>,
+    private val imageStore: SessionImageStore,
 ) {
     private val loop = DevToolsAgentLoop(llmClient)
     private val activeJobs = ConcurrentHashMap<String, Job>()
@@ -34,12 +36,13 @@ class DevToolsAgentController(
 
     fun sendMessage(tabId: String, rawText: String) {
         val text = rawText.trim()
-        if (text.isEmpty()) return
         val profile = aiConfigs.states.value.activeProfile ?: return
 
         val tabState = ensureTabState(tabId)
         val existing = tabState.activeSession
         val sessionId = existing.sessionId
+        val pendingImages = existing.pendingImages
+        if (text.isEmpty() && pendingImages.isEmpty()) return
         if (activeJobs[sessionId]?.isActive == true) return
 
         val attachedLabel = existing.attachedElementLabel
@@ -47,12 +50,19 @@ class DevToolsAgentController(
         val previousUrl = existing.lastPageUrl
         val priorMessages = existing.messages
         val now = System.currentTimeMillis()
+        val titleSource = text.ifBlank { pendingImages.firstOrNull()?.label.orEmpty() }
         val computedTitle = existing.title.ifBlank {
-            text.lineSequence().firstOrNull().orEmpty().trim().take(80)
+            titleSource.lineSequence().firstOrNull().orEmpty().trim().take(80)
         }
+        val visionEnabled = profile.resolvedSupportsVision()
 
         val bridge = createPageBridge(tabId)
-        val tools = DevToolsAgentTools(bridge)
+        val tools = DevToolsAgentTools(
+            bridge = bridge,
+            visionEnabled = visionEnabled,
+            imageStore = imageStore,
+            sessionKey = imageSessionKey(sessionId),
+        )
 
         updateIfSessionMatches(tabId, sessionId) {
             it.copy(
@@ -60,6 +70,7 @@ class DevToolsAgentController(
                 pendingApproval = null,
                 attachedElementLabel = null,
                 attachedElementSelector = null,
+                pendingImages = emptyList(),
                 updatedAt = now,
                 title = computedTitle,
             )
@@ -73,6 +84,7 @@ class DevToolsAgentController(
                     text = text,
                     contextHeader = contextHeader,
                     pickedElementLabel = attachedLabel,
+                    images = pendingImages,
                 )
                 val seedMessages = priorMessages + userMessage
                 updateIfSessionMatches(tabId, sessionId) {
@@ -106,6 +118,8 @@ class DevToolsAgentController(
                             it.copy(totalUsage = it.totalUsage + delta)
                         }
                     },
+                    systemPrompt = DevToolsAgentPrompts.systemPrompt(visionEnabled),
+                    requestOptions = AiRequestOptions(allowVision = visionEnabled),
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -191,19 +205,73 @@ class DevToolsAgentController(
         }
     }
 
+    fun attachUserImage(tabId: String, bitmap: Bitmap, label: String = "") {
+        val tabState = ensureTabState(tabId)
+        val sessionId = tabState.activeSessionId
+        scope.launch {
+            val saved = runCatching {
+                imageStore.saveBitmap(
+                    sessionKey = imageSessionKey(sessionId),
+                    bitmap = bitmap,
+                    source = AgentImageSource.UserUpload,
+                    label = label.ifBlank { "image" },
+                )
+            }.getOrNull() ?: return@launch
+            updateIfSessionMatches(tabId, sessionId) {
+                it.copy(pendingImages = (it.pendingImages + saved).takeLast(MAX_PENDING_IMAGES))
+            }
+        }
+    }
+
+    fun attachPageScreenshot(tabId: String) {
+        val tabState = ensureTabState(tabId)
+        val sessionId = tabState.activeSessionId
+        scope.launch {
+            val bitmap = tabManager.captureWebViewBitmap(tabId, SessionImageStore.MAX_EDGE_PX) ?: return@launch
+            val pageUrl = tabManager.tabs.value.firstOrNull { it.id == tabId }?.url.orEmpty()
+            try {
+                val saved = imageStore.saveBitmap(
+                    sessionKey = imageSessionKey(sessionId),
+                    bitmap = bitmap,
+                    source = AgentImageSource.PageScreenshot,
+                    label = "screenshot",
+                    sourceUrl = pageUrl,
+                )
+                updateIfSessionMatches(tabId, sessionId) {
+                    it.copy(pendingImages = (it.pendingImages + saved).takeLast(MAX_PENDING_IMAGES))
+                }
+            } finally {
+                if (!bitmap.isRecycled) bitmap.recycle()
+            }
+        }
+    }
+
+    fun removePendingImage(tabId: String, imageId: String) {
+        val active = _tabStates.value[tabId]?.activeSession ?: return
+        val removed = active.pendingImages.firstOrNull { it.id == imageId } ?: return
+        updateIfSessionMatches(tabId, active.sessionId) {
+            it.copy(pendingImages = it.pendingImages.filterNot { img -> img.id == imageId })
+        }
+        scope.launch { imageStore.deleteImage(removed) }
+    }
+
     fun startNewSession(tabId: String) {
         val current = _tabStates.value[tabId] ?: return
         val active = current.activeSession
-        if (active.messages.isEmpty() && !active.running) return
+        if (active.messages.isEmpty() && !active.running && active.pendingImages.isEmpty()) return
         if (active.running || activeJobs[active.sessionId]?.isActive == true) {
             pendingApprovals.remove(active.sessionId)?.cancel()
             activeJobs.remove(active.sessionId)?.cancel()
         }
+        val evictedIds = current.evictedSessionIdsForNewSession()
         val nextId = newSessionId()
         val now = System.currentTimeMillis()
         _tabStates.update { map ->
             val state = map[tabId] ?: return@update map
             map + (tabId to state.startNewSession(nextId, now))
+        }
+        if (evictedIds.isNotEmpty()) {
+            imageStore.clearSessions(evictedIds.map(::imageSessionKey))
         }
     }
 
@@ -224,19 +292,25 @@ class DevToolsAgentController(
             val updated = state.deleteSession(sessionId, fallbackId, now)
             if (updated == null) map - tabId else map + (tabId to updated)
         }
+        imageStore.clearSession(imageSessionKey(sessionId))
     }
 
     fun removeTabs(tabIds: Set<String>) {
         if (tabIds.isEmpty()) return
         val current = _tabStates.value
+        val imageKeysToClear = mutableListOf<String>()
         for (id in tabIds) {
             val state = current[id] ?: continue
             for (session in state.sessions) {
                 pendingApprovals.remove(session.sessionId)?.cancel()
                 activeJobs.remove(session.sessionId)?.cancel()
+                imageKeysToClear.add(imageSessionKey(session.sessionId))
             }
         }
         _tabStates.update { it - tabIds }
+        if (imageKeysToClear.isNotEmpty()) {
+            imageStore.clearSessions(imageKeysToClear)
+        }
     }
 
     fun clearAll() {
@@ -326,5 +400,17 @@ class DevToolsAgentController(
 
         override suspend fun evaluateAsync(code: String, timeoutMs: Long): String =
             tabManager.evaluateDevToolsAsync(tabId, code, timeoutMs)
+
+        override suspend fun captureViewportBitmap(maxEdge: Int): Bitmap? =
+            tabManager.captureWebViewBitmap(tabId, maxEdge)
+
+        override suspend fun fetchPageImageBytes(url: String): Pair<ByteArray, String?>? =
+            tabManager.fetchTabImageBytes(tabId, url)
+    }
+
+    private fun imageSessionKey(sessionId: String): String = "dt_$sessionId"
+
+    private companion object {
+        const val MAX_PENDING_IMAGES = 6
     }
 }

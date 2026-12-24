@@ -901,6 +901,11 @@
     <string name="ai_models_api_key_keep">留空保留已保存密钥</string>
     <string name="ai_models_model">模型 ID</string>
     <string name="ai_models_model_placeholder">例如 deepseek-chat</string>
+    <string name="ai_models_vision">图像理解</string>
+    <string name="ai_models_vision_auto">自动</string>
+    <string name="ai_models_vision_on">开启</string>
+    <string name="ai_models_vision_off">关闭</string>
+    <string name="ai_models_vision_badge">视觉</string>
     <string name="ai_models_fetch_models">拉取模型</string>
     <string name="ai_models_fetching_models">拉取中…</string>
     <string name="ai_models_pick_model">选择模型</string>
@@ -928,6 +933,9 @@
     <string name="devtools_ai_send">发送</string>
     <string name="devtools_ai_stop">停止</string>
     <string name="devtools_ai_pick_element">拾取元素</string>
+    <string name="devtools_ai_attach_image">添加图片</string>
+    <string name="devtools_ai_capture_page">截取当前页面</string>
+    <string name="devtools_ai_image_attached">图片</string>
     <string name="devtools_ai_switch_model">切换模型</string>
     <string name="devtools_ai_provider_label">供应商</string>
     <string name="devtools_ai_use_custom_model">使用 \"%1$s\"</string>
