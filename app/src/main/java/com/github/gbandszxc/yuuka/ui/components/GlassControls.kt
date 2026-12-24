@@ -64,9 +64,11 @@ import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
@@ -75,6 +77,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -1235,14 +1238,16 @@ fun GlassAnchoredOverlay(
     collapsedScale: Float = 0.72f,
     slideOffsetRatioX: Float = 0f,
     showScrim: Boolean = true,
+    prepareContent: Boolean = false,
     progress: Animatable<Float, AnimationVector1D> = remember { Animatable(if (visible) 1f else 0f) },
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = LocalYuukaColors.current
-    if (!rememberAnchoredMountState(visible, progress)) return
+    val mounted = rememberAnchoredMountState(visible, progress)
+    if (!mounted && !prepareContent) return
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (showScrim) {
+        if (showScrim && mounted) {
             // Compose clickable(enabled = false) still installs a PointerInputModifierNode that intercepts taps underneath.
             val scrimClickModifier = if (visible && onDismiss != null) {
                 Modifier.clickable(
@@ -1272,6 +1277,7 @@ fun GlassAnchoredOverlay(
             collapsedScale = collapsedScale,
             slideOffsetRatioX = slideOffsetRatioX,
             modifier = Modifier.align(alignment),
+            prepareContent = prepareContent,
             content = content,
         )
     }
@@ -1333,15 +1339,20 @@ private fun AnchoredSnapshotBox(
     collapsedScale: Float,
     slideOffsetRatioX: Float,
     modifier: Modifier = Modifier,
+    prepareContent: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val density = LocalDensity.current
     val sheetLayer = rememberGraphicsLayer()
     val snapshot = remember { SheetSnapshotHolder() }
-    val frameRate = if (progress.isRunning) FrameRateCategory.High else FrameRateCategory.Default
+    val highRate = progress.isRunning || (prepareContent && visible && LocalYuukaMotion.current.systemAnimationsEnabled)
+    val frameRate = if (highRate) FrameRateCategory.High else FrameRateCategory.Default
 
     Box(
         modifier = modifier.preferredFrameRate(frameRate).graphicsLayer {
+            compositingStrategy = if (prepareContent && progress.isRunning) {
+                CompositingStrategy.Offscreen
+            } else CompositingStrategy.Auto
             val transform = computeAnchoredSheetTransform(progress.value, collapsedScale)
             scaleX = transform.scale
             scaleY = transform.scale
@@ -1351,9 +1362,20 @@ private fun AnchoredSnapshotBox(
             transformOrigin = origin
         },
     ) {
-        if (visible) {
+        if (visible || prepareContent) {
+            val placement = if (prepareContent) {
+                Modifier.clipToBounds().layout { measurable, constraints ->
+                    val panel = measurable.measure(constraints)
+                    layout(panel.width, panel.height) {
+                        panel.placeRelativeWithLayer(if (visible) 0 else -panel.width, 0) {
+                            alpha = if (visible) 1f else 0f
+                        }
+                    }
+                }
+            } else Modifier
             Box(
-                modifier = Modifier.drawWithContent {
+                modifier = placement.drawWithContent {
+                    if (!visible) return@drawWithContent
                     val width = size.width.roundToInt()
                     val height = size.height.roundToInt()
                     if (width > 0 && height > 0) {
@@ -1370,7 +1392,8 @@ private fun AnchoredSnapshotBox(
                 },
                 content = content,
             )
-        } else if (snapshot.hasSnapshot && snapshot.size.width > 0 && snapshot.size.height > 0) {
+        }
+        if (!visible && snapshot.hasSnapshot && snapshot.size.width > 0 && snapshot.size.height > 0) {
             Spacer(
                 modifier = Modifier
                     .size(

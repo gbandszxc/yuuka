@@ -1,5 +1,7 @@
 package com.github.gbandszxc.yuuka.ui.browser
 
+import android.os.Looper
+import android.os.MessageQueue
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -91,6 +93,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.browser.BrowserTabState
 import com.github.gbandszxc.yuuka.browser.TabGroup
@@ -157,8 +160,26 @@ internal fun tabSwitcherInitialScrollIndex(
 }
 
 @Composable
+private fun rememberSwitcherPreparation(enabled: Boolean, accountId: String, tabId: String?): Boolean {
+    var prepared by remember(enabled, accountId, tabId) { mutableStateOf(false) }
+    LifecycleResumeEffect(enabled, accountId, tabId) {
+        val queue = Looper.myQueue()
+        val idle = MessageQueue.IdleHandler {
+            prepared = true
+            false
+        }
+        if (enabled) queue.addIdleHandler(idle)
+        onPauseOrDispose {
+            queue.removeIdleHandler(idle)
+            prepared = false
+        }
+    }
+    return prepared
+}
+
+@Composable
 fun TabSwitcherOverlay(
-    visible: Boolean,
+    visibility: State<Boolean>,
     progress: Animatable<Float, AnimationVector1D>,
     state: BrowserWorkspaceState,
     actions: BrowserWorkspaceActions,
@@ -170,8 +191,13 @@ fun TabSwitcherOverlay(
     val view = LocalView.current
     val density = LocalDensity.current
     val listMode by state.tabListMode
-
-    var filterMode by remember(visible, state.activeAccount.id) {
+    val visible by visibility
+    val activeTab = state.activeTab
+    val canPrepare = activeTab != null && !activeTab.isLoading && state.isRouteInteractive &&
+        state.fullscreenVideoView == null
+    val prepared = rememberSwitcherPreparation(canPrepare, state.activeAccount.id, activeTab?.id)
+    val backgroundTabId = if (visible) null else activeTab?.id
+    var filterMode by remember(visible, state.activeAccount.id, backgroundTabId) {
         mutableStateOf(
             if (state.activeTab?.isIncognito == true) {
                 TabFilterMode.Incognito
@@ -194,19 +220,20 @@ fun TabSwitcherOverlay(
         onDismiss()
     }
 
-    val normalTabs = remember(visible, state.tabs) {
-        if (!visible) emptyList() else state.tabs.filterNot { it.isIncognito }
+    val tabs = if (visible || prepared) state.tabs else emptyList()
+    val normalTabs = remember(tabs) {
+        tabs.filterNot { it.isIncognito }
     }
-    val incognitoTabs = remember(visible, state.tabs) {
-        if (!visible) emptyList() else state.tabs.filter { it.isIncognito }
+    val incognitoTabs = remember(tabs) {
+        tabs.filter { it.isIncognito }
     }
     val incognito = filterMode == TabFilterMode.Incognito
     val modeTabs = if (incognito) incognitoTabs else normalTabs
-    val groups = remember(visible, modeTabs) {
-        if (!visible) emptyMap() else modeTabs.groupBy { it.group }
+    val groups = remember(modeTabs) {
+        modeTabs.groupBy { it.group }
     }
     val ungrouped = TabGroup(incognito)
-    var selected by remember(visible, state.activeAccount.id, filterMode) {
+    var selected by remember(visible, state.activeAccount.id, backgroundTabId, filterMode) {
         mutableStateOf(state.activeTab?.group)
     }
     val group = selected?.takeIf { it in groups }
@@ -334,39 +361,41 @@ fun TabSwitcherOverlay(
     val gridColumns = tabGridColumnCount(state.isCompactWidth, availableWidth.value)
     val panelHeight = (availableHeight * 0.62f + 52.dp).coerceAtLeast(320.dp).coerceAtMost(availableHeight)
 
-    val gridState = remember(visible, group) {
+    val gridState = remember(state.activeAccount.id, activeTab?.id, group, groupTabs.isEmpty()) {
         LazyGridState(tabSwitcherInitialScrollIndex(groupTabs, state.activeTab?.id, listMode = false))
     }
-    val listState = remember(visible, group) {
+    val listState = remember(state.activeAccount.id, activeTab?.id, group, groupTabs.isEmpty()) {
         LazyListState(tabSwitcherInitialScrollIndex(groupTabs, state.activeTab?.id, listMode = true))
     }
     val groupBarScrollState = rememberLazyListState()
+    val collapsed by remember(visibility, progress) {
+        derivedStateOf { !visibility.value && progress.value <= 0.001f }
+    }
+    LaunchedEffect(collapsed, gridState, listState) {
+        if (!collapsed || groupTabs.isEmpty()) return@LaunchedEffect
+        val activeId = activeTab?.id
+        val gridIndex = tabSwitcherInitialScrollIndex(groupTabs, activeId, listMode = false)
+        val listIndex = tabSwitcherInitialScrollIndex(groupTabs, activeId, listMode = true)
+        if (gridState.layoutInfo.visibleItemsInfo.none { it.index == gridIndex }) gridState.scrollToItem(gridIndex)
+        if (listState.layoutInfo.visibleItemsInfo.none { it.index == listIndex }) listState.scrollToItem(listIndex)
+    }
 
     var sheetRootOrigin by remember { mutableStateOf(Offset.Zero) }
     var listContainerOrigin by remember { mutableStateOf(Offset.Zero) }
     var listViewportSize by remember { mutableStateOf(IntSize.Zero) }
     var groupBarBounds by remember { mutableStateOf(Rect.Zero) }
-    val groupChipBounds = remember { mutableStateMapOf<TabGroup, Rect>() }
+    val groupChipBounds = remember(filterMode, state.activeAccount.id) { mutableStateMapOf<TabGroup, Rect>() }
     val newGroupBounds = remember { mutableStateMapOf<String, Rect>() }
 
-    LaunchedEffect(visible, filterMode, state.activeAccount.id) {
-        if (!visible) {
-            groupChipBounds.clear()
-            newGroupBounds.clear()
-        } else {
-            groupChipBounds.clear()
-        }
-    }
-
-    var draggedTabId by remember(visible, group, filterMode) { mutableStateOf<String?>(null) }
-    var draggedTabSnapshot by remember(visible, group, filterMode) { mutableStateOf<BrowserTabState?>(null) }
+    var draggedTabId by remember(group, filterMode) { mutableStateOf<String?>(null) }
+    var draggedTabSnapshot by remember(group, filterMode) { mutableStateOf<BrowserTabState?>(null) }
     val dragPointerState = remember { mutableStateOf(Offset.Zero) }
     var dragCardSize by remember { mutableStateOf(IntSize.Zero) }
-    var previewOrderIds by remember(visible, group, filterMode) { mutableStateOf<List<String>?>(null) }
-    var dragIntent by remember(visible, group, filterMode) { mutableStateOf<TabDragIntent>(TabDragIntent.None) }
-    var mergePendingTargetId by remember(visible, group, filterMode) { mutableStateOf<String?>(null) }
-    var mergeArmedTargetId by remember(visible, group, filterMode) { mutableStateOf<String?>(null) }
-    var reorderPendingTargetIndex by remember(visible, group, filterMode) { mutableStateOf<Int?>(null) }
+    var previewOrderIds by remember(group, filterMode) { mutableStateOf<List<String>?>(null) }
+    var dragIntent by remember(group, filterMode) { mutableStateOf<TabDragIntent>(TabDragIntent.None) }
+    var mergePendingTargetId by remember(group, filterMode) { mutableStateOf<String?>(null) }
+    var mergeArmedTargetId by remember(group, filterMode) { mutableStateOf<String?>(null) }
+    var reorderPendingTargetIndex by remember(group, filterMode) { mutableStateOf<Int?>(null) }
     var settlingGhost by remember(visible, state.activeAccount.id) { mutableStateOf<SettlingGhost?>(null) }
     var hiddenSettlingTabId by remember(visible, state.activeAccount.id) { mutableStateOf<String?>(null) }
 
@@ -433,7 +462,7 @@ fun TabSwitcherOverlay(
         }
     }
 
-    val groupTargets by remember { derivedStateOf { currentGroupTargets() } }
+    val groupTargets by remember(groupChipBounds) { derivedStateOf { currentGroupTargets() } }
 
     LaunchedEffect(mergePendingTargetId, draggedTabId, motion.systemAnimationsEnabled) {
         val pendingId = mergePendingTargetId ?: return@LaunchedEffect
@@ -533,6 +562,7 @@ fun TabSwitcherOverlay(
     Box(modifier = Modifier.fillMaxSize()) {
         GlassAnchoredOverlay(
             visible = visible,
+            prepareContent = prepared,
             onDismiss = onDismiss,
             origin = origin,
             alignment = Alignment.BottomCenter,
@@ -1084,6 +1114,7 @@ fun TabSwitcherOverlay(
                             gridState = gridState,
                             gridColumns = gridColumns,
                             isDragging = isDragging,
+                            prepareBoth = prepared && !isDragging,
                             modifier = content,
                             cell = cell,
                         )
@@ -1159,6 +1190,7 @@ private fun TabSwitcherLayouts(
     gridState: LazyGridState,
     gridColumns: Int,
     isDragging: Boolean,
+    prepareBoth: Boolean,
     modifier: Modifier,
     cell: @Composable (listMode: Boolean, index: Int, modifier: Modifier) -> Unit,
 ) {
@@ -1203,6 +1235,7 @@ private fun TabSwitcherLayouts(
     ) { children, constraints ->
         val selected = listMode.value
         measuredModes.add(selected)
+        if (prepareBoth) measuredModes.add(!selected)
         val active = children.first { it.layoutId == selected }.measure(constraints)
         val inactive = if (measuredModes.size == 2) {
             children.first { it.layoutId == !selected }.measure(constraints)

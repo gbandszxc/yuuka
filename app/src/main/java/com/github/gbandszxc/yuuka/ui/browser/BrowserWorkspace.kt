@@ -153,7 +153,7 @@ fun BrowserWorkspace(
     var scannedText by remember { mutableStateOf("") }
     var omniboxVisible by remember { mutableStateOf(false) }
     val omniboxProgress = remember { Animatable(0f) }
-    var tabSwitcherVisible by remember { mutableStateOf(false) }
+    val tabSwitcherVisible = remember { mutableStateOf(false) }
     val tabSwitcherProgress = remember { Animatable(0f) }
     var siteVisible by remember(activeTab?.id, activeTab?.url) { mutableStateOf(false) }
     var menuSheetVisible by remember { mutableStateOf(false) }
@@ -241,12 +241,8 @@ fun BrowserWorkspace(
         clearDataVisible ||
         state.pendingLinkContext != null ||
         state.pendingJsDialog != null
-    val anchoredModalOpen = menuSheetVisible ||
-        tabSwitcherVisible ||
-        omniboxVisible ||
-        activeTool != null ||
-        readerVisible
-    val anyModalOpen = dialogModalOpen || anchoredModalOpen
+    fun anyModalOpen() = dialogModalOpen || menuSheetVisible || tabSwitcherVisible.value ||
+        omniboxVisible || activeTool != null || readerVisible
     val chromeModalOpen = dialogModalOpen
 
     BackHandler(
@@ -399,7 +395,7 @@ fun BrowserWorkspace(
                         actions = actions,
                         onOpenTabSwitcher = {
                             actions.onCaptureThumbnail()
-                            tabSwitcherVisible = true
+                            tabSwitcherVisible.value = true
                         },
                         onOpenMenu = {
                             menuSheetVisible = true
@@ -425,7 +421,7 @@ fun BrowserWorkspace(
                         onOpenOmnibox = { omniboxVisible = true },
                         onOpenTabSwitcher = {
                             actions.onCaptureThumbnail()
-                            tabSwitcherVisible = true
+                            tabSwitcherVisible.value = true
                         },
                         onOpenSite = { siteVisible = true },
                         onOpenMenu = {
@@ -437,7 +433,7 @@ fun BrowserWorkspace(
             }
 
             GlassAnchoredReveal(
-                visible = findBarVisible && !isHome && !anyModalOpen,
+                visible = findBarVisible && !isHome && !anyModalOpen(),
                 origin = TransformOrigin(0.5f, 0f),
                 slideOffsetRatioY = -0.35f,
                 collapsedScale = 0.92f,
@@ -482,11 +478,11 @@ fun BrowserWorkspace(
         )
 
         TabSwitcherOverlay(
-            visible = tabSwitcherVisible,
+            visibility = tabSwitcherVisible,
             progress = tabSwitcherProgress,
             state = state,
             actions = actions,
-            onDismiss = { tabSwitcherVisible = false },
+            onDismiss = { tabSwitcherVisible.value = false },
         )
 
         BrowserMenuSheet(
@@ -705,8 +701,8 @@ fun BrowserWorkspace(
 
         val translateState = state.tabTranslateState
         GlassAnchoredReveal(
-            visible = !isHome && !anyModalOpen && !findBarVisible && !elementPickerActive &&
-                (translateState?.isTranslating == true || showTranslateDoneFlash),
+            visible = !isHome && !findBarVisible && !elementPickerActive &&
+                (translateState?.isTranslating == true || showTranslateDoneFlash) && !anyModalOpen(),
             origin = TransformOrigin(0.5f, 0f),
             slideOffsetRatioY = -0.35f,
             collapsedScale = 0.9f,
@@ -795,8 +791,8 @@ fun BrowserWorkspace(
         }
 
         AiUserscriptPreviewBubble(
-            visible = !isHome && !anyModalOpen && !findBarVisible && !elementPickerActive &&
-                state.tabAiUserscriptState?.previewActive == true,
+            visible = !isHome && !findBarVisible && !elementPickerActive &&
+                state.tabAiUserscriptState?.previewActive == true && !anyModalOpen(),
             topClearance = webTopClearance,
             bottomClearance = webBottomClearance,
             onExpand = { activeTool = BrowserTool.AiUserscript() },
