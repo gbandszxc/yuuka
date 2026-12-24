@@ -1,37 +1,174 @@
 package com.github.gbandszxc.yuuka.ai.userscript
 
+import com.github.gbandszxc.yuuka.ai.AgentImageAttachment
+import com.github.gbandszxc.yuuka.ai.AgentMessage
 import com.github.gbandszxc.yuuka.ai.AiUsage
 import com.github.gbandszxc.yuuka.userscript.UserscriptMetadata
 import com.github.gbandszxc.yuuka.userscript.UserscriptMetadataParser
 
-enum class AiUserscriptMode(val wireId: String) {
-    Create("create"),
-    Repair("repair"),
-}
-
-data class GeneratedUserscriptDraft(
+data class UserscriptDraftState(
     val sourceCode: String,
     val metadata: UserscriptMetadata,
-    val summary: String,
+    val summary: String = "",
     val replacingScriptId: String? = null,
+    val verified: Boolean = false,
+    val verifyReport: String? = null,
+    val installedVersionLabel: String? = null,
 )
+
+data class UserscriptChatSessionState(
+    val tabId: String,
+    val sessionId: String,
+    val messages: List<AgentMessage> = emptyList(),
+    val running: Boolean = false,
+    val attachedElementLabel: String? = null,
+    val attachedElementSelector: String? = null,
+    val pendingImages: List<AgentImageAttachment> = emptyList(),
+    val targetRepairScriptId: String? = null,
+    val targetRepairScriptName: String? = null,
+    val lastInjectedRepairScriptId: String? = null,
+    val draft: UserscriptDraftState? = null,
+    val editableCode: String = "",
+    val totalUsage: AiUsage = AiUsage(),
+    val lastPageUrl: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = createdAt,
+    val title: String = "",
+) {
+    val displayTitle: String
+        get() = title.ifBlank {
+            messages.firstOrNull { it is AgentMessage.User }
+                ?.let { (it as AgentMessage.User).text.trim().lineSequence().firstOrNull().orEmpty() }
+                .orEmpty()
+        }
+
+    val turnCount: Int
+        get() = messages.count { it is AgentMessage.User }
+}
 
 data class TabUserscriptAiState(
     val tabId: String,
-    val url: String = "",
-    val mode: AiUserscriptMode = AiUserscriptMode.Create,
-    val prompt: String = "",
-    val selectedRepairScriptId: String? = null,
-    val isRunning: Boolean = false,
-    val statusMessage: String = "",
-    val draft: GeneratedUserscriptDraft? = null,
-    val editableCode: String = "",
-    val previewed: Boolean = false,
-    val previewResult: String? = null,
-    val installedMessage: String? = null,
-    val error: String? = null,
-    val usage: AiUsage? = null,
-)
+    val activeSessionId: String,
+    val sessions: List<UserscriptChatSessionState>,
+    val previewActive: Boolean = false,
+    val previewSessionId: String? = null,
+    val previewScriptName: String? = null,
+    val previewError: String? = null,
+) {
+    val activeSession: UserscriptChatSessionState
+        get() = sessions.firstOrNull { it.sessionId == activeSessionId } ?: sessions.last()
+
+    val historySessions: List<UserscriptChatSessionState>
+        get() = sessions.filter { it.messages.isNotEmpty() || it.draft != null }
+            .sortedByDescending { it.updatedAt }
+
+    val hasOtherSavedSessions: Boolean
+        get() = historySessions.any { it.sessionId != activeSession.sessionId }
+
+    fun finalizeSessionStopped(sessionId: String): TabUserscriptAiState =
+        updateSession(sessionId) { session ->
+            val settled = session.messages.map { msg ->
+                if (msg is AgentMessage.Assistant && msg.isStreaming) msg.copy(isStreaming = false) else msg
+            }
+            session.copy(running = false, messages = settled)
+        }
+
+    fun evictedSessionIdsForNewSession(): List<String> {
+        val current = activeSession
+        if (current.messages.isEmpty() && !current.running && current.pendingImages.isEmpty() && current.draft == null) {
+            return emptyList()
+        }
+        val kept = sessions.filter {
+            it.sessionId == current.sessionId || it.messages.isNotEmpty() || it.draft != null
+        }
+        if (kept.size < MAX_SESSIONS_PER_TAB) return emptyList()
+        val evictCount = kept.size - MAX_SESSIONS_PER_TAB + 1
+        return kept.sortedBy { it.updatedAt }.take(evictCount).map { it.sessionId }
+    }
+
+    fun startNewSession(newSessionId: String, now: Long): TabUserscriptAiState {
+        val current = activeSession
+        if (current.messages.isEmpty() && !current.running && current.pendingImages.isEmpty() && current.draft == null) {
+            return this
+        }
+        val stopped = finalizeSessionStopped(current.sessionId)
+        val kept = stopped.sessions.filter {
+            it.sessionId == current.sessionId || it.messages.isNotEmpty() || it.draft != null
+        }
+        val trimmed = if (kept.size >= MAX_SESSIONS_PER_TAB) {
+            val evictCount = kept.size - MAX_SESSIONS_PER_TAB + 1
+            val toEvict = kept.sortedBy { it.updatedAt }.take(evictCount).mapTo(HashSet()) { it.sessionId }
+            kept.filterNot { it.sessionId in toEvict }
+        } else {
+            kept
+        }
+        val fresh = UserscriptChatSessionState(
+            tabId = tabId,
+            sessionId = newSessionId,
+            createdAt = now,
+            updatedAt = now,
+        )
+        return copy(activeSessionId = newSessionId, sessions = trimmed + fresh)
+    }
+
+    fun selectSession(targetSessionId: String): TabUserscriptAiState {
+        if (sessions.none { it.sessionId == targetSessionId }) return this
+        val kept = sessions.filter {
+            it.sessionId == targetSessionId || it.messages.isNotEmpty() || it.running || it.draft != null
+        }
+        return copy(activeSessionId = targetSessionId, sessions = kept)
+    }
+
+    fun deleteSession(targetSessionId: String, fallbackSessionId: String, now: Long): TabUserscriptAiState? {
+        val remaining = sessions.filterNot { it.sessionId == targetSessionId }
+        if (remaining.isEmpty()) return null
+        val clearPreview = previewSessionId == targetSessionId
+        val nextActiveId = if (activeSessionId == targetSessionId) {
+            remaining.maxByOrNull { it.updatedAt }?.sessionId ?: fallbackSessionId
+        } else {
+            activeSessionId
+        }
+        return copy(
+            activeSessionId = nextActiveId,
+            sessions = remaining,
+            previewActive = if (clearPreview) false else previewActive,
+            previewSessionId = if (clearPreview) null else previewSessionId,
+            previewScriptName = if (clearPreview) null else previewScriptName,
+            previewError = if (clearPreview) null else previewError,
+        )
+    }
+
+    fun updateSession(
+        sessionId: String,
+        transform: (UserscriptChatSessionState) -> UserscriptChatSessionState,
+    ): TabUserscriptAiState {
+        val index = sessions.indexOfFirst { it.sessionId == sessionId }
+        if (index < 0) return this
+        val updated = transform(sessions[index])
+        if (updated === sessions[index]) return this
+        val next = sessions.toMutableList()
+        next[index] = updated
+        return copy(sessions = next)
+    }
+
+    companion object {
+        const val MAX_SESSIONS_PER_TAB = 20
+
+        fun initial(tabId: String, sessionId: String, now: Long = System.currentTimeMillis()): TabUserscriptAiState {
+            val session = UserscriptChatSessionState(
+                tabId = tabId,
+                sessionId = sessionId,
+                createdAt = now,
+                updatedAt = now,
+            )
+            return TabUserscriptAiState(
+                tabId = tabId,
+                activeSessionId = sessionId,
+                sessions = listOf(session),
+            )
+        }
+    }
+}
 
 object UserscriptCodeExtractor {
     private val THINK_BLOCK_REGEX = Regex("(?is)<think>.*?</think>")
@@ -77,8 +214,11 @@ object UserscriptCodeExtractor {
         return collapsed.take(SUMMARY_MAX_CHARS - 1).trimEnd() + "…"
     }
 
+    fun extractBodyForPreview(sourceCode: String): String =
+        extractBodyAfterHeader(sourceCode).trim()
+
     fun stripMetadataForPreview(sourceCode: String): String {
-        val body = extractBodyAfterHeader(sourceCode).trim()
+        val body = extractBodyForPreview(sourceCode)
         if (body.isEmpty()) return ""
         return "(function() {\n$body\n})()"
     }

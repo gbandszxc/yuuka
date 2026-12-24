@@ -18,7 +18,6 @@ import com.github.gbandszxc.yuuka.ai.translate.TranslateDisplayMode
 import com.github.gbandszxc.yuuka.ai.translate.TranslateScope
 import com.github.gbandszxc.yuuka.ai.translate.TranslateStylePreset
 import com.github.gbandszxc.yuuka.ai.translate.TranslateTargetLang
-import com.github.gbandszxc.yuuka.ai.userscript.AiUserscriptMode
 import com.github.gbandszxc.yuuka.ai.userscript.TabUserscriptAiState
 import com.github.gbandszxc.yuuka.browser.BrowserTabState
 import com.github.gbandszxc.yuuka.browser.DevToolsNetworkEntry
@@ -210,16 +209,24 @@ class BrowserWorkspaceActions(
     val onAutofillToggleProposal: (String) -> Unit = {},
     val onAutofillUpdateProposal: (String, String) -> Unit = { _, _ -> },
     val onAutofillApplySelected: () -> Unit = {},
-    val onAiUserscriptMode: (AiUserscriptMode) -> Unit = {},
-    val onAiUserscriptPrompt: (String) -> Unit = {},
-    val onAiUserscriptSelectRepair: (String?) -> Unit = {},
+    val onAiUserscriptSendMessage: (String) -> Unit = {},
+    val onAiUserscriptCancel: () -> Unit = {},
+    val onAiUserscriptSelectRepair: (String?, String?) -> Unit = { _, _ -> },
     val onAiUserscriptOpenForRepair: (String) -> Unit = {},
     val onAiUserscriptEditableCode: (String) -> Unit = {},
-    val onAiUserscriptGenerate: () -> Unit = {},
-    val onAiUserscriptCancel: () -> Unit = {},
-    val onAiUserscriptPreview: () -> Unit = {},
+    val onAiUserscriptStartPreview: (onSuccess: () -> Unit) -> Unit = {},
+    val onAiUserscriptRevertPreview: () -> Unit = {},
     val onAiUserscriptInstall: () -> Unit = {},
     val onAiUserscriptClearDraft: () -> Unit = {},
+    val onAiUserscriptAttachElement: (label: String, selector: String) -> Unit = { _, _ -> },
+    val onAiUserscriptClearAttachedElement: () -> Unit = {},
+    val onAiUserscriptAttachImage: (android.graphics.Bitmap) -> Unit = {},
+    val onAiUserscriptAttachScreenshot: () -> Unit = {},
+    val onAiUserscriptRemovePendingImage: (String) -> Unit = {},
+    val onAiUserscriptNewSession: () -> Unit = {},
+    val onAiUserscriptSelectSession: (String) -> Unit = {},
+    val onAiUserscriptDeleteSession: (String) -> Unit = {},
+    val onAiUserscriptSelectModel: (profileId: String, model: String) -> Unit = { _, _ -> },
     val onConsumePendingBrowserTool: (Long) -> Unit = {},
     val onOpenUrlInNewTab: (String) -> Unit = {},
     val onDownloadMedia: (url: String, title: String) -> Unit,

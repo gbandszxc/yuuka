@@ -14,6 +14,9 @@ import com.github.gbandszxc.yuuka.data.net.SharedHttp.readBodyBytesCapped
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import com.github.gbandszxc.yuuka.ai.userscript.UserscriptCodeExtractor
+import com.github.gbandszxc.yuuka.ai.userscript.UserscriptPreviewJs
+import com.github.gbandszxc.yuuka.userscript.UserscriptMetadata
 import com.github.gbandszxc.yuuka.userscript.greasyForkPageRegex
 import android.os.Bundle
 import android.os.Handler
@@ -920,6 +923,104 @@ class BrowserTabManager(
                 ?: JSONObject().put("ok", false).put("value", "Evaluation timed out after ${safeTimeout}ms").toString()
         } finally {
             pendingAiEvals.remove(token)
+        }
+    }
+
+    suspend fun runUserscriptPreview(
+        tabId: String,
+        metadata: UserscriptMetadata,
+        sourceCode: String,
+        verifyJs: String? = null,
+        timeoutMs: Long = 8_000L,
+    ): String {
+        val body = UserscriptCodeExtractor.extractBodyForPreview(sourceCode)
+        if (body.isBlank()) {
+            return JSONObject().put("ok", false).put("error", "Userscript body is empty").toString()
+        }
+        val safeTimeout = timeoutMs.coerceIn(500L, 20_000L)
+        val token = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<String>()
+        pendingAiEvals[token] = deferred
+        val startedAtMs = System.currentTimeMillis()
+        try {
+            val initError = withContext(Dispatchers.Main.immediate) {
+                val wv = liveWebViews[tabId]?.webView ?: return@withContext "No active WebView"
+                suspend fun evalRaw(js: String): String? = suspendCancellableCoroutine { cont ->
+                    wv.evaluateJavascript(js) { raw ->
+                        if (cont.isActive) cont.resume(raw)
+                    }
+                }
+                evalRaw(
+                    """
+                    (function() {
+                        if (!window.__yuukaDevToolsAi || !window.__yuukaDevToolsNet) {
+                            ${pluginHost.buildDevToolsDocumentStartJs()}
+                        }
+                        ${UserscriptPreviewJs.RUNTIME_INIT_JS}
+                        if (window.__yuukaUserscriptPreview) {
+                            window.__yuukaUserscriptPreview._pendingFn = null;
+                            window.__yuukaUserscriptPreview._verifyFn = null;
+                        }
+                        return true;
+                    })()
+                    """.trimIndent(),
+                )
+                val regStatus = evalRaw(UserscriptPreviewJs.buildRegisterScriptFnJs(body))
+                if (regStatus?.trim()?.removeSurrounding("\"") != "registered") {
+                    val recentErr = _devtoolsLogs.value
+                        .lastOrNull {
+                            it.tabId == tabId &&
+                                it.level.equals("error", ignoreCase = true) &&
+                                it.timestampMs >= startedAtMs - 100L
+                        }
+                        ?.message
+                        ?.takeIf { it.isNotBlank() }
+                    return@withContext recentErr ?: "SyntaxError in userscript body"
+                }
+                val cleanVerify = verifyJs?.trim().orEmpty()
+                if (cleanVerify.isNotEmpty()) {
+                    val exprStatus = evalRaw(UserscriptPreviewJs.buildRegisterVerifyFnJs(cleanVerify, asExpression = true))
+                    if (exprStatus?.trim()?.removeSurrounding("\"") != "registered") {
+                        evalRaw(UserscriptPreviewJs.buildRegisterVerifyFnJs(cleanVerify, asExpression = false))
+                    }
+                }
+                val metaJson = JSONObject()
+                    .put("name", metadata.name)
+                    .put("namespace", metadata.namespace)
+                    .put("version", metadata.version)
+                    .put("matches", org.json.JSONArray(metadata.matches))
+                    .put("grants", org.json.JSONArray(metadata.grants))
+                    .toString()
+                val scheduled = evalRaw(UserscriptPreviewJs.buildRunPendingJs(token, metaJson, safeTimeout))
+                if (scheduled?.trim()?.removeSurrounding("\"") != "scheduled") {
+                    return@withContext "Unable to start userscript preview runtime"
+                }
+                null
+            }
+            if (initError != null) {
+                return JSONObject().put("ok", false).put("error", initError).toString()
+            }
+            return withTimeoutOrNull(safeTimeout + 2_000L) { deferred.await() }
+                ?: JSONObject().put("ok", false).put("error", "Preview timed out after ${safeTimeout}ms").toString()
+        } finally {
+            pendingAiEvals.remove(token)
+        }
+    }
+
+    suspend fun revertUserscriptPreview(tabId: String): String = withContext(Dispatchers.Main.immediate) {
+        val wv = liveWebViews[tabId]?.webView
+            ?: return@withContext JSONObject().put("reverted", false).toString()
+        suspendCancellableCoroutine { cont ->
+            wv.evaluateJavascript(UserscriptPreviewJs.REVERT_JS) { raw ->
+                val decoded = runCatching {
+                    when (val token = JSONTokener(raw.orEmpty()).nextValue()) {
+                        is String -> token
+                        is JSONObject -> token.toString()
+                        else -> JSONObject().put("reverted", false).toString()
+                    }
+                }.getOrDefault(JSONObject().put("reverted", false).toString())
+                if (cont.isActive) cont.resume(decoded)
+            }
         }
     }
 

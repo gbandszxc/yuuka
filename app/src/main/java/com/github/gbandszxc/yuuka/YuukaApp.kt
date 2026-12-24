@@ -400,6 +400,9 @@ class YuukaApp : Application() {
                 if (::pageSummaryController.isInitialized) {
                     pageSummaryController.onTabUrlChanged(tabId, url)
                 }
+                if (::aiUserscriptAgent.isInitialized) {
+                    aiUserscriptAgent.onTabPageStarted(tabId, url)
+                }
             }
 
             override fun onRequestDownload(
@@ -547,6 +550,7 @@ class YuukaApp : Application() {
             scope = appScope,
             aiConfigs = repository.aiConfigs,
             llmClient = aiLlmClient,
+            imageStore = sessionImageStore,
             repository = repository,
             tabManager = tabManager,
             pluginHost = pluginHost,

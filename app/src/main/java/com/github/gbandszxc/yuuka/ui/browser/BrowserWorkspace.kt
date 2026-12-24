@@ -171,7 +171,7 @@ fun BrowserWorkspace(
     val autofillProgress = remember { Animatable(0f) }
     val aiUserscriptProgress = remember { Animatable(0f) }
     var elementPickerActive by remember { mutableStateOf(false) }
-    var pickerReturnPanel by remember { mutableStateOf(DevToolsPanel.Elements) }
+    var pickerReturnTool by remember { mutableStateOf<BrowserTool>(BrowserTool.DevTools(DevToolsPanel.Elements)) }
     var pickedElementJson by remember { mutableStateOf<String?>(null) }
     var clearDataVisible by remember { mutableStateOf(false) }
     var lastTranslatePhase by remember(activeTab?.id) { mutableStateOf(state.tabTranslateState?.phase) }
@@ -213,9 +213,16 @@ fun BrowserWorkspace(
         val picked = state.pickedElement ?: return@LaunchedEffect
         if (picked.tabId == activeTab?.id) {
             elementPickerActive = false
-            pickedElementJson = picked.payloadJson
             actions.onConsumePickedElement()
-            activeTool = BrowserTool.DevTools(pickerReturnPanel)
+            val target = pickerReturnTool
+            if (target is BrowserTool.AiUserscript) {
+                parsePickedElementRef(picked.payloadJson)?.let { (label, selector) ->
+                    actions.onAiUserscriptAttachElement(label, selector)
+                }
+            } else {
+                pickedElementJson = picked.payloadJson
+            }
+            activeTool = target
         }
     }
 
@@ -528,7 +535,7 @@ fun BrowserWorkspace(
             pickedElementJson = pickedElementJson,
             onClearPickedElementJson = { pickedElementJson = null },
             onStartElementPickerFor = { targetPanel ->
-                pickerReturnPanel = targetPanel
+                pickerReturnTool = BrowserTool.DevTools(targetPanel)
                 activeTool = null
                 elementPickerActive = true
                 actions.onStartElementPicker()
@@ -625,16 +632,35 @@ fun BrowserWorkspace(
             aiConfigState = state.aiConfigState,
             tabState = state.tabAiUserscriptState,
             installedScripts = state.installedUserscripts,
-            onModeChange = actions.onAiUserscriptMode,
-            onPromptChange = actions.onAiUserscriptPrompt,
+            onSendMessage = actions.onAiUserscriptSendMessage,
+            onCancel = actions.onAiUserscriptCancel,
             onSelectRepairScript = actions.onAiUserscriptSelectRepair,
             onEditableCodeChange = actions.onAiUserscriptEditableCode,
-            onGenerate = actions.onAiUserscriptGenerate,
-            onCancel = actions.onAiUserscriptCancel,
-            onPreview = actions.onAiUserscriptPreview,
+            onStartPreview = { actions.onAiUserscriptStartPreview { activeTool = null } },
+            onRevertPreview = actions.onAiUserscriptRevertPreview,
             onInstall = actions.onAiUserscriptInstall,
             onClearDraft = actions.onAiUserscriptClearDraft,
+            onClearAttachedElement = actions.onAiUserscriptClearAttachedElement,
+            onAttachImage = actions.onAiUserscriptAttachImage,
+            onAttachScreenshot = actions.onAiUserscriptAttachScreenshot,
+            onRemovePendingImage = actions.onAiUserscriptRemovePendingImage,
+            onStartElementPicker = {
+                pickerReturnTool = BrowserTool.AiUserscript()
+                activeTool = null
+                elementPickerActive = true
+                actions.onStartElementPicker()
+            },
+            onNewSession = actions.onAiUserscriptNewSession,
+            onSelectSession = actions.onAiUserscriptSelectSession,
+            onDeleteSession = actions.onAiUserscriptDeleteSession,
+            onSelectModel = actions.onAiUserscriptSelectModel,
+            onFetchModels = actions.onFetchAiModels,
             onOpenAiModels = { actions.onOpenRoute(AppRoute.AiModels) },
+            onOpenUrl = { url ->
+                activeTool = null
+                actions.onOpenUrlInNewTab(url)
+            },
+            onShowToast = actions.onShowToast,
             onDismiss = { activeTool = null },
         )
 

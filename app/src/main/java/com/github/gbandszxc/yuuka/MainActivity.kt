@@ -46,6 +46,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.github.gbandszxc.yuuka.ai.AiModelRole
+import com.github.gbandszxc.yuuka.ai.AiRoleBinding
 import com.github.gbandszxc.yuuka.browser.WebViewInspector
 import com.github.gbandszxc.yuuka.data.db.AccountIds
 import com.github.gbandszxc.yuuka.data.repository.ThemeMode
@@ -867,14 +869,16 @@ private fun YuukaRootHost(
                     onAutofillApplySelected = {
                         app.tabManager.activeTab?.id?.let { app.smartAutofillController.applySelected(it) }
                     },
-                    onAiUserscriptMode = { mode ->
-                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.setMode(it, mode) }
+                    onAiUserscriptSendMessage = { text ->
+                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.sendMessage(it, text) }
                     },
-                    onAiUserscriptPrompt = { prompt ->
-                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.setPrompt(it, prompt) }
+                    onAiUserscriptCancel = {
+                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.cancelRun(it) }
                     },
-                    onAiUserscriptSelectRepair = { scriptId ->
-                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.selectRepairScript(it, scriptId) }
+                    onAiUserscriptSelectRepair = { scriptId, scriptName ->
+                        app.tabManager.activeTab?.id?.let {
+                            app.aiUserscriptAgent.selectRepairScript(it, scriptId, scriptName)
+                        }
                     },
                     onAiUserscriptOpenForRepair = { scriptId ->
                         app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.openForRepair(it, scriptId) }
@@ -882,20 +886,73 @@ private fun YuukaRootHost(
                     onAiUserscriptEditableCode = { code ->
                         app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.updateEditableCode(it, code) }
                     },
-                    onAiUserscriptGenerate = {
-                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.generate(it) }
+                    onAiUserscriptStartPreview = { onSuccess ->
+                        app.tabManager.activeTab?.id?.let {
+                            app.aiUserscriptAgent.startUserPreview(it, onSuccess)
+                        }
                     },
-                    onAiUserscriptCancel = {
-                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.cancel(it) }
-                    },
-                    onAiUserscriptPreview = {
-                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.previewOnPage(it) }
+                    onAiUserscriptRevertPreview = {
+                        app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.revertUserPreview(it) }
                     },
                     onAiUserscriptInstall = {
                         app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.installDraft(it) }
                     },
                     onAiUserscriptClearDraft = {
                         app.tabManager.activeTab?.id?.let { app.aiUserscriptAgent.clearDraft(it) }
+                    },
+                    onAiUserscriptAttachElement = { label, selector ->
+                        app.tabManager.activeTab?.id?.let {
+                            app.aiUserscriptAgent.attachPickedElement(it, label, selector)
+                        }
+                    },
+                    onAiUserscriptClearAttachedElement = {
+                        app.tabManager.activeTab?.id?.let {
+                            app.aiUserscriptAgent.clearAttachedElement(it)
+                        }
+                    },
+                    onAiUserscriptAttachImage = { bitmap ->
+                        app.tabManager.activeTab?.id?.let {
+                            app.aiUserscriptAgent.attachUserImage(it, bitmap)
+                        }
+                    },
+                    onAiUserscriptAttachScreenshot = {
+                        app.tabManager.activeTab?.id?.let {
+                            app.aiUserscriptAgent.attachPageScreenshot(it)
+                        }
+                    },
+                    onAiUserscriptRemovePendingImage = { imageId ->
+                        app.tabManager.activeTab?.id?.let {
+                            app.aiUserscriptAgent.removePendingImage(it, imageId)
+                        }
+                    },
+                    onAiUserscriptNewSession = {
+                        app.tabManager.activeTab?.id?.let {
+                            app.aiUserscriptAgent.startNewSession(it)
+                        }
+                    },
+                    onAiUserscriptSelectSession = { sessionId ->
+                        app.tabManager.activeTab?.id?.let {
+                            app.aiUserscriptAgent.selectSession(it, sessionId)
+                        }
+                    },
+                    onAiUserscriptDeleteSession = { sessionId ->
+                        app.tabManager.activeTab?.id?.let {
+                            app.aiUserscriptAgent.deleteSession(it, sessionId)
+                        }
+                    },
+                    onAiUserscriptSelectModel = { profileId, model ->
+                        scope.launch {
+                            val result = if (app.repository.aiConfigs.states.value.smartBinding != null) {
+                                app.repository.aiConfigs.selectRoleBinding(
+                                    activeAccount.id,
+                                    AiModelRole.Smart,
+                                    AiRoleBinding(profileId, model),
+                                )
+                            } else {
+                                app.repository.aiConfigs.updateModel(activeAccount.id, profileId, model, selectActive = true)
+                            }
+                            if (!result.success && result.message.isNotBlank()) app.showToast(result.message)
+                        }
                     },
                     onConsumePendingBrowserTool = { token ->
                         if (pendingBrowserTool?.first == token) pendingBrowserTool = null
