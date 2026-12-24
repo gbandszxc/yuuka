@@ -17,6 +17,8 @@ import androidx.work.await
 import com.github.gbandszxc.yuuka.ai.DevToolsAgentController
 import com.github.gbandszxc.yuuka.ai.OkHttpAiLlmClient
 import com.github.gbandszxc.yuuka.ai.SessionImageStore
+import com.github.gbandszxc.yuuka.ai.WebPageBridge
+import com.github.gbandszxc.yuuka.ai.browserTabPageBridge
 import java.io.File
 import com.github.gbandszxc.yuuka.ai.autofill.SmartAutofillController
 import com.github.gbandszxc.yuuka.ai.summary.PageSummaryController
@@ -508,6 +510,15 @@ class YuukaApp : Application() {
             userscriptBridge = webViewUserscriptBridge,
             initialAccountId = AccountIds.DEFAULT,
         )
+        val matchedUserscriptNamesProvider: (String) -> List<String> = { url ->
+            val locale = AppLocale.userscriptLocaleTag(AppLocale.activeLocale(this@YuukaApp))
+            enabledUserscriptsCache
+                .filter { UserscriptUrlMatcher.matches(it.metadata, url) }
+                .map { it.metadata.displayName(locale) }
+        }
+        val pageBridgeFactory: (String) -> WebPageBridge = { tabId ->
+            browserTabPageBridge(tabId, tabManager, pluginHost, matchedUserscriptNamesProvider)
+        }
         sessionImageStore = SessionImageStore(File(cacheDir, "ai_session_images")).apply {
             clearAll()
         }
@@ -515,14 +526,7 @@ class YuukaApp : Application() {
             scope = appScope,
             aiConfigs = repository.aiConfigs,
             llmClient = aiLlmClient,
-            tabManager = tabManager,
-            pluginHost = pluginHost,
-            matchedUserscriptNamesProvider = { url ->
-                val locale = AppLocale.userscriptLocaleTag(AppLocale.activeLocale(this@YuukaApp))
-                enabledUserscriptsCache
-                    .filter { UserscriptUrlMatcher.matches(it.metadata, url) }
-                    .map { it.metadata.displayName(locale) }
-            },
+            bridgeFactory = pageBridgeFactory,
             imageStore = sessionImageStore,
         )
         pageTranslateController = PageTranslateController(
@@ -551,16 +555,9 @@ class YuukaApp : Application() {
             aiConfigs = repository.aiConfigs,
             llmClient = aiLlmClient,
             imageStore = sessionImageStore,
+            bridgeFactory = pageBridgeFactory,
             repository = repository,
-            tabManager = tabManager,
-            pluginHost = pluginHost,
             userscriptInstaller = userscriptInstaller,
-            matchedUserscriptNamesProvider = { url ->
-                val locale = AppLocale.userscriptLocaleTag(AppLocale.activeLocale(this@YuukaApp))
-                enabledUserscriptsCache
-                    .filter { UserscriptUrlMatcher.matches(it.metadata, url) }
-                    .map { it.metadata.displayName(locale) }
-            },
         )
         appScope.launch(Dispatchers.Main) {
             repository.notificationAccess.collect {

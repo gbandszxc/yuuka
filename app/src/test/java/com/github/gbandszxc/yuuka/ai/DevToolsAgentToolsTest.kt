@@ -224,7 +224,7 @@ class DevToolsAgentToolsTest {
         error("Missing key $key")
     }
 
-    private class FakeBridge : DevToolsPageBridge {
+    private class FakeBridge : WebPageBridge {
         override val tabId: String = "t1"
         var jsHandler: (String) -> String? = { null }
         var lastEvalTimeout: Long = 0L

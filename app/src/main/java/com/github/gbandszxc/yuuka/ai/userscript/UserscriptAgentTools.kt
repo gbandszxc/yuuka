@@ -1,12 +1,14 @@
 package com.github.gbandszxc.yuuka.ai.userscript
 
 import com.github.gbandszxc.yuuka.ai.AgentToolExecutor
+import com.github.gbandszxc.yuuka.ai.CompositeToolExecutor
 import com.github.gbandszxc.yuuka.ai.DevToolsAgentTools
-import com.github.gbandszxc.yuuka.ai.DevToolsPageBridge
+import com.github.gbandszxc.yuuka.ai.FilteredToolExecutor
 import com.github.gbandszxc.yuuka.ai.SessionImageStore
 import com.github.gbandszxc.yuuka.ai.ToolCall
 import com.github.gbandszxc.yuuka.ai.ToolExecutionResult
 import com.github.gbandszxc.yuuka.ai.ToolSpec
+import com.github.gbandszxc.yuuka.ai.WebPageBridge
 import com.github.gbandszxc.yuuka.userscript.InstalledUserscript
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,110 +37,63 @@ object UserscriptAgentPrompts {
     }
 }
 
-internal class UserscriptAgentTools(
-    private val bridge: DevToolsPageBridge,
-    private val visionEnabled: Boolean,
-    private val imageStore: SessionImageStore,
-    private val sessionKey: String,
+internal class UserscriptSandboxTools(
+    private val bridge: WebPageBridge,
     private val repairingScript: InstalledUserscript?,
     private val onTrialRan: () -> Unit,
     private val onDraftTested: (draft: UserscriptDraftState, passed: Boolean, reportSummary: String?) -> Unit,
 ) : AgentToolExecutor {
-    private val delegate = DevToolsAgentTools(
-        bridge = bridge,
-        visionEnabled = visionEnabled,
-        imageStore = imageStore,
-        sessionKey = sessionKey,
+    override val specs: List<ToolSpec> = listOf(
+        ToolSpec(
+            name = "test_userscript",
+            description = "Validate and execute a complete // ==UserScript== script in a reversible GM_* sandbox on the live page, optionally running verify_js to confirm the expected effect.",
+            parametersSchema = JSONObject()
+                .put("type", "object")
+                .put(
+                    "properties",
+                    JSONObject()
+                        .put(
+                            "source_code",
+                            JSONObject()
+                                .put("type", "string")
+                                .put("description", "Complete Tampermonkey script including // ==UserScript== header."),
+                        )
+                        .put(
+                            "verify_js",
+                            JSONObject()
+                                .put("type", "string")
+                                .put("description", "Optional JS expression or block using $0, $, $$ to assert/report the resulting page state."),
+                        )
+                        .put(
+                            "summary",
+                            JSONObject()
+                                .put("type", "string")
+                                .put("description", "Short 1-sentence summary of what the script does."),
+                        ),
+                )
+                .put("required", JSONArray().put("source_code")),
+        ),
+        ToolSpec(
+            name = "revert_userscript_preview",
+            description = "Revert any active trial changes made by test_userscript back to the original page state.",
+            parametersSchema = JSONObject()
+                .put("type", "object")
+                .put("properties", JSONObject())
+                .put("additionalProperties", false),
+        ),
     )
-
-    private val allowedDelegateNames: Set<String> = buildSet {
-        add("get_page_state")
-        add("query_dom")
-        add("read_content")
-        add("get_console_logs")
-        add("highlight_element")
-        if (visionEnabled) {
-            add("capture_page_screenshot")
-            add("inspect_page_image")
-        }
-    }
-
-    override val specs: List<ToolSpec> = buildList {
-        addAll(delegate.specs.filter { it.name in allowedDelegateNames })
-        add(
-            ToolSpec(
-                name = "test_userscript",
-                description = "Validate and execute a complete // ==UserScript== script in a reversible GM_* sandbox on the live page, optionally running verify_js to confirm the expected effect.",
-                parametersSchema = JSONObject()
-                    .put("type", "object")
-                    .put(
-                        "properties",
-                        JSONObject()
-                            .put(
-                                "source_code",
-                                JSONObject()
-                                    .put("type", "string")
-                                    .put("description", "Complete Tampermonkey script including // ==UserScript== header."),
-                            )
-                            .put(
-                                "verify_js",
-                                JSONObject()
-                                    .put("type", "string")
-                                    .put("description", "Optional JS expression or block using $0, $, $$ to assert/report the resulting page state."),
-                            )
-                            .put(
-                                "summary",
-                                JSONObject()
-                                    .put("type", "string")
-                                    .put("description", "Short 1-sentence summary of what the script does."),
-                            ),
-                    )
-                    .put("required", JSONArray().put("source_code")),
-            ),
-        )
-        add(
-            ToolSpec(
-                name = "revert_userscript_preview",
-                description = "Revert any active trial changes made by test_userscript back to the original page state.",
-                parametersSchema = JSONObject()
-                    .put("type", "object")
-                    .put("properties", JSONObject())
-                    .put("additionalProperties", false),
-            ),
-        )
-    }
-
-    suspend fun buildUserContextHeader(
-        previousUrl: String,
-        attachedSelector: String?,
-        injectRepairScript: InstalledUserscript?,
-    ): Pair<String, String> {
-        val (baseHeader, currentUrl) = delegate.buildUserContextHeader(previousUrl, attachedSelector)
-        if (injectRepairScript == null) return baseHeader to currentUrl
-        val repairedBlock = buildString {
-            appendLine(baseHeader)
-            appendLine()
-            appendLine("[Repair Target Script]")
-            appendLine("@name: ${injectRepairScript.metadata.name}")
-            appendLine("@namespace: ${injectRepairScript.metadata.namespace}")
-            appendLine("@version: ${injectRepairScript.metadata.version}")
-            appendLine("@match: ${injectRepairScript.metadata.matches.joinToString(", ")}")
-            appendLine("@run-at: ${injectRepairScript.metadata.runAt.wire}")
-            appendLine("```javascript")
-            appendLine(injectRepairScript.sourceCode.trimEnd())
-            append("```")
-        }
-        return repairedBlock to currentUrl
-    }
 
     override suspend fun execute(call: ToolCall): ToolExecutionResult {
         val startNs = System.nanoTime()
         return when (call.name) {
             "test_userscript" -> execTestUserscript(call.argumentsJson, startNs)
-            "revert_userscript_preview" -> execRevertPreview(startNs)
-            in allowedDelegateNames -> delegate.execute(call)
+            "revert_userscript_preview" -> ToolExecutionResult(
+                output = bridge.revertUserscriptPreview(),
+                isError = false,
+                durationMs = elapsedMs(startNs),
+            )
             else -> ToolExecutionResult(
-                output = "Tool not allowed in userscript agent: ${call.name}",
+                output = "Unknown userscript tool: ${call.name}",
                 isError = true,
                 durationMs = elapsedMs(startNs),
             )
@@ -201,11 +156,6 @@ internal class UserscriptAgentTools(
         )
     }
 
-    private suspend fun execRevertPreview(startNs: Long): ToolExecutionResult {
-        val raw = bridge.revertUserscriptPreview()
-        return ToolExecutionResult(output = raw, isError = false, durationMs = elapsedMs(startNs))
-    }
-
     private fun formatVerifyReport(report: JSONObject?): String? {
         if (report == null) return null
         val err = report.optString("error").takeIf { it.isNotBlank() && it != "null" }
@@ -228,4 +178,62 @@ internal class UserscriptAgentTools(
 
     private fun elapsedMs(startNs: Long): Long =
         ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
+}
+
+internal class UserscriptAgentTools(
+    bridge: WebPageBridge,
+    visionEnabled: Boolean,
+    imageStore: SessionImageStore,
+    sessionKey: String,
+    repairingScript: InstalledUserscript?,
+    onTrialRan: () -> Unit,
+    onDraftTested: (draft: UserscriptDraftState, passed: Boolean, reportSummary: String?) -> Unit,
+) : AgentToolExecutor {
+    private val baseTools = DevToolsAgentTools(
+        bridge = bridge,
+        visionEnabled = visionEnabled,
+        imageStore = imageStore,
+        sessionKey = sessionKey,
+    )
+
+    private val allowedBaseNames: Set<String> = buildSet {
+        addAll(DevToolsAgentTools.READ_ONLY_PAGE_TOOLS)
+        if (visionEnabled) {
+            addAll(DevToolsAgentTools.VISION_TOOLS)
+        }
+    }
+
+    private val composed = CompositeToolExecutor(
+        listOf(
+            FilteredToolExecutor(baseTools, allowedBaseNames),
+            UserscriptSandboxTools(bridge, repairingScript, onTrialRan, onDraftTested),
+        ),
+    )
+
+    override val specs: List<ToolSpec> = composed.specs
+
+    override suspend fun execute(call: ToolCall): ToolExecutionResult = composed.execute(call)
+
+    suspend fun buildUserContextHeader(
+        previousUrl: String,
+        attachedSelector: String?,
+        injectRepairScript: InstalledUserscript?,
+    ): Pair<String, String> {
+        val (baseHeader, currentUrl) = baseTools.buildUserContextHeader(previousUrl, attachedSelector)
+        if (injectRepairScript == null) return baseHeader to currentUrl
+        val repairedBlock = buildString {
+            appendLine(baseHeader)
+            appendLine()
+            appendLine("[Repair Target Script]")
+            appendLine("@name: ${injectRepairScript.metadata.name}")
+            appendLine("@namespace: ${injectRepairScript.metadata.namespace}")
+            appendLine("@version: ${injectRepairScript.metadata.version}")
+            appendLine("@match: ${injectRepairScript.metadata.matches.joinToString(", ")}")
+            appendLine("@run-at: ${injectRepairScript.metadata.runAt.wire}")
+            appendLine("```javascript")
+            appendLine(injectRepairScript.sourceCode.trimEnd())
+            append("```")
+        }
+        return repairedBlock to currentUrl
+    }
 }

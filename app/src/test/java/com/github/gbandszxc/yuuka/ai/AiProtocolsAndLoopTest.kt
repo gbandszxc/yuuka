@@ -347,13 +347,13 @@ class AiProtocolsAndLoopTest {
         var latestMessages: List<AgentMessage> = emptyList()
         var totalUsage = AiUsage()
 
-        DevToolsAgentLoop(fakeTransport).runTurn(
+        AiAgentLoop(fakeTransport).runTurn(
             profile = sampleProfile(AiApiProtocol.OpenAiChat),
             sessionId = "s1",
+            systemPrompt = DevToolsAgentPrompts.SYSTEM_PROMPT,
             initialMessages = listOf(AgentMessage.User("u1", "diagnose")),
             toolExecutor = executor,
-            approvalModeProvider = { JsApprovalMode.Ask },
-            onRequestJsApproval = { error("Unexpected approval prompt") },
+            approvalGate = ToolApprovalGate { _, _ -> error("Unexpected approval prompt") },
             onMessagesUpdated = { latestMessages = it },
             onUsageAdded = { totalUsage += it },
         )
@@ -402,18 +402,26 @@ class AiProtocolsAndLoopTest {
                 }
             }
             var messages: List<AgentMessage> = emptyList()
-            DevToolsAgentLoop(transport).runTurn(
+            AiAgentLoop(transport).runTurn(
                 profile = sampleProfile(AiApiProtocol.OpenAiChat),
                 sessionId = "s",
+                systemPrompt = DevToolsAgentPrompts.SYSTEM_PROMPT,
                 initialMessages = listOf(AgentMessage.User("u1", "run")),
                 toolExecutor = executor,
-                approvalModeProvider = { mode },
-                onRequestJsApproval = {
-                    val decision = decisions[approvalPrompts++]
-                    if (decision == JsApprovalDecision.AllowSession) {
-                        mode = JsApprovalMode.AutoAllowSession
+                approvalGate = ToolApprovalGate { _, _ ->
+                    if (mode == JsApprovalMode.AutoAllowSession) {
+                        ToolApprovalResult.Allow
+                    } else {
+                        val decision = decisions[approvalPrompts++]
+                        if (decision == JsApprovalDecision.AllowSession) {
+                            mode = JsApprovalMode.AutoAllowSession
+                        }
+                        if (decision == JsApprovalDecision.Deny) {
+                            ToolApprovalResult.Deny("User denied JavaScript execution.")
+                        } else {
+                            ToolApprovalResult.Allow
+                        }
                     }
-                    decision
                 },
                 onMessagesUpdated = { messages = it },
                 onUsageAdded = {},
@@ -474,13 +482,12 @@ class AiProtocolsAndLoopTest {
                 ToolExecutionResult("x".repeat(200))
         }
         var maxStepMsgs: List<AgentMessage> = emptyList()
-        DevToolsAgentLoop(infiniteToolTransport, maxSteps = 2, maxToolOutputChars = 50).runTurn(
+        AiAgentLoop(infiniteToolTransport, maxSteps = 2, maxToolOutputChars = 50).runTurn(
             profile = sampleProfile(AiApiProtocol.OpenAiChat),
             sessionId = "s",
+            systemPrompt = DevToolsAgentPrompts.SYSTEM_PROMPT,
             initialMessages = listOf(AgentMessage.User("u1", "loop")),
             toolExecutor = longExecutor,
-            approvalModeProvider = { JsApprovalMode.Ask },
-            onRequestJsApproval = { JsApprovalDecision.Deny },
             onMessagesUpdated = { maxStepMsgs = it },
             onUsageAdded = {},
         )
@@ -505,13 +512,12 @@ class AiProtocolsAndLoopTest {
         var cancelledMsgs: List<AgentMessage> = emptyList()
         var threwCancellation = false
         try {
-            DevToolsAgentLoop(cancellingTransport).runTurn(
+            AiAgentLoop(cancellingTransport).runTurn(
                 profile = sampleProfile(AiApiProtocol.OpenAiChat),
                 sessionId = "s",
+                systemPrompt = DevToolsAgentPrompts.SYSTEM_PROMPT,
                 initialMessages = listOf(AgentMessage.User("u1", "stop")),
                 toolExecutor = longExecutor,
-                approvalModeProvider = { JsApprovalMode.Ask },
-                onRequestJsApproval = { JsApprovalDecision.Deny },
                 onMessagesUpdated = { cancelledMsgs = it },
                 onUsageAdded = {},
             )

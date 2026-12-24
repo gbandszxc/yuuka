@@ -95,6 +95,7 @@ import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.ai.translate.TabTranslateState
 import com.github.gbandszxc.yuuka.ai.translate.TranslateDisplayMode
 import com.github.gbandszxc.yuuka.ai.translate.TranslatePhase
+import com.github.gbandszxc.yuuka.ai.userscript.previewActive
 import com.github.gbandszxc.yuuka.browser.BrowserTabState
 import com.github.gbandszxc.yuuka.plugin.PluginIds
 import com.github.gbandszxc.yuuka.browser.WebJsDialogRequest

@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.ai.translate.TranslateDisplayMode
 import com.github.gbandszxc.yuuka.ai.translate.TranslatePhase
+import com.github.gbandszxc.yuuka.ai.userscript.previewActive
 import com.github.gbandszxc.yuuka.data.repository.SiteSettings
 import com.github.gbandszxc.yuuka.i18n.currentAppLocale
 import com.github.gbandszxc.yuuka.plugin.PluginIds

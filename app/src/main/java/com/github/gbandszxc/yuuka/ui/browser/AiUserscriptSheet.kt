@@ -64,6 +64,14 @@ import com.github.gbandszxc.yuuka.ai.AiUsage
 import com.github.gbandszxc.yuuka.ai.resolvedSupportsVision
 import com.github.gbandszxc.yuuka.ai.userscript.TabUserscriptAiState
 import com.github.gbandszxc.yuuka.ai.userscript.UserscriptDraftState
+import com.github.gbandszxc.yuuka.ai.userscript.draft
+import com.github.gbandszxc.yuuka.ai.userscript.editableCode
+import com.github.gbandszxc.yuuka.ai.userscript.hasOtherSavedSessions
+import com.github.gbandszxc.yuuka.ai.userscript.historySessions
+import com.github.gbandszxc.yuuka.ai.userscript.previewActive
+import com.github.gbandszxc.yuuka.ai.userscript.previewError
+import com.github.gbandszxc.yuuka.ai.userscript.targetRepairScriptId
+import com.github.gbandszxc.yuuka.ai.userscript.targetRepairScriptName
 import com.github.gbandszxc.yuuka.data.repository.AiConfigState
 import com.github.gbandszxc.yuuka.ui.components.GlassAnchoredSheet
 import com.github.gbandszxc.yuuka.ui.components.GlassButton

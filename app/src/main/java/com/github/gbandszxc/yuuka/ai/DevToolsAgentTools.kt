@@ -3,40 +3,12 @@ package com.github.gbandszxc.yuuka.ai
 import android.graphics.Bitmap
 import com.github.gbandszxc.yuuka.browser.DevToolsNetworkEntry
 import com.github.gbandszxc.yuuka.plugin.ConsoleLogEntry
-import com.github.gbandszxc.yuuka.userscript.UserscriptMetadata
 import java.util.Base64
 import java.util.Locale
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
-
-interface DevToolsPageBridge {
-    val tabId: String
-    fun tabUrl(): String
-    fun tabTitle(): String
-    fun consoleLogs(): List<ConsoleLogEntry>
-    fun networkEntries(): List<DevToolsNetworkEntry>
-    fun inPageNetworkId(entryId: String): String? = null
-    fun enabledPluginIds(): Set<String>
-    fun matchedUserscriptNames(url: String): List<String>
-    fun cookiesForUrl(url: String): List<Pair<String, String>>
-    suspend fun evaluateJs(script: String): String?
-    suspend fun evaluateAsync(code: String, timeoutMs: Long): String
-    suspend fun captureViewportBitmap(maxEdge: Int = SessionImageStore.MAX_EDGE_PX): Bitmap? = null
-    suspend fun fetchPageImageBytes(url: String): Pair<ByteArray, String?>? = null
-    suspend fun resolveBlobImageDataUrl(
-        blobUrl: String,
-        maxEdge: Int = SessionImageStore.MAX_EDGE_PX,
-    ): String? = null
-    suspend fun runUserscriptPreview(
-        metadata: UserscriptMetadata,
-        sourceCode: String,
-        verifyJs: String? = null,
-        timeoutMs: Long = 8_000L,
-    ): String = """{"ok":false,"error":"Preview unavailable"}"""
-    suspend fun revertUserscriptPreview(): String = """{"reverted":false}"""
-}
 
 private val SENSITIVE_KEY_REGEX = Regex("(?i)(token|auth|session|jwt|secret|key|pass|sid|csrf|bearer)")
 private val LINE_SPLIT_REGEX = Regex("\\r?\\n")
@@ -263,7 +235,7 @@ fun sliceText(
 }
 
 class DevToolsAgentTools(
-    private val bridge: DevToolsPageBridge,
+    private val bridge: WebPageBridge,
     private val visionEnabled: Boolean = false,
     private val imageStore: SessionImageStore? = null,
     private val sessionKey: String = "",
@@ -1030,6 +1002,24 @@ class DevToolsAgentTools(
     }
 
     companion object {
+        val READ_ONLY_PAGE_TOOLS: Set<String> = setOf(
+            "get_page_state",
+            "query_dom",
+            "read_content",
+            "get_console_logs",
+            "highlight_element",
+        )
+        val VISION_TOOLS: Set<String> = setOf(
+            "capture_page_screenshot",
+            "inspect_page_image",
+        )
+        val DIAGNOSTIC_TOOLS: Set<String> = setOf(
+            "get_network_requests",
+            "read_storage",
+            "load_guide",
+        )
+        val EXECUTION_TOOLS: Set<String> = setOf("eval_js")
+
         private fun stringProp(description: String): JSONObject =
             JSONObject().put("type", "string").put("description", description)
 

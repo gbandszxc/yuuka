@@ -6,7 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 
-class DevToolsAgentLoop(
+class AiAgentLoop(
     private val transport: AiStreamTransport,
     private val maxSteps: Int = 12,
     private val maxToolOutputChars: Int = 12_000,
@@ -14,15 +14,14 @@ class DevToolsAgentLoop(
     suspend fun runTurn(
         profile: AiProviderProfile,
         sessionId: String,
+        systemPrompt: String,
         initialMessages: List<AgentMessage>,
         toolExecutor: AgentToolExecutor,
-        approvalModeProvider: () -> JsApprovalMode,
-        onRequestJsApproval: suspend (PendingJsApproval) -> JsApprovalDecision,
+        requestOptions: AiRequestOptions = AiRequestOptions(),
+        approvalGate: ToolApprovalGate = ToolApprovalGate.AllowAll,
         onMessagesUpdated: (List<AgentMessage>) -> Unit,
         onUsageAdded: (AiUsage) -> Unit,
-        systemPrompt: String = DevToolsAgentPrompts.SYSTEM_PROMPT,
-        requestOptions: AiRequestOptions = AiRequestOptions(),
-    ) {
+    ): List<AgentMessage> {
         val working = initialMessages.toMutableList()
         val specsByName = toolExecutor.specs.associateBy { it.name }
 
@@ -100,50 +99,42 @@ class DevToolsAgentLoop(
                     ?: e::class.simpleName
                     ?: "Request failed"
                 emitSnapshot(isStreaming = false, error = errorText, force = true)
-                return
+                return working.toList()
             }
 
             emitSnapshot(isStreaming = false, force = true)
-            if (toolCalls.isEmpty()) return
+            if (toolCalls.isEmpty()) return working.toList()
 
             for (call in toolCalls) {
                 coroutineContext.ensureActive()
                 val spec = specsByName[call.name]
-                val needsApproval = spec?.requiresApproval == true &&
-                    approvalModeProvider() == JsApprovalMode.Ask
-                val decision = if (needsApproval) {
-                    val args = parseArgumentsObject(call.argumentsJson)
-                    onRequestJsApproval(
-                        PendingJsApproval(
-                            toolCallId = call.id,
-                            code = args.optNonNullString("code"),
-                            reason = args.optNonNullString("reason"),
-                        ),
-                    )
+                val approval = if (spec?.requiresApproval == true) {
+                    approvalGate.approve(call, spec)
                 } else {
-                    JsApprovalDecision.AllowOnce
+                    ToolApprovalResult.Allow
                 }
 
                 val summary = summarizeArguments(call.argumentsJson)
-                val result = if (decision == JsApprovalDecision.Deny) {
-                    ToolExecutionResult(
-                        output = DENIED_JS_OUTPUT,
+                val result = when (approval) {
+                    is ToolApprovalResult.Deny -> ToolExecutionResult(
+                        output = approval.output,
                         isError = true,
                         durationMs = 0L,
                     )
-                } else {
-                    val startedNs = System.nanoTime()
-                    try {
-                        toolExecutor.execute(call)
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (e: Exception) {
-                        val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
-                        ToolExecutionResult(
-                            output = "Tool error: ${e.message ?: e::class.simpleName ?: "Unknown error"}",
-                            isError = true,
-                            durationMs = elapsedMs,
-                        )
+                    ToolApprovalResult.Allow -> {
+                        val startedNs = System.nanoTime()
+                        try {
+                            toolExecutor.execute(call)
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (e: Exception) {
+                            val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
+                            ToolExecutionResult(
+                                output = "Tool error: ${e.message ?: e::class.simpleName ?: "Unknown error"}",
+                                isError = true,
+                                durationMs = elapsedMs,
+                            )
+                        }
                     }
                 }
 
@@ -173,6 +164,7 @@ class DevToolsAgentLoop(
                 onMessagesUpdated(working.toList())
             }
         }
+        return working.toList()
     }
 
     private fun capOutput(output: String): String {
@@ -206,7 +198,5 @@ class DevToolsAgentLoop(
 
     private companion object {
         const val STREAM_THROTTLE_MS = 40L
-        const val DENIED_JS_OUTPUT =
-            "User denied JavaScript execution. Continue diagnosing with read-only tools or ask the user."
     }
 }

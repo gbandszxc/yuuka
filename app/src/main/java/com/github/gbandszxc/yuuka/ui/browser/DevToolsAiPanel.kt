@@ -58,6 +58,10 @@ import com.github.gbandszxc.yuuka.ai.DevToolsTabAiState
 import com.github.gbandszxc.yuuka.ai.JsApprovalDecision
 import com.github.gbandszxc.yuuka.ai.JsApprovalMode
 import com.github.gbandszxc.yuuka.ai.PendingJsApproval
+import com.github.gbandszxc.yuuka.ai.approvalMode
+import com.github.gbandszxc.yuuka.ai.hasOtherSavedSessions
+import com.github.gbandszxc.yuuka.ai.historySessions
+import com.github.gbandszxc.yuuka.ai.pendingApproval
 import com.github.gbandszxc.yuuka.ai.resolvedSupportsVision
 import com.github.gbandszxc.yuuka.data.repository.AiConfigState
 import com.github.gbandszxc.yuuka.ui.components.GlassButton

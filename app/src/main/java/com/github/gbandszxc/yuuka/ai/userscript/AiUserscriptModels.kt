@@ -1,8 +1,7 @@
 package com.github.gbandszxc.yuuka.ai.userscript
 
-import com.github.gbandszxc.yuuka.ai.AgentImageAttachment
-import com.github.gbandszxc.yuuka.ai.AgentMessage
-import com.github.gbandszxc.yuuka.ai.AiUsage
+import com.github.gbandszxc.yuuka.ai.AgentSessionState
+import com.github.gbandszxc.yuuka.ai.AgentTabState
 import com.github.gbandszxc.yuuka.userscript.UserscriptMetadata
 import com.github.gbandszxc.yuuka.userscript.UserscriptMetadataParser
 
@@ -16,159 +15,53 @@ data class UserscriptDraftState(
     val installedVersionLabel: String? = null,
 )
 
-data class UserscriptChatSessionState(
-    val tabId: String,
-    val sessionId: String,
-    val messages: List<AgentMessage> = emptyList(),
-    val running: Boolean = false,
-    val attachedElementLabel: String? = null,
-    val attachedElementSelector: String? = null,
-    val pendingImages: List<AgentImageAttachment> = emptyList(),
+data class UserscriptSessionExtra(
     val targetRepairScriptId: String? = null,
     val targetRepairScriptName: String? = null,
     val lastInjectedRepairScriptId: String? = null,
     val draft: UserscriptDraftState? = null,
     val editableCode: String = "",
-    val totalUsage: AiUsage = AiUsage(),
-    val lastPageUrl: String = "",
-    val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = createdAt,
-    val title: String = "",
-) {
-    val displayTitle: String
-        get() = title.ifBlank {
-            messages.firstOrNull { it is AgentMessage.User }
-                ?.let { (it as AgentMessage.User).text.trim().lineSequence().firstOrNull().orEmpty() }
-                .orEmpty()
-        }
+)
 
-    val turnCount: Int
-        get() = messages.count { it is AgentMessage.User }
-}
-
-data class TabUserscriptAiState(
-    val tabId: String,
-    val activeSessionId: String,
-    val sessions: List<UserscriptChatSessionState>,
+data class UserscriptTabExtra(
     val previewActive: Boolean = false,
     val previewSessionId: String? = null,
     val previewScriptName: String? = null,
     val previewError: String? = null,
-) {
-    val activeSession: UserscriptChatSessionState
-        get() = sessions.firstOrNull { it.sessionId == activeSessionId } ?: sessions.last()
+)
 
-    val historySessions: List<UserscriptChatSessionState>
-        get() = sessions.filter { it.messages.isNotEmpty() || it.draft != null }
-            .sortedByDescending { it.updatedAt }
+typealias UserscriptChatSessionState = AgentSessionState<UserscriptSessionExtra>
+typealias TabUserscriptAiState = AgentTabState<UserscriptSessionExtra, UserscriptTabExtra>
 
-    val hasOtherSavedSessions: Boolean
-        get() = historySessions.any { it.sessionId != activeSession.sessionId }
+val UserscriptChatSessionState.targetRepairScriptId: String?
+    get() = extra.targetRepairScriptId
 
-    fun finalizeSessionStopped(sessionId: String): TabUserscriptAiState =
-        updateSession(sessionId) { session ->
-            val settled = session.messages.map { msg ->
-                if (msg is AgentMessage.Assistant && msg.isStreaming) msg.copy(isStreaming = false) else msg
-            }
-            session.copy(running = false, messages = settled)
-        }
+val UserscriptChatSessionState.targetRepairScriptName: String?
+    get() = extra.targetRepairScriptName
 
-    fun evictedSessionIdsForNewSession(): List<String> {
-        val current = activeSession
-        if (current.messages.isEmpty() && !current.running && current.pendingImages.isEmpty() && current.draft == null) {
-            return emptyList()
-        }
-        val kept = sessions.filter {
-            it.sessionId == current.sessionId || it.messages.isNotEmpty() || it.draft != null
-        }
-        if (kept.size < MAX_SESSIONS_PER_TAB) return emptyList()
-        val evictCount = kept.size - MAX_SESSIONS_PER_TAB + 1
-        return kept.sortedBy { it.updatedAt }.take(evictCount).map { it.sessionId }
-    }
+val UserscriptChatSessionState.draft: UserscriptDraftState?
+    get() = extra.draft
 
-    fun startNewSession(newSessionId: String, now: Long): TabUserscriptAiState {
-        val current = activeSession
-        if (current.messages.isEmpty() && !current.running && current.pendingImages.isEmpty() && current.draft == null) {
-            return this
-        }
-        val stopped = finalizeSessionStopped(current.sessionId)
-        val kept = stopped.sessions.filter {
-            it.sessionId == current.sessionId || it.messages.isNotEmpty() || it.draft != null
-        }
-        val trimmed = if (kept.size >= MAX_SESSIONS_PER_TAB) {
-            val evictCount = kept.size - MAX_SESSIONS_PER_TAB + 1
-            val toEvict = kept.sortedBy { it.updatedAt }.take(evictCount).mapTo(HashSet()) { it.sessionId }
-            kept.filterNot { it.sessionId in toEvict }
-        } else {
-            kept
-        }
-        val fresh = UserscriptChatSessionState(
-            tabId = tabId,
-            sessionId = newSessionId,
-            createdAt = now,
-            updatedAt = now,
-        )
-        return copy(activeSessionId = newSessionId, sessions = trimmed + fresh)
-    }
+val UserscriptChatSessionState.editableCode: String
+    get() = extra.editableCode
 
-    fun selectSession(targetSessionId: String): TabUserscriptAiState {
-        if (sessions.none { it.sessionId == targetSessionId }) return this
-        val kept = sessions.filter {
-            it.sessionId == targetSessionId || it.messages.isNotEmpty() || it.running || it.draft != null
-        }
-        return copy(activeSessionId = targetSessionId, sessions = kept)
-    }
+val TabUserscriptAiState.previewActive: Boolean
+    get() = tabExtra.previewActive
 
-    fun deleteSession(targetSessionId: String, fallbackSessionId: String, now: Long): TabUserscriptAiState? {
-        val remaining = sessions.filterNot { it.sessionId == targetSessionId }
-        if (remaining.isEmpty()) return null
-        val clearPreview = previewSessionId == targetSessionId
-        val nextActiveId = if (activeSessionId == targetSessionId) {
-            remaining.maxByOrNull { it.updatedAt }?.sessionId ?: fallbackSessionId
-        } else {
-            activeSessionId
-        }
-        return copy(
-            activeSessionId = nextActiveId,
-            sessions = remaining,
-            previewActive = if (clearPreview) false else previewActive,
-            previewSessionId = if (clearPreview) null else previewSessionId,
-            previewScriptName = if (clearPreview) null else previewScriptName,
-            previewError = if (clearPreview) null else previewError,
-        )
-    }
+val TabUserscriptAiState.previewSessionId: String?
+    get() = tabExtra.previewSessionId
 
-    fun updateSession(
-        sessionId: String,
-        transform: (UserscriptChatSessionState) -> UserscriptChatSessionState,
-    ): TabUserscriptAiState {
-        val index = sessions.indexOfFirst { it.sessionId == sessionId }
-        if (index < 0) return this
-        val updated = transform(sessions[index])
-        if (updated === sessions[index]) return this
-        val next = sessions.toMutableList()
-        next[index] = updated
-        return copy(sessions = next)
-    }
+val TabUserscriptAiState.previewScriptName: String?
+    get() = tabExtra.previewScriptName
 
-    companion object {
-        const val MAX_SESSIONS_PER_TAB = 20
+val TabUserscriptAiState.previewError: String?
+    get() = tabExtra.previewError
 
-        fun initial(tabId: String, sessionId: String, now: Long = System.currentTimeMillis()): TabUserscriptAiState {
-            val session = UserscriptChatSessionState(
-                tabId = tabId,
-                sessionId = sessionId,
-                createdAt = now,
-                updatedAt = now,
-            )
-            return TabUserscriptAiState(
-                tabId = tabId,
-                activeSessionId = sessionId,
-                sessions = listOf(session),
-            )
-        }
-    }
-}
+val TabUserscriptAiState.historySessions: List<UserscriptChatSessionState>
+    get() = savedHistory { it.draft != null }
+
+val TabUserscriptAiState.hasOtherSavedSessions: Boolean
+    get() = hasOtherHistory { it.draft != null }
 
 object UserscriptCodeExtractor {
     private val THINK_BLOCK_REGEX = Regex("(?is)<think>.*?</think>")

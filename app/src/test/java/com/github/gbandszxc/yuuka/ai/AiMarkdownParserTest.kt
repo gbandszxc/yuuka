@@ -174,8 +174,14 @@ class AiMarkdownParserTest {
 
     @Test
     fun managesPerTabSessionHistoryTransitions() {
-        var state = DevToolsTabAiState.initial(tabId = "tab-1", sessionId = "s1", now = 100L)
-        assertEquals(state, state.startNewSession("s2", now = 200L))
+        var state = DevToolsTabAiState.initial(
+            tabId = "tab-1",
+            sessionId = "s1",
+            initialSessionExtra = DevToolsSessionExtra(),
+            initialTabExtra = Unit,
+            now = 100L,
+        )
+        assertEquals(state, state.startNewSession("s2", now = 200L, newExtra = DevToolsSessionExtra()))
 
         state = state.updateSession("s1") {
             it.copy(
@@ -184,11 +190,11 @@ class AiMarkdownParserTest {
                     AgentMessage.Assistant("a1", text = "Checking...", isStreaming = true),
                 ),
                 running = true,
-                approvalMode = JsApprovalMode.AutoAllowSession,
+                extra = it.extra.copy(approvalMode = JsApprovalMode.AutoAllowSession),
                 updatedAt = 150L,
             )
         }
-        state = state.startNewSession("s2", now = 200L)
+        state = state.startNewSession("s2", now = 200L, newExtra = DevToolsSessionExtra())
         assertEquals("s2", state.activeSessionId)
         assertEquals(2, state.sessions.size)
         assertEquals(JsApprovalMode.Ask, state.activeSession.approvalMode)
@@ -209,7 +215,13 @@ class AiMarkdownParserTest {
 
     @Test
     fun enforcesMaxSessionsPerTabAndSelectsMostRecentOnActiveDelete() {
-        var state = DevToolsTabAiState.initial("tab-1", "s0", now = 1L)
+        var state = DevToolsTabAiState.initial(
+            tabId = "tab-1",
+            sessionId = "s0",
+            initialSessionExtra = DevToolsSessionExtra(),
+            initialTabExtra = Unit,
+            now = 1L,
+        )
         for (i in 1..22) {
             state = state.updateSession(state.activeSessionId) {
                 it.copy(
@@ -217,9 +229,9 @@ class AiMarkdownParserTest {
                     updatedAt = i.toLong() * 10L,
                 )
             }
-            state = state.startNewSession("s$i", now = i.toLong() * 10L + 1L)
+            state = state.startNewSession("s$i", now = i.toLong() * 10L + 1L, newExtra = DevToolsSessionExtra())
         }
-        assertEquals(DevToolsTabAiState.MAX_SESSIONS_PER_TAB, state.sessions.size)
+        assertEquals(AgentTabState.MAX_SESSIONS_PER_TAB, state.sessions.size)
         assertFalse(state.sessions.any { it.sessionId == "s0" })
         assertEquals("s22", state.activeSessionId)
 

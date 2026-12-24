@@ -7,7 +7,7 @@ import com.github.gbandszxc.yuuka.ai.AiProviderProfile
 import com.github.gbandszxc.yuuka.ai.AiRequestOptions
 import com.github.gbandszxc.yuuka.ai.AiStreamTransport
 import com.github.gbandszxc.yuuka.ai.AiUsage
-import com.github.gbandszxc.yuuka.ai.DevToolsPageBridge
+import com.github.gbandszxc.yuuka.ai.WebPageBridge
 import com.github.gbandszxc.yuuka.ai.SessionImageStore
 import com.github.gbandszxc.yuuka.ai.StreamEvent
 import com.github.gbandszxc.yuuka.ai.ToolCall
@@ -413,7 +413,7 @@ class AiUserscriptAgentTest {
         }
     }
 
-    private class FakeBridge : DevToolsPageBridge {
+    private class FakeBridge : WebPageBridge {
         override val tabId: String = "tab-1"
         var revertCalls: Int = 0
         var previewHandler: (UserscriptMetadata, String, String?) -> String = { _, _, _ ->
