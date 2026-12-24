@@ -108,4 +108,58 @@ class TabGroupTest {
         assertEquals(listOf("", "https://example.org/b"), sanitized.entries.map { it.url })
         assertEquals(1, sanitized.currentIndex)
     }
+
+    @Test
+    fun reorderGroupReordersOnlyTargetGroupWhilePreservingOtherSlots() {
+        val defaultGroup = TabGroup(false)
+        val work = TabGroup(false, "Work")
+        val incog = TabGroup(true)
+        val tabs = listOf(
+            BrowserTabState("d1", group = defaultGroup),
+            BrowserTabState("w1", group = work),
+            BrowserTabState("i1", group = incog),
+            BrowserTabState("d2", group = defaultGroup),
+            BrowserTabState("d3", group = defaultGroup),
+        )
+
+        val reordered = tabs.reorderGroup(defaultGroup, listOf("d3", "d1"))
+        assertEquals(listOf("d3", "w1", "i1", "d1", "d2"), reordered.map { it.id })
+        assertEquals(listOf(defaultGroup, work, incog, defaultGroup, defaultGroup), reordered.map { it.group })
+        assertTrue(tabs.reorderGroup(defaultGroup, listOf("d1", "d2", "d3")) === tabs)
+    }
+
+    @Test
+    fun moveTabsToGroupAndRestoreLayoutRespectModeBoundariesAndSurvivingTabs() {
+        val defaultGroup = TabGroup(false)
+        val work = TabGroup(false, "Work")
+        val incog = TabGroup(true)
+        val initial = listOf(
+            BrowserTabState("d1", group = defaultGroup),
+            BrowserTabState("w1", group = work),
+            BrowserTabState("i1", group = incog),
+            BrowserTabState("d2", group = defaultGroup),
+            BrowserTabState("d3", group = defaultGroup),
+        )
+        val snapshot = TabLayoutSnapshot(initial.map { it.id to it.group })
+
+        val movedToExisting = initial.moveTabsToGroup(listOf("d1", "d3", "i1"), work)
+        assertEquals(listOf("w1", "d1", "d3", "i1", "d2"), movedToExisting.map { it.id })
+        assertEquals(work, movedToExisting.first { it.id == "d1" }.group)
+        assertEquals(work, movedToExisting.first { it.id == "d3" }.group)
+        assertEquals(incog, movedToExisting.first { it.id == "i1" }.group)
+
+        val newGroup = TabGroup(false, "GitHub")
+        val movedToNew = initial.moveTabsToGroup(listOf("d2", "d1"), newGroup)
+        assertEquals(listOf("w1", "i1", "d3", "d2", "d1"), movedToNew.map { it.id })
+        assertEquals(newGroup, movedToNew.last().group)
+
+        assertTrue(movedToNew.moveTabsToGroup(listOf("d2", "d1"), newGroup) === movedToNew)
+
+        val afterMutations = movedToNew.filterNot { it.id == "d3" } + BrowserTabState("new1", group = defaultGroup)
+        val restored = afterMutations.restoreLayout(snapshot)
+        assertEquals(listOf("d1", "w1", "i1", "d2", "new1"), restored.map { it.id })
+        assertEquals(defaultGroup, restored.first { it.id == "d1" }.group)
+        assertEquals(defaultGroup, restored.first { it.id == "d2" }.group)
+        assertEquals(work, restored.first { it.id == "w1" }.group)
+    }
 }

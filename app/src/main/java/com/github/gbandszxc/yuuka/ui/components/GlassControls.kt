@@ -1372,11 +1372,31 @@ private fun AnchoredSnapshotBox(
     }
 }
 
+data class GlassToastAction(
+    val label: String,
+    val onClick: () -> Unit,
+    val emphasized: Boolean = true,
+)
+
 @Composable
 fun GlassToastPill(
     message: String?,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val actions = if (!actionLabel.isNullOrBlank() && onAction != null) {
+        listOf(GlassToastAction(label = actionLabel, onClick = onAction, emphasized = true))
+    } else {
+        emptyList()
+    }
+    GlassToastPill(message = message, actions = actions, modifier = modifier)
+}
+
+@Composable
+fun GlassToastPill(
+    message: String?,
+    actions: List<GlassToastAction>,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalYuukaColors.current
@@ -1396,7 +1416,7 @@ fun GlassToastPill(
                 modifier = Modifier.widthIn(max = 440.dp).defaultMinSize(minHeight = 48.dp)
                     .padding(horizontal = YuukaSpacing.lg, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.md),
+                horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
             ) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(colors.accent))
                 Text(
@@ -1407,17 +1427,22 @@ fun GlassToastPill(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (!actionLabel.isNullOrBlank() && onAction != null) {
-                    Text(
-                        text = actionLabel,
-                        color = colors.accent,
-                        style = YuukaType.label,
-                        modifier = Modifier
-                            .clip(YuukaShapes.pill)
-                            .background(colors.accentSoft)
-                            .clickable(onClick = onAction)
-                            .padding(horizontal = 14.dp, vertical = 9.dp),
-                    )
+                if (actions.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        actions.forEach { action ->
+                            Text(
+                                text = action.label,
+                                color = if (action.emphasized) colors.accent else colors.textPrimary,
+                                style = YuukaType.label,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .clip(YuukaShapes.pill)
+                                    .background(if (action.emphasized) colors.accentSoft else colors.surfaceSunken)
+                                    .clickable(onClick = action.onClick)
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                            )
+                        }
+                    }
                 }
             }
         }

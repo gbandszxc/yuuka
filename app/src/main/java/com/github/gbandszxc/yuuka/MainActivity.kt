@@ -613,7 +613,11 @@ private fun YuukaRootHost(
                     onCreateTabInGroup = { group ->
                         app.tabManager.createTab(isIncognito = group.isIncognito, groupName = group.name)
                     },
-                    onMoveTab = app.tabManager::moveTab,
+                    onMoveTab = { id, target -> app.tabManager.moveTab(id, target) },
+                    onReorderGroupTabs = app.tabManager::reorderGroupTabs,
+                    onMoveTabWithUndo = app.tabManager::moveTab,
+                    onGroupTabs = app.tabManager::groupTabs,
+                    onRestoreTabLayout = app.tabManager::restoreTabLayout,
                     onRenameGroup = app.tabManager::renameGroup,
                     onSelectTab = { tabId -> app.tabManager.selectTab(tabId) },
                     onCloseTab = { tabId -> app.tabManager.closeTab(tabId) },

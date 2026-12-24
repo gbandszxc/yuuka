@@ -404,10 +404,37 @@ class BrowserTabManager(
         return tabId
     }
 
-    fun moveTab(tabId: String, target: TabGroup) {
-        updateTab(tabId) { tab ->
-            if (tab.isIncognito == target.isIncognito) tab.copy(group = target) else tab
+    fun reorderGroupTabs(group: TabGroup, orderedTabIds: List<String>) {
+        _tabs.update { it.reorderGroup(group, orderedTabIds) }
+    }
+
+    fun moveTab(tabId: String, target: TabGroup): TabLayoutSnapshot? {
+        var snapshot: TabLayoutSnapshot? = null
+        _tabs.update { current ->
+            val next = current.moveTabsToGroup(listOf(tabId), target)
+            if (next === current) current else {
+                snapshot = TabLayoutSnapshot(current.map { it.id to it.group })
+                next
+            }
         }
+        return snapshot
+    }
+
+    fun groupTabs(tabIds: List<String>, target: TabGroup): TabLayoutSnapshot? {
+        if (target.name.isBlank() || tabIds.isEmpty()) return null
+        var snapshot: TabLayoutSnapshot? = null
+        _tabs.update { current ->
+            val next = current.moveTabsToGroup(tabIds, target)
+            if (next === current) current else {
+                snapshot = TabLayoutSnapshot(current.map { it.id to it.group })
+                next
+            }
+        }
+        return snapshot
+    }
+
+    fun restoreTabLayout(snapshot: TabLayoutSnapshot) {
+        _tabs.update { it.restoreLayout(snapshot) }
     }
 
     fun renameGroup(group: TabGroup, name: String) {

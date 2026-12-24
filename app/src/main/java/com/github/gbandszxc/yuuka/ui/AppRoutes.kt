@@ -24,6 +24,7 @@ import com.github.gbandszxc.yuuka.browser.DevToolsNetworkEntry
 import com.github.gbandszxc.yuuka.browser.PickedElementEvent
 import com.github.gbandszxc.yuuka.browser.SniffedMediaItem
 import com.github.gbandszxc.yuuka.browser.TabGroup
+import com.github.gbandszxc.yuuka.browser.TabLayoutSnapshot
 import com.github.gbandszxc.yuuka.browser.WebJsDialogRequest
 import com.github.gbandszxc.yuuka.browser.WebLinkContextTarget
 import com.github.gbandszxc.yuuka.data.db.BookmarkEntity
@@ -139,6 +140,10 @@ class BrowserWorkspaceActions(
     val onCreateTab: (url: String?, isIncognito: Boolean) -> Unit,
     val onCreateTabInGroup: (TabGroup) -> Unit,
     val onMoveTab: (String, TabGroup) -> Unit,
+    val onReorderGroupTabs: (TabGroup, List<String>) -> Unit = { _, _ -> },
+    val onMoveTabWithUndo: (String, TabGroup) -> TabLayoutSnapshot? = { _, _ -> null },
+    val onGroupTabs: (List<String>, TabGroup) -> TabLayoutSnapshot? = { _, _ -> null },
+    val onRestoreTabLayout: (TabLayoutSnapshot) -> Unit = {},
     val onRenameGroup: (TabGroup, String) -> Unit,
     val onSelectTab: (String) -> Unit,
     val onCloseTab: (String) -> Unit,

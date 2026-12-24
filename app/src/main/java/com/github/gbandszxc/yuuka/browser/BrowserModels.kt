@@ -11,6 +11,8 @@ import com.github.gbandszxc.yuuka.data.db.SessionTabEntity
 
 data class TabGroup(val isIncognito: Boolean, val name: String = "")
 
+data class TabLayoutSnapshot(val entries: List<Pair<String, TabGroup>>)
+
 data class BrowserTabState(
     val id: String,
     val url: String = "",
@@ -86,6 +88,63 @@ internal fun List<BrowserTabState>.nextTabAfterClosing(index: Int, closing: Set<
     return candidates.firstOrNull { it.group == closed.group }
         ?: candidates.firstOrNull { it.isIncognito == closed.isIncognito }
         ?: candidates.firstOrNull { !it.isIncognito }
+}
+
+internal fun List<BrowserTabState>.reorderGroup(group: TabGroup, orderedTabIds: List<String>): List<BrowserTabState> {
+    val indices = mutableListOf<Int>()
+    val groupTabs = linkedMapOf<String, BrowserTabState>()
+    forEachIndexed { index, tab ->
+        if (tab.group == group) {
+            indices += index
+            groupTabs[tab.id] = tab
+        }
+    }
+    if (indices.size <= 1) return this
+    val reordered = buildList(groupTabs.size) {
+        for (id in orderedTabIds) {
+            groupTabs.remove(id)?.let(::add)
+        }
+        addAll(groupTabs.values)
+    }
+    val result = toMutableList()
+    var changed = false
+    indices.forEachIndexed { pos, index ->
+        val next = reordered[pos]
+        if (result[index] !== next) {
+            result[index] = next
+            changed = true
+        }
+    }
+    return if (changed) result else this
+}
+
+internal fun List<BrowserTabState>.moveTabsToGroup(tabIds: List<String>, target: TabGroup): List<BrowserTabState> {
+    if (tabIds.isEmpty()) return this
+    val tabsById = associateBy { it.id }
+    val moving = mutableListOf<BrowserTabState>()
+    val seen = HashSet<String>()
+    for (id in tabIds) {
+        if (!seen.add(id)) continue
+        val tab = tabsById[id] ?: continue
+        if (tab.isIncognito == target.isIncognito) moving += tab
+    }
+    if (moving.isEmpty() || moving.all { it.group == target }) return this
+    val movingIds = moving.mapTo(HashSet()) { it.id }
+    val remaining = filterNot { it.id in movingIds }.toMutableList()
+    val insertAt = remaining.indexOfLast { it.group == target }.let { if (it >= 0) it + 1 else remaining.size }
+    remaining.addAll(insertAt, moving.map { it.copy(group = target) })
+    return remaining
+}
+
+internal fun List<BrowserTabState>.restoreLayout(snapshot: TabLayoutSnapshot): List<BrowserTabState> {
+    val currentById = associateByTo(LinkedHashMap()) { it.id }
+    val restored = ArrayList<BrowserTabState>(size)
+    for ((id, group) in snapshot.entries) {
+        val tab = currentById.remove(id) ?: continue
+        restored += if (tab.isIncognito == group.isIncognito) tab.copy(group = group) else tab
+    }
+    restored.addAll(currentById.values)
+    return restored
 }
 
 enum class SniffedMediaKind {
