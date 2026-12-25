@@ -112,8 +112,6 @@ internal fun LinkContextDialog(
         }
     }
 
-    fun openImage() = useImage { actions.onCreateTab(it, tab?.isIncognito == true) }
-
     val visible = image != null && tab != null && view != null
     BackHandler(enabled = visible && state.isRouteInteractive, onBack = dismiss)
     GlassAnchoredSheet(
@@ -127,7 +125,7 @@ internal fun LinkContextDialog(
         modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
         layout = { sheet ->
             ImagePreviewLayout(visible, view, target?.imageOrigin, { progress.value }, sheet) {
-                if (preview != null) ImagePreview(preview, target.imageOrigin, ::openImage)
+                if (preview != null) ImagePreview(preview, target.imageOrigin)
             }
         },
     ) {
@@ -140,7 +138,9 @@ internal fun LinkContextDialog(
             }
         }
         val images = buildList {
-            add(ContextAction(YuukaIcons.Image, R.string.ctx_view_image, ::openImage))
+            add(ContextAction(YuukaIcons.Image, R.string.ctx_view_image) {
+                useImage { actions.onCreateTab(it, tab.isIncognito) }
+            })
             add(ContextAction(YuukaIcons.Download, R.string.ctx_save_image) {
                 useImage { actions.onDownloadMedia(it, "") }
             })

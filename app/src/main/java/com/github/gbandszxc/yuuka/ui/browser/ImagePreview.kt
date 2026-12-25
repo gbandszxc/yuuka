@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -22,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -37,20 +39,22 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import kotlin.math.roundToInt
 
+private fun Modifier.consumePreviewTaps() = pointerInput(Unit) { detectTapGestures(onTap = {}) }
+
 @Composable
-internal fun ImagePreview(preview: WebImagePreview, origin: WebImageOrigin?, open: () -> Unit) {
+internal fun ImagePreview(preview: WebImagePreview, origin: WebImageOrigin?) {
     val colors = LocalYuukaColors.current
     val result by key(preview) { preview.result.collectAsStateWithLifecycle() }
     val drawable = result?.getOrNull()
     when {
-        drawable != null -> PreviewDrawable(drawable, open)
+        drawable != null -> PreviewDrawable(drawable)
         origin?.thumbnail != null -> Image(
             bitmap = origin.thumbnail.asImageBitmap(),
             contentDescription = stringResource(R.string.image_clip_label),
             contentScale = ContentScale.Fit,
             modifier = Modifier.aspectRatio(origin.aspectRatio).wrapContentSize()
                 .aspectRatio(origin.thumbnail.width.toFloat() / origin.thumbnail.height)
-                .clip(YuukaShapes.card).clickable(role = Role.Button, onClick = open),
+                .clip(YuukaShapes.card).consumePreviewTaps(),
         )
         result == null -> CircularProgressIndicator(Modifier.size(32.dp), color = colors.accent, strokeWidth = 3.dp)
         else -> Row(
@@ -65,17 +69,16 @@ internal fun ImagePreview(preview: WebImagePreview, origin: WebImageOrigin?, ope
 }
 
 @Composable
-private fun PreviewDrawable(drawable: Drawable, open: () -> Unit) {
+private fun PreviewDrawable(drawable: Drawable) {
     if (drawable is AnimatedImageDrawable) {
         LifecycleResumeEffect(drawable) {
             drawable.start()
             onPauseOrDispose { drawable.stop() }
         }
     }
-    val label = stringResource(R.string.ctx_view_image)
     Canvas(
         Modifier.aspectRatio(drawable.intrinsicWidth.toFloat() / drawable.intrinsicHeight)
-            .clickable(role = Role.Button, onClickLabel = label, onClick = open),
+            .consumePreviewTaps(),
         contentDescription = stringResource(R.string.image_clip_label),
     ) {
         drawable.setBounds(0, 0, size.width.roundToInt(), size.height.roundToInt())
