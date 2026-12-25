@@ -1195,6 +1195,7 @@ fun GlassAnchoredSheet(
     collapsedScale: Float = 0.72f,
     slideOffsetRatioX: Float = 0f,
     progress: Animatable<Float, AnimationVector1D> = remember { Animatable(if (visible) 1f else 0f) },
+    layout: @Composable (@Composable () -> Unit) -> Unit = { sheet -> sheet() },
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalYuukaColors.current
@@ -1208,22 +1209,24 @@ fun GlassAnchoredSheet(
         slideOffsetRatioX = slideOffsetRatioX,
         progress = progress,
     ) {
-        Column(
-            modifier = modifier
-                .yuukaLiquidGlass(
-                    shape = YuukaShapes.sheet,
-                    tint = colors.glassStrong,
-                    shadowElevation = 24.dp,
-                    opticalSheen = true,
-                )
-                .clip(YuukaShapes.sheet)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                ),
-            content = content,
-        )
+        layout {
+            Column(
+                modifier = modifier
+                    .yuukaLiquidGlass(
+                        shape = YuukaShapes.sheet,
+                        tint = colors.glassStrong,
+                        shadowElevation = 24.dp,
+                        opticalSheen = true,
+                    )
+                    .clip(YuukaShapes.sheet)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+                content = content,
+            )
+        }
     }
 }
 

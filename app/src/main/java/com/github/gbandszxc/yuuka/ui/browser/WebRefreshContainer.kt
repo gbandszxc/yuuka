@@ -5,6 +5,7 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.webkit.WebView
 import android.widget.FrameLayout
+import androidx.compose.ui.graphics.TransformOrigin
 
 internal class WebRefreshContainer(context: Context) : FrameLayout(context) {
     var feedback: PullFeedback? = null
@@ -28,7 +29,18 @@ internal class WebRefreshContainer(context: Context) : FrameLayout(context) {
     private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private var pull: Pull? = null
 
+    private val windowPosition = IntArray(2)
+    var pressOrigin = TransformOrigin.Center
+        private set
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            getLocationInWindow(windowPosition)
+            pressOrigin = TransformOrigin(
+                ((windowPosition[0] + event.x) / rootView.width.coerceAtLeast(1)).coerceIn(0f, 1f),
+                ((windowPosition[1] + event.y) / rootView.height.coerceAtLeast(1)).coerceIn(0f, 1f),
+            )
+        }
         val feedback = feedback ?: return super.dispatchTouchEvent(event)
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN) {

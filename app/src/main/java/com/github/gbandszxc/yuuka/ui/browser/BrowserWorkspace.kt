@@ -237,11 +237,13 @@ fun BrowserWorkspace(
         activeTool = tool
     }
 
+    val imageProgress = remember { Animatable(0f) }
+    val previewImage = remember(state.pendingLinkContext) { state.pendingLinkContext?.previewImageUrl() }
     val dialogModalOpen = siteVisible ||
         clearDataVisible ||
-        state.pendingLinkContext != null ||
+        (state.pendingLinkContext != null && previewImage == null) ||
         state.pendingJsDialog != null
-    fun anyModalOpen() = dialogModalOpen || menuSheetVisible || tabSwitcherVisible.value ||
+    fun anyModalOpen() = dialogModalOpen || previewImage != null || menuSheetVisible || tabSwitcherVisible.value ||
         omniboxVisible || activeTool != null || readerVisible
     val chromeModalOpen = dialogModalOpen
 
@@ -296,6 +298,7 @@ fun BrowserWorkspace(
                         1f
                     } else {
                         maxOf(
+                            imageProgress.value,
                             maxOf(menuSheetProgress.value, tabSwitcherProgress.value),
                             maxOf(omniboxProgress.value, readerProgress.value),
                             maxOf(devToolsProgress.value, mediaSnifferProgress.value),
@@ -818,7 +821,7 @@ fun BrowserWorkspace(
             )
         }
 
-        LinkContextDialog(state, actions)
+        LinkContextDialog(state, actions, previewImage, imageProgress)
 
         JsPromptDialog(
             request = state.pendingJsDialog,

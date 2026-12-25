@@ -377,11 +377,13 @@ class YuukaApp : Application() {
 
         val tabCallbacks = object : BrowserTabHostCallbacks {
             override fun onAttachWebViewToTab(tabId: String, webView: WebView) {
+                if (_activeWebView.value !== webView) dismissLinkContext()
                 _activeWebView.value = webView
             }
 
             override fun onDetachWebViewFromTab(tabId: String, webView: WebView) {
                 if (_activeWebView.value === webView) {
+                    dismissLinkContext()
                     _activeWebView.value = null
                 }
             }
@@ -393,6 +395,7 @@ class YuukaApp : Application() {
             }
 
             override fun onTabPageStarted(tabId: String, url: String) {
+                if (tabManager.activeTab?.id == tabId) dismissLinkContext()
                 if (::pageTranslateController.isInitialized) {
                     pageTranslateController.onTabPageStarted(tabId, url)
                 }
