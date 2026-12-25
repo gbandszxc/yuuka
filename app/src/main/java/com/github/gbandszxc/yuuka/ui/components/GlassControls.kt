@@ -1208,25 +1208,24 @@ fun GlassAnchoredSheet(
         collapsedScale = collapsedScale,
         slideOffsetRatioX = slideOffsetRatioX,
         progress = progress,
+        layout = layout,
     ) {
-        layout {
-            Column(
-                modifier = modifier
-                    .yuukaLiquidGlass(
-                        shape = YuukaShapes.sheet,
-                        tint = colors.glassStrong,
-                        shadowElevation = 24.dp,
-                        opticalSheen = true,
-                    )
-                    .clip(YuukaShapes.sheet)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    ),
-                content = content,
-            )
-        }
+        Column(
+            modifier = modifier
+                .yuukaLiquidGlass(
+                    shape = YuukaShapes.sheet,
+                    tint = colors.glassStrong,
+                    shadowElevation = 24.dp,
+                    opticalSheen = true,
+                )
+                .clip(YuukaShapes.sheet)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
+            content = content,
+        )
     }
 }
 
@@ -1243,6 +1242,7 @@ fun GlassAnchoredOverlay(
     showScrim: Boolean = true,
     prepareContent: Boolean = false,
     progress: Animatable<Float, AnimationVector1D> = remember { Animatable(if (visible) 1f else 0f) },
+    layout: @Composable (@Composable () -> Unit) -> Unit = { panel -> panel() },
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = LocalYuukaColors.current
@@ -1272,17 +1272,19 @@ fun GlassAnchoredOverlay(
             )
         }
 
-        AnchoredSnapshotBox(
-            visible = visible,
-            progress = progress,
-            origin = origin,
-            slideOffsetRatioY = slideOffsetRatioY,
-            collapsedScale = collapsedScale,
-            slideOffsetRatioX = slideOffsetRatioX,
-            modifier = Modifier.align(alignment),
-            prepareContent = prepareContent,
-            content = content,
-        )
+        layout {
+            AnchoredSnapshotBox(
+                visible = visible,
+                progress = progress,
+                origin = origin,
+                slideOffsetRatioY = slideOffsetRatioY,
+                collapsedScale = collapsedScale,
+                slideOffsetRatioX = slideOffsetRatioX,
+                modifier = Modifier.align(alignment),
+                prepareContent = prepareContent,
+                content = content,
+            )
+        }
     }
 }
 
@@ -1345,13 +1347,13 @@ private fun AnchoredSnapshotBox(
     prepareContent: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val density = LocalDensity.current
-    val sheetLayer = rememberGraphicsLayer()
-    val snapshot = remember { SheetSnapshotHolder() }
     val highRate = progress.isRunning || (prepareContent && visible && LocalYuukaMotion.current.systemAnimationsEnabled)
     val frameRate = if (highRate) FrameRateCategory.High else FrameRateCategory.Default
 
-    Box(
+    GlassSnapshot(
+        visible = visible,
+        prepareContent = prepareContent,
+        content = content,
         modifier = modifier.preferredFrameRate(frameRate).graphicsLayer {
             compositingStrategy = if (prepareContent && progress.isRunning) {
                 CompositingStrategy.Offscreen
@@ -1364,7 +1366,20 @@ private fun AnchoredSnapshotBox(
             alpha = transform.alpha
             transformOrigin = origin
         },
-    ) {
+    )
+}
+
+@Composable
+internal fun GlassSnapshot(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    prepareContent: Boolean = false,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val density = LocalDensity.current
+    val sheetLayer = rememberGraphicsLayer()
+    val snapshot = remember { SheetSnapshotHolder() }
+    Box(modifier) {
         if (visible || prepareContent) {
             val placement = if (prepareContent) {
                 Modifier.clipToBounds().layout { measurable, constraints ->

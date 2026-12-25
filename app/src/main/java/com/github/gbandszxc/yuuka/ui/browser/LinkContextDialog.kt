@@ -123,14 +123,16 @@ internal fun LinkContextDialog(
     GlassAnchoredSheet(
         visible = visible,
         onDismiss = dismiss,
-        origin = (view?.parent as? WebRefreshContainer)?.pressOrigin ?: TransformOrigin.Center,
+        origin = TransformOrigin.Center,
         alignment = Alignment.Center,
         slideOffsetRatioY = 0f,
-        collapsedScale = 0.78f,
+        collapsedScale = 1f,
         progress = progress,
         modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
         layout = { sheet ->
-            if (image != null && view != null) ImagePreviewLayout(view, image, ::openImage, sheet)
+            ImagePreviewLayout(visible, view, target?.imageOrigin, { progress.value }, sheet) {
+                if (image != null && view != null) ImagePreview(view, image, target?.imageOrigin, ::openImage)
+            }
         },
     ) {
         if (image == null || tab == null || view == null) return@GlassAnchoredSheet
