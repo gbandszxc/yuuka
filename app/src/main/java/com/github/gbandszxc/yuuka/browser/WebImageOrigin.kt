@@ -1,0 +1,94 @@
+package com.github.gbandszxc.yuuka.browser
+
+import android.graphics.Bitmap
+import android.graphics.PointF
+import android.graphics.Rect
+import android.view.PixelCopy
+import android.webkit.WebView
+import kotlin.math.roundToInt
+import org.json.JSONArray
+
+internal fun WebView.captureImageOrigin(x: Float, y: Float, deliver: (WebImageOrigin) -> Unit) {
+    measurePressedImage(PointF(x, y)) { origin ->
+        if (origin == null) {
+            val (left, top) = IntArray(2).also(::getLocationInWindow)
+            val px = left + x.roundToInt()
+            val py = top + y.roundToInt()
+            val radius = (24 * resources.displayMetrics.density).roundToInt()
+            val bounds = Rect(px - radius, py - radius, px + radius, py + radius)
+            return@measurePressedImage deliver(WebImageOrigin(bounds, 1f, null))
+        }
+        val bounds = origin.boundsInWindow
+        val scale = minOf(1f, 768f / maxOf(bounds.width(), bounds.height()))
+        val bitmap = Bitmap.createBitmap(
+            (bounds.width() * scale).roundToInt().coerceAtLeast(1),
+            (bounds.height() * scale).roundToInt().coerceAtLeast(1),
+            Bitmap.Config.ARGB_8888,
+        )
+        try {
+            val request = PixelCopy.Request.Builder.ofWindow(this)
+                .setSourceRect(bounds).setDestinationBitmap(bitmap).build()
+            PixelCopy.request(request, context.mainExecutor) { result ->
+                deliver(if (result.status == PixelCopy.SUCCESS) origin.copy(thumbnail = bitmap) else origin)
+            }
+        } catch (_: IllegalArgumentException) {
+            deliver(origin)
+        }
+    }
+}
+
+internal fun WebView.measurePressedImage(press: PointF? = null, deliver: (WebImageOrigin?) -> Unit) {
+    val (left, top) = IntArray(2).also(::getLocationInWindow)
+    val viewport = Rect(left, top, left + width, top + height)
+    if (!settings.javaScriptEnabled || viewport.isEmpty) return deliver(null)
+    val lookup = if (press == null) {
+        "const img = window.__yuukaPressedImage?.deref();"
+    } else {
+        """
+        const x = ${press.x} / scale + v.offsetLeft, y = ${press.y} / scale + v.offsetTop;
+        const img = document.elementsFromPoint(x, y).find(e => e instanceof HTMLImageElement);
+        window.__yuukaPressedImage = img && new WeakRef(img);
+        """.trimIndent()
+    }
+    val script = """
+        (() => {
+          const v = visualViewport, scale = ${viewport.width()} / v.width;
+          $lookup
+          if (!img?.isConnected || !img.naturalWidth || !img.naturalHeight) return null;
+          const rect = img.getBoundingClientRect(), style = getComputedStyle(img);
+          let {left, top, right, bottom} = rect;
+          const ratio = img.naturalWidth / img.naturalHeight;
+          if (style.objectFit === 'contain' || style.objectFit === 'scale-down') {
+            const w = Math.min(rect.width, rect.height * ratio,
+                style.objectFit === 'scale-down' ? img.naturalWidth : Infinity);
+            left += (rect.width - w) / 2;
+            top += (rect.height - w / ratio) / 2;
+            right = left + w;
+            bottom = top + w / ratio;
+          }
+          for (let parent = img.parentElement; parent; parent = parent.parentElement) {
+            const css = getComputedStyle(parent);
+            if (css.overflowX === 'visible' && css.overflowY === 'visible') continue;
+            const b = parent.getBoundingClientRect();
+            if (css.overflowX !== 'visible') { left = Math.max(left, b.left); right = Math.min(right, b.right); }
+            if (css.overflowY !== 'visible') { top = Math.max(top, b.top); bottom = Math.min(bottom, b.bottom); }
+          }
+          return [(left - v.offsetLeft) * scale, (top - v.offsetTop) * scale,
+                  (right - v.offsetLeft) * scale, (bottom - v.offsetTop) * scale, ratio];
+        })()
+    """.trimIndent()
+    evaluateJavascript(script) { raw ->
+        deliver(runCatching {
+            val values = JSONArray(raw)
+            fun edge(index: Int, limit: Int) = values.getDouble(index).roundToInt().coerceIn(0, limit)
+            val bounds = Rect(
+                left + edge(0, viewport.width()), top + edge(1, viewport.height()),
+                left + edge(2, viewport.width()), top + edge(3, viewport.height()),
+            )
+            val ratio = values.getDouble(4).toFloat()
+            require(!bounds.isEmpty && ratio.isFinite() && ratio > 0f)
+            if (press != null) require(bounds.contains(left + press.x.toInt(), top + press.y.toInt()))
+            WebImageOrigin(bounds, ratio, null)
+        }.getOrNull())
+    }
+}

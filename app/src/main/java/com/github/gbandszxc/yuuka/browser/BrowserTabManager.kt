@@ -22,6 +22,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewStructure
 import android.webkit.CookieManager
@@ -1474,6 +1475,17 @@ class BrowserTabManager(
     @SuppressLint("SetJavaScriptEnabled")
     private fun createConfiguredWebView(tabId: String, isIncognito: Boolean): WebView {
         val webView = object : WebView(context) {
+            var pressX = 0f
+            var pressY = 0f
+
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    pressX = event.x
+                    pressY = event.y
+                }
+                return super.onTouchEvent(event)
+            }
+
             override fun onProvideAutofillVirtualStructure(structure: ViewStructure, flags: Int) {
                 if (importantForAutofill != IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS) {
                     super.onProvideAutofillVirtualStructure(structure, flags)
@@ -1540,10 +1552,10 @@ class BrowserTabManager(
             val hit = wv.hitTestResult
             if (hit.type !in LINK_HIT_TYPES) return@setOnLongClickListener false
             if (hit.type == WebView.HitTestResult.IMAGE_TYPE || hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) {
-                showLinkMenu(wv, hit)
+                showLinkMenu(wv, hit, webView.pressX, webView.pressY)
             } else {
                 wv.evaluateJavascript("window.__yuukaPageLongPress?.()") { handled ->
-                    if (handled != "true" && activeTab?.id == tabId) showLinkMenu(wv, hit)
+                    if (handled != "true" && activeTab?.id == tabId) showLinkMenu(wv, hit, webView.pressX, webView.pressY)
                 }
             }
             true
@@ -1573,8 +1585,19 @@ class BrowserTabManager(
         return webView
     }
 
-    private fun showLinkMenu(wv: WebView, hit: WebView.HitTestResult) {
+    private fun showLinkMenu(wv: WebView, hit: WebView.HitTestResult, x: Float, y: Float) {
         val page = wv.url
+        fun show(target: WebLinkContextTarget) {
+            if (target.imageUrl.isNullOrBlank()) {
+                callbacks.onLinkLongPressed(target)
+                return
+            }
+            wv.captureImageOrigin(x, y) { origin ->
+                if (liveWebViews[activeTab?.id]?.webView === wv && wv.url == page) {
+                    callbacks.onLinkLongPressed(target.copy(imageOrigin = origin))
+                }
+            }
+        }
         when (hit.type) {
             WebView.HitTestResult.SRC_ANCHOR_TYPE,
             WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
@@ -1587,7 +1610,7 @@ class BrowserTabManager(
                         val imageUrl = data.getString("src")?.takeIf { it.isNotBlank() }
                             ?: if (hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) hit.extra else null
                         val title = data.getString("title").orEmpty()
-                        callbacks.onLinkLongPressed(
+                        show(
                             WebLinkContextTarget(
                                 title = title,
                                 linkUrl = linkUrl,
@@ -1600,7 +1623,7 @@ class BrowserTabManager(
                 wv.requestFocusNodeHref(hrefHandler.obtainMessage())
             }
             WebView.HitTestResult.IMAGE_TYPE -> {
-                callbacks.onLinkLongPressed(
+                show(
                     WebLinkContextTarget(
                         title = "",
                         linkUrl = null,

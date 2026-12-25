@@ -1,6 +1,7 @@
 package com.github.gbandszxc.yuuka.browser
 
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.net.Uri
 import android.view.View
 import android.webkit.ValueCallback
@@ -187,11 +188,18 @@ data class PickedElementEvent(
     val payloadJson: String,
 )
 
+data class WebImageOrigin(
+    val boundsInWindow: Rect,
+    val aspectRatio: Float,
+    val thumbnail: Bitmap?,
+)
+
 data class WebLinkContextTarget(
     val title: String,
     val linkUrl: String?,
     val imageUrl: String?,
     val hitType: Int,
+    val imageOrigin: WebImageOrigin? = null,
 )
 
 enum class WebJsDialogType {
