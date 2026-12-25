@@ -99,6 +99,7 @@ class BrowserTabManager(
         val tabId: String,
         val webView: WebView,
         val isIncognito: Boolean,
+        val imagePreviews: PageImagePreviews,
         val mirror: WebHistoryMirror = WebHistoryMirror(),
         val scriptHandlers: MutableList<ScriptHandler> = mutableListOf(),
     ) {
@@ -325,9 +326,14 @@ class BrowserTabManager(
         )
     }
 
+    fun clearImagePreviews(view: WebView) {
+        liveWebViews.values.firstOrNull { it.webView === view }?.imagePreviews?.clear()
+    }
+
     fun clearWebViewData(selection: ClearDataSelection) {
         runCatching {
             liveWebViews.values.forEach { pooled ->
+                if (selection.clearCache || selection.clearSiteStorage || selection.clearCookies) pooled.imagePreviews.clear()
                 if (selection.clearCache) {
                     pooled.webView.clearCache(true)
                 }
@@ -1426,6 +1432,7 @@ class BrowserTabManager(
                 pooled.saveState()?.let { savedWebViewBundles[pooled.tabId] = it }
                 destroyPooledWebView(pooled)
             }
+            liveWebViews[activeId]?.imagePreviews?.trimMemory()
             thumbnailCache.trimToSize(thumbnailCache.maxSize() / 2)
         }
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
@@ -1448,7 +1455,7 @@ class BrowserTabManager(
     ): PooledWebView {
         liveWebViews[tabId]?.let { return it }
         val webView = createConfiguredWebView(tabId, isIncognito)
-        val pooled = PooledWebView(tabId = tabId, webView = webView, isIncognito = isIncognito)
+        val pooled = PooledWebView(tabId, webView, isIncognito, PageImagePreviews(webView, scope))
         liveWebViews[tabId] = pooled
         syncDocumentStartScripts(pooled)
         evictLruIfNeeded(keepTabId = tabId)
@@ -1587,12 +1594,15 @@ class BrowserTabManager(
 
     private fun showLinkMenu(wv: WebView, hit: WebView.HitTestResult, x: Float, y: Float) {
         val page = wv.url
-        fun show(target: WebLinkContextTarget) {
-            if (target.imageUrl.isNullOrBlank()) {
+        val pooled = liveWebViews[activeTab?.id]?.takeIf { it.webView === wv } ?: return
+        fun show(title: String, link: String?, source: String?) {
+            val preview = source?.let(pooled.imagePreviews::request)
+            val target = WebLinkContextTarget(title, link, preview, hit.type)
+            if (preview == null) {
                 callbacks.onLinkLongPressed(target)
                 return
             }
-            wv.captureImageOrigin(x, y, target.imageUrl) { origin ->
+            wv.captureImageOrigin(x, y, preview.source) { origin ->
                 if (liveWebViews[activeTab?.id]?.webView === wv && wv.url == page) {
                     callbacks.onLinkLongPressed(target.copy(imageOrigin = origin))
                 }
@@ -1609,40 +1619,14 @@ class BrowserTabManager(
                             ?: if (hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE) hit.extra else null
                         val imageUrl = data.getString("src")?.takeIf { it.isNotBlank() }
                             ?: if (hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) hit.extra else null
-                        val title = data.getString("title").orEmpty()
-                        show(
-                            WebLinkContextTarget(
-                                title = title,
-                                linkUrl = linkUrl,
-                                imageUrl = imageUrl,
-                                hitType = hit.type,
-                            ),
-                        )
+                        show(data.getString("title").orEmpty(), linkUrl, imageUrl)
                     }
                 }
                 wv.requestFocusNodeHref(hrefHandler.obtainMessage())
             }
-            WebView.HitTestResult.IMAGE_TYPE -> {
-                show(
-                    WebLinkContextTarget(
-                        title = "",
-                        linkUrl = null,
-                        imageUrl = hit.extra,
-                        hitType = hit.type,
-                    ),
-                )
-            }
+            WebView.HitTestResult.IMAGE_TYPE -> show("", null, hit.extra)
             WebView.HitTestResult.EMAIL_TYPE,
-            WebView.HitTestResult.PHONE_TYPE -> {
-                callbacks.onLinkLongPressed(
-                    WebLinkContextTarget(
-                        title = "",
-                        linkUrl = hit.extra,
-                        imageUrl = null,
-                        hitType = hit.type,
-                    ),
-                )
-            }
+            WebView.HitTestResult.PHONE_TYPE -> show("", hit.extra, null)
         }
     }
 
@@ -1726,6 +1710,7 @@ class BrowserTabManager(
             if (pooled.webView !== view) return
             val existingTab = _tabs.value.firstOrNull { it.id == tabId } ?: return
             if (existingTab.isHome && !existingTab.isPendingWindow) return
+            pooled.imagePreviews.clear()
             pooled.mirror.onPageStarted()
             passwords.prompt.value?.let {
                 if (it.tab == tabId && it.proposed == null) passwords.dismiss()
@@ -2063,6 +2048,7 @@ class BrowserTabManager(
     }
 
     private fun destroyPooledWebView(pooled: PooledWebView) {
+        pooled.imagePreviews.clear()
         lastVisitedByTab.remove(pooled.tabId)
         userscriptBridge?.detachFromWebView(pooled.tabId, pooled.webView)
         passwords.detach(pooled.webView)

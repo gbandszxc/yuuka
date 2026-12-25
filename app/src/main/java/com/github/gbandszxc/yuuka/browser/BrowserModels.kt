@@ -197,7 +197,7 @@ data class WebImageOrigin(
 data class WebLinkContextTarget(
     val title: String,
     val linkUrl: String?,
-    val imageUrl: String?,
+    val imagePreview: WebImagePreview?,
     val hitType: Int,
     val imageOrigin: WebImageOrigin? = null,
 )

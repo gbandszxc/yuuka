@@ -771,6 +771,9 @@ class YuukaApp : Application() {
         val accountId = repository.activeAccountId.value
         appScope.launch(Dispatchers.Main.immediate) {
             try {
+                if (selection.clearCache || selection.clearSiteStorage || selection.clearCookies) {
+                    tabManager.clearImagePreviews(view)
+                }
                 val cleared = view.clearSiteData(page, selection)
                 if (selection.clearHistory || selection.clearDownloadRecords) {
                     val removed = repository.clearSiteRecords(accountId, page.host, selection)

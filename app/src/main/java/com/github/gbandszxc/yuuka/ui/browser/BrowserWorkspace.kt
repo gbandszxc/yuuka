@@ -238,7 +238,7 @@ fun BrowserWorkspace(
     }
 
     val imageProgress = remember { Animatable(0f) }
-    val previewImage = remember(state.pendingLinkContext) { state.pendingLinkContext?.previewImageUrl() }
+    val previewImage = state.pendingLinkContext?.imagePreview
     val dialogModalOpen = siteVisible ||
         clearDataVisible ||
         (state.pendingLinkContext != null && previewImage == null) ||
@@ -821,7 +821,7 @@ fun BrowserWorkspace(
             )
         }
 
-        LinkContextDialog(state, actions, previewImage, imageProgress)
+        LinkContextDialog(state, actions, imageProgress)
 
         JsPromptDialog(
             request = state.pendingJsDialog,

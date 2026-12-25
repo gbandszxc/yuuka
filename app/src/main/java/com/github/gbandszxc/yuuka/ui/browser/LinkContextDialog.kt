@@ -36,7 +36,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.R
-import com.github.gbandszxc.yuuka.browser.WebLinkContextTarget
 import com.github.gbandszxc.yuuka.browser.hideMarkedImage
 import com.github.gbandszxc.yuuka.browser.imageRuleKey
 import com.github.gbandszxc.yuuka.browser.resolveImageSource
@@ -60,19 +59,16 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private data class ContextAction(val icon: ImageVector, val label: Int, val run: () -> Unit)
 
-internal fun WebLinkContextTarget.previewImageUrl(): String? = imageUrl?.takeIf {
-    it.startsWith("data:image/", true) || it.startsWith("blob:") || it.toHttpUrlOrNull() != null
-}
-
 @Composable
 internal fun LinkContextDialog(
     state: BrowserWorkspaceState,
     actions: BrowserWorkspaceActions,
-    image: String?,
     progress: Animatable<Float, AnimationVector1D>,
 ) {
     val scope = rememberCoroutineScope()
     val target = state.pendingLinkContext
+    val preview = target?.imagePreview
+    val image = preview?.source
     val tab = state.activeTab
     val view = state.activeWebView
     val context = LocalContext.current
@@ -131,7 +127,7 @@ internal fun LinkContextDialog(
         modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
         layout = { sheet ->
             ImagePreviewLayout(visible, view, target?.imageOrigin, { progress.value }, sheet) {
-                if (image != null && view != null) ImagePreview(view, image, target?.imageOrigin, ::openImage)
+                if (preview != null) ImagePreview(preview, target.imageOrigin, ::openImage)
             }
         },
     ) {
