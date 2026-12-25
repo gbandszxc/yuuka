@@ -1592,7 +1592,7 @@ class BrowserTabManager(
                 callbacks.onLinkLongPressed(target)
                 return
             }
-            wv.captureImageOrigin(x, y) { origin ->
+            wv.captureImageOrigin(x, y, target.imageUrl) { origin ->
                 if (liveWebViews[activeTab?.id]?.webView === wv && wv.url == page) {
                     callbacks.onLinkLongPressed(target.copy(imageOrigin = origin))
                 }

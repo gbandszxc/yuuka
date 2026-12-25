@@ -1,15 +1,17 @@
 package com.github.gbandszxc.yuuka.browser
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.PointF
 import android.graphics.Rect
 import android.view.PixelCopy
 import android.webkit.WebView
 import kotlin.math.roundToInt
 import org.json.JSONArray
+import org.json.JSONObject
 
-internal fun WebView.captureImageOrigin(x: Float, y: Float, deliver: (WebImageOrigin) -> Unit) {
-    measurePressedImage(PointF(x, y)) { origin ->
+internal fun WebView.captureImageOrigin(x: Float, y: Float, source: String, deliver: (WebImageOrigin) -> Unit) {
+    measurePressedImage(PointF(x, y), source) { origin ->
         if (origin == null) {
             val (left, top) = IntArray(2).also(::getLocationInWindow)
             val px = left + x.roundToInt()
@@ -25,19 +27,34 @@ internal fun WebView.captureImageOrigin(x: Float, y: Float, deliver: (WebImageOr
             (bounds.height() * scale).roundToInt().coerceAtLeast(1),
             Bitmap.Config.ARGB_8888,
         )
+        fun fallback() {
+            val thumbnail = runCatching {
+                val (left, top) = IntArray(2).also(::getLocationInWindow)
+                val canvas = Canvas(bitmap)
+                canvas.scale(scale, scale)
+                canvas.translate((left - bounds.left - scrollX).toFloat(), (top - bounds.top - scrollY).toFloat())
+                draw(canvas)
+                bitmap
+            }.getOrNull()
+            deliver(origin.copy(thumbnail = thumbnail))
+        }
         try {
             val request = PixelCopy.Request.Builder.ofWindow(this)
                 .setSourceRect(bounds).setDestinationBitmap(bitmap).build()
             PixelCopy.request(request, context.mainExecutor) { result ->
-                deliver(if (result.status == PixelCopy.SUCCESS) origin.copy(thumbnail = bitmap) else origin)
+                if (result.status == PixelCopy.SUCCESS) deliver(origin.copy(thumbnail = bitmap)) else fallback()
             }
         } catch (_: IllegalArgumentException) {
-            deliver(origin)
+            fallback()
         }
     }
 }
 
-internal fun WebView.measurePressedImage(press: PointF? = null, deliver: (WebImageOrigin?) -> Unit) {
+internal fun WebView.measurePressedImage(
+    press: PointF? = null,
+    source: String? = null,
+    deliver: (WebImageOrigin?) -> Unit,
+) {
     val (left, top) = IntArray(2).also(::getLocationInWindow)
     val viewport = Rect(left, top, left + width, top + height)
     if (!settings.javaScriptEnabled || viewport.isEmpty) return deliver(null)
@@ -46,8 +63,20 @@ internal fun WebView.measurePressedImage(press: PointF? = null, deliver: (WebIma
     } else {
         """
         const x = ${press.x} / scale + v.offsetLeft, y = ${press.y} / scale + v.offsetTop;
-        const img = document.elementsFromPoint(x, y).find(e => e instanceof HTMLImageElement);
-        window.__yuukaPressedImage = img && new WeakRef(img);
+        const stack = document.elementsFromPoint(x, y);
+        const src = ${JSONObject.quote(source?.takeUnless { it.startsWith("data:", true) }.orEmpty())};
+        const matches = node => {
+          if (!(node instanceof HTMLImageElement)) return false;
+          if (src && node.currentSrc !== src && node.src !== src) return false;
+          const r = node.getBoundingClientRect();
+          return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+        };
+        const link = stack.find(node => node.matches('a[href]'));
+        const img = stack.find(matches) ||
+            (link && Array.prototype.find.call(link.querySelectorAll('img'), matches)) ||
+            (src && Array.prototype.find.call(document.images, matches)) ||
+            stack.find(node => node instanceof HTMLImageElement);
+        if (typeof WeakRef === 'function') window.__yuukaPressedImage = img && new WeakRef(img);
         """.trimIndent()
     }
     val script = """

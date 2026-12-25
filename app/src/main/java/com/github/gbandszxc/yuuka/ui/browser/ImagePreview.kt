@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,11 +68,13 @@ internal fun ImagePreview(view: WebView, source: String, origin: WebImageOrigin?
     val drawable = result?.getOrNull()
     when {
         drawable != null -> PreviewDrawable(drawable, open)
-        result == null && origin?.thumbnail != null -> Image(
+        origin?.thumbnail != null -> Image(
             bitmap = origin.thumbnail.asImageBitmap(),
             contentDescription = stringResource(R.string.image_clip_label),
             contentScale = ContentScale.Fit,
-            modifier = Modifier.aspectRatio(origin.aspectRatio).clickable(role = Role.Button, onClick = open),
+            modifier = Modifier.aspectRatio(origin.aspectRatio).wrapContentSize()
+                .aspectRatio(origin.thumbnail.width.toFloat() / origin.thumbnail.height)
+                .clip(YuukaShapes.card).clickable(role = Role.Button, onClick = open),
         )
         result == null -> CircularProgressIndicator(Modifier.size(32.dp), color = colors.accent, strokeWidth = 3.dp)
         else -> Row(
