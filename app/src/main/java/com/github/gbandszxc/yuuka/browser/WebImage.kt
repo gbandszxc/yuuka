@@ -8,6 +8,8 @@ import android.webkit.MimeTypeMap
 import android.webkit.WebView
 import androidx.core.content.FileProvider
 import com.github.gbandszxc.yuuka.R
+import com.github.gbandszxc.yuuka.data.net.SharedHttp
+import com.github.gbandszxc.yuuka.data.net.SharedHttp.readBodyBytesCapped
 import java.io.File
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
@@ -15,9 +17,9 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
-import com.github.gbandszxc.yuuka.data.net.SharedHttp
+import okhttp3.Call
 import okhttp3.Request
 import okio.ByteString.Companion.encodeUtf8
 import org.json.JSONObject
@@ -70,12 +72,50 @@ internal suspend fun WebView.resolveImageSource(source: String): String {
         ?.takeIf { it.startsWith("data:image/png;base64,") } ?: error("无法读取图片")
 }
 
+private fun WebView.imageCall(url: HttpUrl): Call {
+    require(url.username.isEmpty() && url.password.isEmpty())
+    val page = this.url?.toHttpUrlOrNull()
+    val sameOrigin = page != null && url.host == page.host && url.scheme == page.scheme && url.port == page.port
+    val cookies = if (sameOrigin) pageCookies().getCookie(url.toString()) else null
+    val request = Request.Builder().url(url).header("User-Agent", settings.userAgentString).apply {
+        if (page != null && (!page.isHttps || url.isHttps)) {
+            header("Referer", page.resolve("/")!!.newBuilder().username("").password("").build().toString())
+        }
+        header("Accept", "image/*")
+    }.build()
+    val session = if (cookies.isNullOrEmpty()) client else client.newBuilder().addNetworkInterceptor { chain ->
+        val next = chain.request()
+        chain.proceed(if (next.url == url) next.newBuilder().header("Cookie", cookies).build() else next)
+    }.build()
+    return session.newCall(request)
+}
+
+internal suspend fun WebView.imagePreviewBytes(source: String): ByteArray {
+    val resolved = resolveImageSource(source)
+    val call = resolved.toHttpUrlOrNull()?.let { imageCall(it) }
+    return withContext(Dispatchers.IO) {
+        if (call == null) return@withContext decodeInlineImage(resolved)
+        suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { call.cancel() }
+            continuation.resumeWith(runCatching {
+                call.execute().use { response ->
+                    check(response.isSuccessful)
+                    response.readBodyBytesCapped(MAX_BYTES.toLong())
+                }
+            })
+        }
+    }
+}
+
+private fun decodeInlineImage(source: String): ByteArray {
+    require(source.startsWith("data:image/", true) && source.length <= MAX_BYTES * 2)
+    val bytes = checkNotNull(MediaStoreSaver.decodeBase64OrDataUri(source)).bytes
+    require(bytes.size <= MAX_BYTES)
+    return bytes
+}
+
 internal suspend fun transferImage(context: Context, view: WebView, source: String) {
-    val url = source.toHttpUrlOrNull()
-    val page = view.url?.toHttpUrlOrNull()
-    val userAgent = view.settings.userAgentString
-    val sameOrigin = url != null && page != null && url.host == page.host && url.scheme == page.scheme && url.port == page.port
-    val cookies = if (sameOrigin) view.pageCookies().getCookie(source) else null
+    val call = source.toHttpUrlOrNull()?.let { view.imageCall(it) }
     val file = withContext(Dispatchers.IO) {
         val directory = File(context.cacheDir, "shared-images")
         directory.mkdirs()
@@ -83,28 +123,15 @@ internal suspend fun transferImage(context: Context, view: WebView, source: Stri
             ?.forEach { it.delete() }
         val temp = File.createTempFile("image-", ".tmp", directory)
         try {
-            if (url != null) {
-                require(url.username.isEmpty() && url.password.isEmpty())
-                val request = Request.Builder().url(url).header("User-Agent", userAgent).apply {
-                    if (page != null && (!page.isHttps || url.isHttps)) {
-                        header("Referer", page.resolve("/")!!.newBuilder().username("").password("").build().toString())
-                    }
-                    header("Accept", "image/*")
-                }.build()
-                val session = if (cookies.isNullOrEmpty()) client else client.newBuilder().addNetworkInterceptor { chain ->
-                    val next = chain.request()
-                    chain.proceed(if (next.url == url) next.newBuilder().header("Cookie", cookies).build() else next)
-                }.build()
-                session.newCall(request).execute().use { response ->
+            if (call != null) {
+                call.execute().use { response ->
                     check(response.isSuccessful)
                     val body = checkNotNull(response.body)
                     check(body.contentLength() <= MAX_BYTES)
                     temp.writeImage(body.byteStream())
                 }
             } else {
-                require(source.startsWith("data:image/", true) && source.length <= MAX_BYTES * 2)
-                val data = checkNotNull(MediaStoreSaver.decodeBase64OrDataUri(source))
-                temp.writeImage(data.bytes.inputStream())
+                temp.writeBytes(decodeInlineImage(source))
             }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(temp.path, bounds)
