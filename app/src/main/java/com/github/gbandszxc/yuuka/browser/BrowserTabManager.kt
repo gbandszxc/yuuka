@@ -210,6 +210,7 @@ class BrowserTabManager(
     var activeAccountId: String = if (AccountIds.isValid(initialAccountId)) initialAccountId else AccountIds.DEFAULT
         private set
     private var lastRegularId: String? = null
+    private val imagePreviewCache = ImagePreviewCache()
     private val liveWebViews = LinkedHashMap<String, PooledWebView>()
     private val savedWebViewBundles = object : LinkedHashMap<String, SavedWebViewState>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SavedWebViewState>?): Boolean =
@@ -1451,7 +1452,7 @@ class BrowserTabManager(
                 pooled.saveState()?.let { savedWebViewBundles[pooled.tabId] = it }
                 destroyPooledWebView(pooled)
             }
-            liveWebViews[activeId]?.imagePreviews?.trimMemory()
+            imagePreviewCache.clear()
             thumbnailCache.trimToSize(thumbnailCache.maxSize() / 2)
         }
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
@@ -1474,7 +1475,7 @@ class BrowserTabManager(
     ): PooledWebView {
         liveWebViews[tabId]?.let { return it }
         val webView = createConfiguredWebView(tabId, isIncognito)
-        val pooled = PooledWebView(tabId, webView, isIncognito, PageImagePreviews(webView, scope))
+        val pooled = PooledWebView(tabId, webView, isIncognito, PageImagePreviews(webView, scope, imagePreviewCache))
         liveWebViews[tabId] = pooled
         syncDocumentStartScripts(pooled)
         evictLruIfNeeded(keepTabId = tabId)

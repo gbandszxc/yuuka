@@ -31,13 +31,36 @@ class WebImagePreview internal constructor(
     }
 }
 
-internal class PageImagePreviews(private val view: WebView, private val scope: CoroutineScope) {
-    private data class Decoded(val drawable: Drawable, val size: Int)
+internal class ImagePreviewCache {
+    private data class Key(val owner: Any, val source: String)
+    data class Decoded(val drawable: Drawable, val size: Int)
+
+    private val entries = object : LruCache<Key, Decoded>(32 * 1024 * 1024) {
+        override fun sizeOf(key: Key, value: Decoded) = value.size.coerceAtLeast(64 * 1024)
+    }
+
+    fun get(owner: Any, source: String) = entries.get(Key(owner, source))?.drawable
+
+    fun put(owner: Any, source: String, decoded: Decoded) {
+        if (decoded.size in 1..entries.maxSize()) entries.put(Key(owner, source), decoded)
+    }
+
+    fun removePage(owner: Any) {
+        if (entries.size() == 0) return
+        entries.snapshot().keys.filter { it.owner === owner }.forEach(entries::remove)
+    }
+
+    fun clear() = entries.evictAll()
+}
+
+internal class PageImagePreviews(
+    private val view: WebView,
+    private val scope: CoroutineScope,
+    private val cache: ImagePreviewCache,
+) {
     private data class Pending(val preview: WebImagePreview, val job: Job)
 
-    private val cache = object : LruCache<String, Decoded>(16 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Decoded) = value.size.coerceAtLeast(64 * 1024)
-    }
+    private val owner = Any()
     private var pending: Pending? = null
 
     fun request(source: String): WebImagePreview? {
@@ -45,8 +68,8 @@ internal class PageImagePreviews(private val view: WebView, private val scope: C
         if (!remote && !source.startsWith("data:image/", true) && !source.startsWith("blob:")) return null
         pending?.preview?.takeIf { it.source == source }?.let { return it }
         cancelPending()
-        val cached = if (remote) cache.get(source) else null
-        val preview = WebImagePreview(source, cached?.drawable) { load(it, remote) }
+        val cached = if (remote) cache.get(owner, source) else null
+        val preview = WebImagePreview(source, cached) { load(it, remote) }
         if (cached == null) load(preview, remote)
         return preview
     }
@@ -58,7 +81,7 @@ internal class PageImagePreviews(private val view: WebView, private val scope: C
             try {
                 val bytes = view.imagePreviewBytes(preview.source)
                 val decoded = withContext(Dispatchers.Default) { decode(bytes, maxEdge) }
-                if (remote && decoded.size <= cache.maxSize()) cache.put(preview.source, decoded)
+                if (remote) cache.put(owner, preview.source, decoded)
                 preview.state.value = Result.success(decoded.drawable)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -79,12 +102,10 @@ internal class PageImagePreviews(private val view: WebView, private val scope: C
 
     fun clear() {
         cancelPending()
-        cache.evictAll()
+        cache.removePage(owner)
     }
 
-    fun trimMemory() = cache.evictAll()
-
-    private fun decode(bytes: ByteArray, maxEdge: Int): Decoded {
+    private fun decode(bytes: ByteArray, maxEdge: Int): ImagePreviewCache.Decoded {
         val drawable = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
             val width = info.size.width
             val height = info.size.height
@@ -95,6 +116,6 @@ internal class PageImagePreviews(private val view: WebView, private val scope: C
         }
         val size = if (drawable is BitmapDrawable) drawable.bitmap.allocationByteCount
             else bytes.size + drawable.intrinsicWidth * drawable.intrinsicHeight * 8
-        return Decoded(drawable, size)
+        return ImagePreviewCache.Decoded(drawable, size)
     }
 }
