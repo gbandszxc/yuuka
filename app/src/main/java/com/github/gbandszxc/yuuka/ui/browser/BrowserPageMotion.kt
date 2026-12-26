@@ -7,7 +7,7 @@ import android.view.View
 import android.view.ViewTreeObserver
 import android.webkit.WebView
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -51,9 +51,10 @@ private class PageViewport {
     var tabId: String? = null
     var home = true
     var bounds = Rect.Zero
+    var motion: BrowserPageMotion? = null
 }
 
-internal enum class PageChange { Home, Web, Slide, Select }
+internal enum class PageChange(val duration: Int) { Home(300), Web(280), Slide(240), Select(220) }
 
 internal class BrowserPageMotion(
     val change: PageChange,
@@ -61,13 +62,17 @@ internal class BrowserPageMotion(
     val toHome: Boolean,
     val direction: Int,
     var preview: Bitmap?,
+    initialProgress: Float,
+    initialFrame: ImageBitmap?,
 ) {
-    val progress = Animatable(0f)
+    val progress = Animatable(initialProgress)
     val reveal = Animatable(if (toHome) 1f else 0f)
     val ready = CompletableDeferred<Unit>()
     val captured = CompletableDeferred<Unit>()
-    var outgoing by mutableStateOf<ImageBitmap?>(null)
+    var outgoing by mutableStateOf(initialFrame)
     var finished by mutableStateOf(false)
+
+    val needsCapture get() = !fromHome && change != PageChange.Select
 
     val depth get() = when (change) {
         PageChange.Home -> 1f - progress.value
@@ -100,20 +105,33 @@ internal fun rememberBrowserPageMotion(
             previous.home && tab.isHome -> return@remember null
             else -> PageChange.Slide
         }
+        val interrupted = previous.motion?.takeUnless { it.finished }
+        if (change == PageChange.Home && interrupted?.change == PageChange.Web && interrupted.depth == 0f) {
+            return@remember null
+        }
+        val reversing = interrupted?.takeIf {
+            change == PageChange.Web && it.change == PageChange.Home && it.outgoing != null
+        }
         BrowserPageMotion(
-            change, previous.home, tab.isHome, if (newIndex > oldIndex) 1 else -1,
-            if (!tab.isHome) state.thumbnailProvider(tab.id) else null,
+            change = change,
+            fromHome = previous.home,
+            toHome = tab.isHome,
+            direction = if (newIndex > oldIndex) 1 else -1,
+            preview = if (!tab.isHome && change != PageChange.Web) state.thumbnailProvider(tab.id) else null,
+            initialProgress = reversing?.depth ?: 0f,
+            initialFrame = reversing?.outgoing,
         )
     }
     SideEffect {
         previous.tabId = tab?.id
         previous.home = tab?.isHome != false
         previous.bounds = viewport
+        previous.motion = transition
     }
     if (transition == null || transition.finished) return null
 
     DisposableEffect(transition) {
-        val capture = if (!transition.fromHome && transition.change != PageChange.Select) {
+        val capture = if (transition.needsCapture) {
             captureDeparture(root, previous.bounds, transition)
         } else null
         if (capture == null) transition.captured.complete(Unit)
@@ -127,16 +145,14 @@ internal fun rememberBrowserPageMotion(
     }
     LaunchedEffect(transition) {
         transition.captured.await()
+        if (transition.needsCapture && transition.outgoing == null) {
+            transition.progress.snapTo(1f)
+        }
         if (transition.change == PageChange.Web) transition.ready.await()
-        if (transition.change == PageChange.Slide && !transition.toHome && transition.preview == null) {
-            withTimeoutOrNull(180) { transition.ready.await() }
+        if (transition.change == PageChange.Slide && !transition.toHome) {
+            withTimeoutOrNull(if (transition.preview == null) 180 else 80) { transition.ready.await() }
         }
-        val duration = when (transition.change) {
-            PageChange.Home -> 300
-            PageChange.Web -> 280
-            PageChange.Slide -> 240
-            PageChange.Select -> 220
-        }
+        val duration = (transition.change.duration * (1f - transition.progress.value)).roundToInt()
         coroutineScope {
             if (transition.ready.isCompleted) {
                 transition.reveal.snapTo(1f)
@@ -146,7 +162,12 @@ internal fun rememberBrowserPageMotion(
                     transition.reveal.animateTo(1f, motion.effectsTween(140))
                 }
             }
-            transition.progress.animateTo(1f, tween(motion.effectsDuration(duration), easing = FastOutSlowInEasing))
+            if (duration > 0) {
+                transition.progress.animateTo(
+                    1f,
+                    tween(motion.effectsDuration(duration), easing = CubicBezierEasing(0.28f, 0f, 0.52f, 1f)),
+                )
+            }
             transition.outgoing = null
         }
         transition.preview = null
@@ -165,7 +186,7 @@ private fun captureDeparture(root: View, bounds: Rect, transition: BrowserPageMo
     )
     val observer = root.viewTreeObserver
     var pending = true
-    val deadline = SystemClock.uptimeMillis() + 80
+    var deadline = 0L
     lateinit var guard: ViewTreeObserver.OnPreDrawListener
     fun release() {
         pending = false
@@ -174,6 +195,7 @@ private fun captureDeparture(root: View, bounds: Rect, transition: BrowserPageMo
     }
     // PixelCopy reads the last submitted window buffer. Keep it until the copy completes.
     guard = ViewTreeObserver.OnPreDrawListener {
+        if (deadline == 0L) deadline = SystemClock.uptimeMillis() + 80
         if (SystemClock.uptimeMillis() >= deadline) release()
         !pending
     }
@@ -195,10 +217,9 @@ private fun captureDeparture(root: View, bounds: Rect, transition: BrowserPageMo
     return ::release
 }
 
-internal fun Modifier.departure(motion: BrowserPageMotion): Modifier =
-    pageTransform(motion, entering = false, home = false).drawBehind {
-        motion.outgoing?.let { drawImage(it, dstSize = size.toIntSize()) }
-    }
+internal fun Modifier.pageFrame(motion: BrowserPageMotion): Modifier = drawBehind {
+    motion.outgoing?.let { drawImage(it, dstSize = size.toIntSize()) }
+}
 
 private suspend fun WebView.awaitVisibleFrame(root: View) {
     if (!isShown || width == 0) {
@@ -266,7 +287,8 @@ internal fun PagePreview(bitmap: Bitmap?, modifier: Modifier) {
             Image(
                 bitmap = remember(bitmap) { bitmap.asImageBitmap() },
                 contentDescription = null,
-                contentScale = ContentScale.FillBounds,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {

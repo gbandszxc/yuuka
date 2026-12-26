@@ -367,6 +367,7 @@ fun BrowserWorkspace(
             Box(
                 viewport.zIndex(if (isHome) -1f else 0f).onGloballyPositioned { webBounds = it.boundsInWindow() }
                     .pageTransform(pageMotion, entering = true, home = false)
+                    .then(if (pageMotion?.change == PageChange.Web) Modifier.pageFrame(pageMotion) else Modifier)
                     .recordTabContent(if (isHome) null else expandingLayer),
             ) {
                 AndroidView(
@@ -404,8 +405,8 @@ fun BrowserWorkspace(
                     })
                 }
             }
-            if (pageMotion != null && !pageMotion.fromHome && pageMotion.change != PageChange.Select) {
-                Spacer(viewport.departure(pageMotion))
+            if (pageMotion?.needsCapture == true) {
+                Spacer(viewport.pageTransform(pageMotion, entering = false, home = false).pageFrame(pageMotion))
             }
             if (refresh != null) {
                 PullIndicator(refresh, YuukaIcons.Refresh, webTopClearance, Modifier.yuukaBrowserInsets())
@@ -528,6 +529,7 @@ fun BrowserWorkspace(
             actions = actions,
             onDismiss = { tabSwitcherVisible.value = false },
             expanding = expansion != null,
+            pageChanging = pageMotion != null,
             onExpand = { id, bounds ->
                 val target = state.tabs.firstOrNull { it.id == id }
                 val backdrop = activeTab?.takeIf { !it.isHome && it.isIncognito == target?.isIncognito }

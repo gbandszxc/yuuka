@@ -185,6 +185,7 @@ fun TabSwitcherOverlay(
     actions: BrowserWorkspaceActions,
     onDismiss: () -> Unit,
     expanding: Boolean,
+    pageChanging: Boolean,
     onExpand: (String, Rect) -> Unit,
 ) {
     val colors = LocalYuukaColors.current
@@ -195,7 +196,7 @@ fun TabSwitcherOverlay(
     val listMode by state.tabListMode
     val visible by visibility
     val activeTab = state.activeTab
-    val canPrepare = !expanding && activeTab != null && !activeTab.isLoading && state.isRouteInteractive &&
+    val canPrepare = !pageChanging && !expanding && activeTab != null && !activeTab.isLoading && state.isRouteInteractive &&
         state.fullscreenVideoView == null
     val prepared = rememberSwitcherPreparation(canPrepare, state.activeAccount.id, activeTab?.id)
     val backgroundTabId = if (visible) null else activeTab?.id
