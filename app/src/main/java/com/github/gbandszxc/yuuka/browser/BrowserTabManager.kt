@@ -142,10 +142,14 @@ class BrowserTabManager(
     private val thumbnailCache = object : android.util.LruCache<String, Bitmap>(6 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
+    private val transitionFrames = android.util.LruCache<String, Bitmap>(3)
+    private var captureSequence = 0L
     private val _thumbnailVersion = MutableStateFlow(0)
     val thumbnailVersion: StateFlow<Int> = _thumbnailVersion.asStateFlow()
 
     fun thumbnailFor(tabId: String): Bitmap? = thumbnailCache.get(tabId)
+
+    fun transitionFrameFor(tabId: String): Bitmap? = transitionFrames.get(tabId) ?: thumbnailFor(tabId)
 
     private fun putThumbnail(tabId: String, bitmap: Bitmap) {
         thumbnailCache.put(tabId, bitmap)
@@ -153,12 +157,16 @@ class BrowserTabManager(
     }
 
     private fun removeThumbnail(tabId: String) {
+        transitionFrames.remove(tabId)
         if (thumbnailCache.remove(tabId) != null) _thumbnailVersion.update { it + 1 }
     }
 
     private fun evictThumbnails(ids: Set<String>) {
         var changed = false
-        for (id in ids) if (thumbnailCache.remove(id) != null) changed = true
+        for (id in ids) {
+            transitionFrames.remove(id)
+            if (thumbnailCache.remove(id) != null) changed = true
+        }
         if (changed) _thumbnailVersion.update { it + 1 }
     }
 
@@ -349,6 +357,9 @@ class BrowserTabManager(
     }
 
     fun clearWebViewData(selection: ClearDataSelection) {
+        if (selection.clearCache || selection.clearSiteStorage || selection.clearCookies) {
+            clearPageFrames()
+        }
         runCatching {
             liveWebViews.values.forEach { pooled ->
                 if (selection.clearCache || selection.clearSiteStorage || selection.clearCookies) pooled.imagePreviews.clear()
@@ -392,7 +403,7 @@ class BrowserTabManager(
     fun captureActiveThumbnail() {
         val id = _activeTabId.value ?: return
         val wv = liveWebViews[id]?.webView ?: return
-        captureThumbnail(id, wv, fromWindow = true)
+        captureThumbnail(id, wv)
     }
 
     fun createTab(
@@ -1344,8 +1355,7 @@ class BrowserTabManager(
         }
         savedWebViewBundles.clear()
         closedTabStack.clear()
-        thumbnailCache.evictAll()
-        _thumbnailVersion.update { it + 1 }
+        clearPageFrames()
         _canReopenClosedTab.value = false
         _sniffedMediaByTab.update { items -> items.filterKeys { key -> incognito.any { it.id == key } } }
         _devtoolsNetworkByTab.update { items -> items.filterKeys { key -> incognito.any { it.id == key } } }
@@ -1395,8 +1405,7 @@ class BrowserTabManager(
             savedBundles = HashMap(),
             closedTabs = emptyList(),
         )
-        thumbnailCache.evictAll()
-        _thumbnailVersion.update { it + 1 }
+        clearPageFrames()
         savedWebViewBundles.clear()
         closedTabStack.clear()
 
@@ -1442,9 +1451,16 @@ class BrowserTabManager(
         }
         liveWebViews.clear()
         savedWebViewBundles.clear()
-        thumbnailCache.evictAll()
+        clearPageFrames()
         if (_tabs.value.any { it.isIncognito }) cleanupIncognitoProfile()
         scope.cancel()
+    }
+
+    private fun clearPageFrames() {
+        captureSequence++
+        transitionFrames.evictAll()
+        thumbnailCache.evictAll()
+        _thumbnailVersion.update { it + 1 }
     }
 
     fun onUiVisible() {
@@ -1453,9 +1469,12 @@ class BrowserTabManager(
     }
 
     fun onUiHidden() {
+        captureSequence++
+        transitionFrames.evictAll()
         imagePreviewCache.clear()
         liveWebViews.values.forEach { it.imagePreviews.clear() }
         thumbnailCache.trimToSize(thumbnailCache.maxSize() / 2)
+        _thumbnailVersion.update { it + 1 }
         if (backgroundTrim?.isActive == true) return
         backgroundTrim = scope.launch {
             delay(120_000)
@@ -1470,8 +1489,7 @@ class BrowserTabManager(
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) onUiHidden()
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             rebalanceTabs(limit = 1)
-            thumbnailCache.evictAll()
-            _thumbnailVersion.update { it + 1 }
+            clearPageFrames()
             while (savedWebViewBundles.size > 4) {
                 val firstKey = savedWebViewBundles.keys.firstOrNull() ?: break
                 savedWebViewBundles.remove(firstKey)
@@ -2090,8 +2108,12 @@ class BrowserTabManager(
             val pooled = liveWebViews[id] ?: continue
             when (tier) {
                 TabResidency.Active, TabResidency.Hot -> Unit
-                TabResidency.Warm -> pooled.imagePreviews.clear()
+                TabResidency.Warm -> {
+                    pooled.imagePreviews.clear()
+                    transitionFrames.remove(id)
+                }
                 TabResidency.Sleeping -> {
+                    transitionFrames.remove(id)
                     liveWebViews.remove(id)
                     pooled.saveState()?.let { savedWebViewBundles[id] = it }
                     destroyPooledWebView(pooled)
@@ -2172,14 +2194,13 @@ class BrowserTabManager(
         if (settings.userAgentString != ua) settings.userAgentString = ua
     }
 
-    private fun captureThumbnail(tabId: String, webView: WebView, fromWindow: Boolean = false) {
+    private fun captureThumbnail(tabId: String, webView: WebView) {
         val width = webView.width
         val height = webView.height
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
-        if (tab.isHome || webView.visibility == View.INVISIBLE || width <= 0 || height <= 0) return
-        if (!fromWindow && thumbnailCache.get(tabId) != null) return
-        if (!fromWindow || !webView.isShown) return
-        val scale = minOf(240f / width, 480f / height)
+        if (tab.isHome || !webView.isShown || width <= 0 || height <= 0) return
+        val sequence = ++captureSequence
+        val scale = minOf(1f, 720f / width, 1584f / height)
         val targetW = (width * scale).toInt().coerceAtLeast(1)
         val targetH = (height * scale).toInt().coerceAtLeast(1)
         val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
@@ -2190,7 +2211,7 @@ class BrowserTabManager(
                 .setDestinationBitmap(bitmap)
                 .build()
             PixelCopy.request(request, context.mainExecutor) { result ->
-                if (result.status != PixelCopy.SUCCESS || liveWebViews[tabId]?.webView !== webView) {
+                if (sequence != captureSequence || result.status != PixelCopy.SUCCESS || liveWebViews[tabId]?.webView !== webView) {
                     bitmap.recycle()
                     return@request
                 }
@@ -2203,7 +2224,16 @@ class BrowserTabManager(
                     bitmap.recycle()
                     return@request
                 }
-                putThumbnail(tabId, bitmap)
+                transitionFrames.put(tabId, bitmap)
+                scope.launch {
+                    val thumbnail = withContext(Dispatchers.Default) {
+                        val ratio = minOf(1f, 240f / targetW, 480f / targetH)
+                        Bitmap.createScaledBitmap(
+                            bitmap, (targetW * ratio).toInt().coerceAtLeast(1), (targetH * ratio).toInt().coerceAtLeast(1), true,
+                        )
+                    }
+                    if (sequence == captureSequence && transitionFrames.get(tabId) === bitmap) putThumbnail(tabId, thumbnail)
+                }
             }
         } catch (_: IllegalArgumentException) {
             bitmap.recycle()

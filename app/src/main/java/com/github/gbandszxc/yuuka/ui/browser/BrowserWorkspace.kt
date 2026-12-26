@@ -286,9 +286,11 @@ fun BrowserWorkspace(
         if (expansion != null) snapshotFlow { tabSwitcherProgress.value }.first { it <= 0.001f }
         selectedCard = null
     }
-    val pageMotion = rememberBrowserPageMotion(state, webBounds, expansion) {
-        tabSwitcherVisible.value || tabSwitcherProgress.value > 0f
-    }
+    val pageMotion = rememberBrowserPageMotion(
+        state, webBounds, expansion,
+        cardSettled = { tabSwitcherVisible.value || tabSwitcherProgress.value <= 0.045f },
+        switcherOpen = { tabSwitcherVisible.value || tabSwitcherProgress.value > 0f },
+    )
     val openTabSwitcher = {
         if (pageMotion == null && expansion == null && tabSwitcherProgress.value == 0f) {
             actions.onCaptureThumbnail()
@@ -380,6 +382,9 @@ fun BrowserWorkspace(
                     },
                     modifier = Modifier
                         .fillMaxSize()
+                        .drawWithContent {
+                            if (pageMotion?.drawWebPage != false) drawContent()
+                        }
                         .then(if (refresh == null) Modifier else Modifier.clipToBounds().drawWithContent {
                             translate(top = refresh.distance.toPx() * refresh.progress) {
                                 this@drawWithContent.drawContent()

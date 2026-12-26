@@ -574,6 +574,7 @@ private fun YuukaRootHost(
                 activeTab = activeTab,
                 activeWebView = activeWebView,
                 thumbnailProvider = app.tabManager::thumbnailFor,
+                transitionFrameProvider = app.tabManager::transitionFrameFor,
                 thumbnailVersion = thumbnailVersion,
                 settings = homeSettings,
                 tabListMode = tabListMode,

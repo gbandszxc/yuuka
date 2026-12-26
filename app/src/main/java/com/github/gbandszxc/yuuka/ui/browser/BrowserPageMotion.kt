@@ -22,6 +22,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -41,6 +43,7 @@ import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaMotion
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -64,6 +67,7 @@ internal class BrowserPageMotion(
     var preview: Bitmap?,
     initialProgress: Float,
     initialFrame: ImageBitmap?,
+    private val cardSettled: (() -> Boolean)?,
 ) {
     val progress = Animatable(initialProgress)
     val reveal = Animatable(if (toHome) 1f else 0f)
@@ -73,6 +77,12 @@ internal class BrowserPageMotion(
     var finished by mutableStateOf(false)
 
     val needsCapture get() = !fromHome && change != PageChange.Select
+
+    val drawWebPage: Boolean get() = when {
+        preview == null -> true
+        cardSettled != null -> cardSettled()
+        else -> progress.value >= 0.96f
+    }
 
     val depth get() = when (change) {
         PageChange.Home -> 1f - progress.value
@@ -86,6 +96,7 @@ internal fun rememberBrowserPageMotion(
     state: BrowserWorkspaceState,
     viewport: Rect,
     cardOrigin: TabCardOrigin?,
+    cardSettled: () -> Boolean,
     switcherOpen: () -> Boolean,
 ): BrowserPageMotion? {
     val motion = LocalYuukaMotion.current
@@ -119,9 +130,10 @@ internal fun rememberBrowserPageMotion(
             fromHome = previous.home,
             toHome = tab.isHome,
             direction = if (newIndex > oldIndex) 1 else -1,
-            preview = if (!tab.isHome && change != PageChange.Web) state.thumbnailProvider(tab.id) else null,
+            preview = if (!tab.isHome && change != PageChange.Web) state.transitionFrameProvider(tab.id) else null,
             initialProgress = if (cardOrigin != null) 1f else reversing?.depth ?: 0f,
             initialFrame = reversing?.outgoing,
+            cardSettled = if (cardOrigin != null) cardSettled else null,
         )
     }
     SideEffect {
@@ -143,6 +155,10 @@ internal fun rememberBrowserPageMotion(
     LaunchedEffect(transition, webView) {
         if (transition.toHome || webView == null) return@LaunchedEffect
         webView.awaitVisibleFrame(root)
+        if (transition.preview != null) {
+            snapshotFlow { transition.drawWebPage }.first { it }
+            withFrameNanos { }
+        }
         transition.ready.complete(Unit)
     }
     LaunchedEffect(transition) {

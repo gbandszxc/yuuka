@@ -138,6 +138,7 @@ data class BrowserWorkspaceState(
     val activeTab: BrowserTabState?,
     val activeWebView: WebView?,
     val thumbnailProvider: (String) -> android.graphics.Bitmap? = { null },
+    val transitionFrameProvider: (String) -> android.graphics.Bitmap? = thumbnailProvider,
     val thumbnailVersion: Int = 0,
     val settings: BrowserWorkspaceSettings,
     val tabListMode: State<Boolean>,
