@@ -285,7 +285,7 @@ fun BrowserWorkspace(
         if (expansion != null) snapshotFlow { tabSwitcherProgress.value }.first { it <= 0.001f }
         selectedCard = null
     }
-    val pageMotion = rememberBrowserPageMotion(state, webBounds) {
+    val pageMotion = rememberBrowserPageMotion(state, webBounds, expansion) {
         tabSwitcherVisible.value || tabSwitcherProgress.value > 0f
     }
     val openTabSwitcher = {

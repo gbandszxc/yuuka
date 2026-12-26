@@ -85,6 +85,7 @@ internal class BrowserPageMotion(
 internal fun rememberBrowserPageMotion(
     state: BrowserWorkspaceState,
     viewport: Rect,
+    cardOrigin: TabCardOrigin?,
     switcherOpen: () -> Boolean,
 ): BrowserPageMotion? {
     val motion = LocalYuukaMotion.current
@@ -101,7 +102,8 @@ internal fun rememberBrowserPageMotion(
         val change = when {
             oldId == tab.id && previous.home == tab.isHome -> return@remember null
             oldId == tab.id -> if (tab.isHome) PageChange.Home else PageChange.Web
-            switcherOpen() || oldIndex < 0 || state.tabs[oldIndex].isIncognito != tab.isIncognito -> PageChange.Select
+            cardOrigin != null || switcherOpen() || oldIndex < 0 || state.tabs[oldIndex].isIncognito != tab.isIncognito ->
+                PageChange.Select
             previous.home && tab.isHome -> return@remember null
             else -> PageChange.Slide
         }
@@ -118,7 +120,7 @@ internal fun rememberBrowserPageMotion(
             toHome = tab.isHome,
             direction = if (newIndex > oldIndex) 1 else -1,
             preview = if (!tab.isHome && change != PageChange.Web) state.thumbnailProvider(tab.id) else null,
-            initialProgress = reversing?.depth ?: 0f,
+            initialProgress = if (cardOrigin != null) 1f else reversing?.depth ?: 0f,
             initialFrame = reversing?.outgoing,
         )
     }

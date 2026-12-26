@@ -70,6 +70,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -160,9 +161,10 @@ internal fun tabSwitcherInitialScrollIndex(
 }
 
 @Composable
-private fun rememberSwitcherPreparation(enabled: Boolean, accountId: String, tabId: String?): Boolean {
-    var prepared by remember(enabled, accountId, tabId) { mutableStateOf(false) }
-    LifecycleResumeEffect(enabled, accountId, tabId) {
+private fun rememberSwitcherPreparation(accountId: String, retain: Boolean, canPrepare: Boolean): Boolean {
+    var prepared by remember(accountId) { mutableStateOf(false) }
+    val enabled = retain && (prepared || canPrepare)
+    LifecycleResumeEffect(enabled, accountId) {
         val queue = Looper.myQueue()
         val idle = MessageQueue.IdleHandler {
             prepared = true
@@ -196,9 +198,11 @@ fun TabSwitcherOverlay(
     val listMode by state.tabListMode
     val visible by visibility
     val activeTab = state.activeTab
-    val canPrepare = !pageChanging && !expanding && activeTab != null && !activeTab.isLoading && state.isRouteInteractive &&
-        state.fullscreenVideoView == null
-    val prepared = rememberSwitcherPreparation(canPrepare, state.activeAccount.id, activeTab?.id)
+    val prepared = rememberSwitcherPreparation(
+        accountId = state.activeAccount.id,
+        retain = activeTab != null && state.isRouteInteractive && state.fullscreenVideoView == null,
+        canPrepare = !pageChanging && !expanding && activeTab?.isLoading == false,
+    )
     val backgroundTabId = if (visible) null else activeTab?.id
     var filterMode by remember(visible, state.activeAccount.id, backgroundTabId) {
         mutableStateOf(
@@ -364,17 +368,17 @@ fun TabSwitcherOverlay(
     val gridColumns = tabGridColumnCount(state.isCompactWidth, availableWidth.value)
     val panelHeight = (availableHeight * 0.62f + 52.dp).coerceAtLeast(320.dp).coerceAtMost(availableHeight)
 
-    val gridState = remember(state.activeAccount.id, activeTab?.id, group, groupTabs.isEmpty()) {
+    val gridState = remember(state.activeAccount.id, group, groupTabs.isEmpty()) {
         LazyGridState(tabSwitcherInitialScrollIndex(groupTabs, state.activeTab?.id, listMode = false))
     }
-    val listState = remember(state.activeAccount.id, activeTab?.id, group, groupTabs.isEmpty()) {
+    val listState = remember(state.activeAccount.id, group, groupTabs.isEmpty()) {
         LazyListState(tabSwitcherInitialScrollIndex(groupTabs, state.activeTab?.id, listMode = true))
     }
     val groupBarScrollState = rememberLazyListState()
     val collapsed by remember(visibility, progress) {
         derivedStateOf { !visibility.value && progress.value <= 0.001f }
     }
-    LaunchedEffect(collapsed, gridState, listState) {
+    LaunchedEffect(collapsed, gridState, listState, activeTab?.id) {
         if (!collapsed || groupTabs.isEmpty()) return@LaunchedEffect
         val activeId = activeTab?.id
         val gridIndex = tabSwitcherInitialScrollIndex(groupTabs, activeId, listMode = false)
@@ -420,6 +424,9 @@ fun TabSwitcherOverlay(
     val latestMotion by rememberUpdatedState(motion)
     val latestActions by rememberUpdatedState(actions)
     val latestThumbnailProvider by rememberUpdatedState(state.thumbnailProvider)
+    val latestActiveId by rememberUpdatedState(activeTab?.id)
+    val latestExpand by rememberUpdatedState(onExpand)
+    val thumbnailVersion = state.thumbnailVersion
 
     fun currentSlotRects(): Map<String, Rect> {
         val map = HashMap<String, Rect>()
@@ -565,9 +572,10 @@ fun TabSwitcherOverlay(
     Box(modifier = Modifier.fillMaxSize()) {
         GlassAnchoredOverlay(
             visible = visible,
-            modifier = if (expanding) Modifier.graphicsLayer {
-                alpha = ((progress.value - 0.18f) / 0.82f).coerceIn(0f, 1f)
-            } else Modifier,
+            modifier = Modifier.graphicsLayer {
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+                alpha = if (expanding) ((progress.value - 0.18f) / 0.82f).coerceIn(0f, 1f) else 1f
+            },
             prepareContent = prepared,
             onDismiss = onDismiss,
             origin = origin,
@@ -1079,16 +1087,17 @@ fun TabSwitcherOverlay(
                         val cell: @Composable (Boolean, Int, Modifier) -> Unit = { row, visualIndex, itemModifier ->
                             val tabs = if (row) listItems else gridItems
                             val tab = tabs[visualIndex]
+                            val active by remember(tab.id) { derivedStateOf { tab.id == latestActiveId } }
                             val isPlaceholder = tab.id == draggedTabId || tab.id == hiddenSettlingTabId
                             val isMergePending = !row && mergePendingTargetId == tab.id
                             val isMergeArmed = !row && mergeArmedTargetId == tab.id
                             TabThumbnailCard(
                                 tab = tab,
                                 thumbnail = if (!row) {
-                                    remember(tab.id, state.thumbnailVersion) { state.thumbnailProvider(tab.id) }
+                                    remember(tab.id, thumbnailVersion) { latestThumbnailProvider(tab.id) }
                                 } else null,
                                 listMode = row,
-                                isActive = tab.id == state.activeTab?.id,
+                                isActive = active,
                                 dragSessionActive = isDragging,
                                 isDraggedPlaceholder = isPlaceholder,
                                 isMergePending = isMergePending,
@@ -1096,16 +1105,16 @@ fun TabSwitcherOverlay(
                                 modifier = itemModifier.reorderActions(visualIndex, tabs.lastIndex) { targetIndex ->
                                     val nextVisual = tabs.map { it.id }.moved(visualIndex, targetIndex)
                                     val creationOrder = if (row) nextVisual.asReversed() else nextVisual
-                                    actions.onReorderGroupTabs(group, creationOrder)
+                                    latestActions.onReorderGroupTabs(group, creationOrder)
                                 },
                                 onSelect = {
-                                    if (!row && tab.id != activeTab?.id && motion.systemAnimationsEnabled) {
-                                        slotRects[tab.id]?.let { onExpand(tab.id, it) }
+                                    if (!row && !active && motion.systemAnimationsEnabled) {
+                                        slotRects[tab.id]?.let { latestExpand(tab.id, it) }
                                     }
-                                    actions.onSelectTab(tab.id)
+                                    latestActions.onSelectTab(tab.id)
                                     onDismiss()
                                 },
-                                onClose = { actions.onCloseTab(tab.id) },
+                                onClose = { latestActions.onCloseTab(tab.id) },
                             )
                         }
                         val content = Modifier

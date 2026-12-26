@@ -7,14 +7,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.lerp
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -53,14 +49,17 @@ internal fun ExpandingTabCard(
             val bounds = lerp(destination, origin.bounds, fraction).translate(-workspace.topLeft)
             val scale = maxOf(bounds.width / layer.size.width, bounds.height / layer.size.height)
             val left = bounds.center.x - layer.size.width * scale / 2f
-            val outline = Path().apply { addRoundRect(RoundRect(bounds, CornerRadius(14.dp.toPx() * fraction))) }
-            clipPath(outline) {
-                withTransform({
-                    translate(left, bounds.top)
-                    scale(scale, scale, Offset.Zero)
-                }) {
-                    drawLayer(layer)
-                }
+            layer.clip = true
+            layer.setRoundRectOutline(
+                topLeft = Offset((bounds.left - left) / scale, 0f),
+                size = bounds.size / scale,
+                cornerRadius = 14.dp.toPx() * fraction / scale,
+            )
+            withTransform({
+                translate(left, bounds.top)
+                scale(scale, scale, Offset.Zero)
+            }) {
+                drawLayer(layer)
             }
         },
     )
