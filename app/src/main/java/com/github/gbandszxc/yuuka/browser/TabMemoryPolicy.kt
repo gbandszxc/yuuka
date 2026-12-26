@@ -4,6 +4,13 @@ internal enum class TabResidency { Active, Hot, Warm, Sleeping }
 
 internal class TabMemoryPolicy(val capacity: Int) {
     val hotCount = minOf(3, (capacity - 1).coerceAtLeast(0))
+    private val attachedLimit = minOf(capacity, 8)
+
+    fun pagesToDetach(oldestFirst: Collection<String>, activeId: String?): List<String> {
+        val inactive = oldestFirst.filterNot { it == activeId }
+        val keep = attachedLimit - (oldestFirst.size - inactive.size)
+        return inactive.dropLast(keep.coerceAtLeast(0))
+    }
 
     fun plan(oldestFirst: Collection<String>, activeId: String?, limit: Int = capacity): Map<String, TabResidency> {
         val slots = limit - if (activeId != null && activeId in oldestFirst) 1 else 0

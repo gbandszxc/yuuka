@@ -20,7 +20,7 @@ internal class WebRefreshContainer(context: Context) : FrameLayout(context) {
     fun showPage(page: WebView?) {
         if (activePage === page && page != null) return
         reset()
-        // Detaching a WebView tears down Chromium's drawing context. Keep resident pages attached.
+        // Detaching a WebView tears down Chromium's drawing context. Keep recent pages attached.
         for (index in childCount - 1 downTo 0) {
             val slot = getChildAt(index) as FrameLayout
             when {

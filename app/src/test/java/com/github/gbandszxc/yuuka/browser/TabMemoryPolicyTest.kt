@@ -18,6 +18,16 @@ class TabMemoryPolicyTest {
     }
 
     @Test
+    fun surfaceTrimmingPreservesActiveAndRecentPagesWithoutEvictingTheirWebViews() {
+        val large = TabMemoryPolicy(16)
+        val order = (1..16).map(Int::toString)
+        assertEquals(order.subList(1, 9), large.pagesToDetach(order, "1"))
+        assertEquals(order.take(8), large.pagesToDetach(order, "home"))
+        assertEquals(emptyList(), large.pagesToDetach(order.take(8), "1"))
+        assertEquals(0, large.plan(order, "1").values.count { it == TabResidency.Sleeping })
+    }
+
+    @Test
     fun homeWithoutWebViewDoesNotConsumeAResidentSlot() {
         val plan = policy.plan(pages, "home")
         assertEquals(setOf("a"), plan.filterValues { it == TabResidency.Sleeping }.keys)

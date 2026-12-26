@@ -223,6 +223,7 @@ class BrowserTabManager(
     private val imagePreviewCache = ImagePreviewCache()
     private val memoryPolicy = TabMemoryPolicy(maxLiveWebViews)
     private var backgroundTrim: Job? = null
+    private var surfaceTrim: Job? = null
     private val liveWebViews = LinkedHashMap<String, PooledWebView>()
     private val savedWebViewBundles = object : LinkedHashMap<String, SavedWebViewState>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SavedWebViewState>?): Boolean =
@@ -2118,6 +2119,19 @@ class BrowserTabManager(
                     pooled.saveState()?.let { savedWebViewBundles[id] = it }
                     destroyPooledWebView(pooled)
                 }
+            }
+        }
+        surfaceTrim?.cancel()
+        val candidates = memoryPolicy.pagesToDetach(liveWebViews.keys, _activeTabId.value)
+        if (candidates.isEmpty()) return
+        surfaceTrim = scope.launch {
+            delay(10_000)
+            for (id in candidates) {
+                val view = liveWebViews[id]?.webView ?: continue
+                if (id == _activeTabId.value || view.isShown) continue
+                val parent = view.parent as? android.view.ViewGroup ?: continue
+                parent.removeView(view)
+                delay(150)
             }
         }
     }
