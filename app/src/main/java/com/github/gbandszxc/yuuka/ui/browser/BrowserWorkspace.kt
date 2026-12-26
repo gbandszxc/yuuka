@@ -63,6 +63,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -163,6 +164,7 @@ fun BrowserWorkspace(
     val omniboxProgress = remember { Animatable(0f) }
     val tabSwitcherVisible = remember { mutableStateOf(false) }
     val tabSwitcherProgress = remember { Animatable(0f) }
+    val revealHomeChrome by remember { derivedStateOf { tabSwitcherProgress.value < HomeCardHandoff } }
     var siteVisible by remember(activeTab?.id, activeTab?.url) { mutableStateOf(false) }
     var menuSheetVisible by remember { mutableStateOf(false) }
     val menuSheetProgress = remember { Animatable(0f) }
@@ -360,7 +362,7 @@ fun BrowserWorkspace(
                     onOpenHomeCustomize = actions.onEditHome,
                     actions = actions,
                     modifier = Modifier.fillMaxSize().pageTransform(pageMotion, entering = isHome, home = true)
-                        .recordTabContent(if (isHome) expandingLayer else null) { tabSwitcherProgress.value < 0.10f },
+                        .recordTabContent(if (isHome) expandingLayer else null) { revealHomeChrome },
                     depth = { pageMotion?.depth ?: 0f },
                 )
             }

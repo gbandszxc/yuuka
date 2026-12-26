@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.unit.dp
 
+internal const val HomeCardHandoff = 0.10f
+
 internal data class TabCardOrigin(
     val tabId: String,
     val bounds: Rect,
@@ -39,11 +41,12 @@ internal fun ExpandingTabCard(
     layer: GraphicsLayer,
     remaining: () -> Float,
 ) {
+    val handoff = if (workspace == destination) HomeCardHandoff else 0f
     Spacer(
         Modifier.fillMaxSize().graphicsLayer {
-            if (workspace == destination) alpha = (remaining() / 0.10f).coerceIn(0f, 1f)
+            alpha = if (handoff > 0f) (remaining() / handoff).coerceIn(0f, 1f) else 1f
         }.drawBehind {
-            val t = (remaining() / origin.progress.coerceAtLeast(0.001f)).coerceIn(0f, 1f)
+            val t = ((remaining() - handoff) / (origin.progress - handoff).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
             val fraction = t * (1.65f - 0.65f * t) * (t / 0.12f).coerceAtMost(1f)
             if (layer.size.width <= 0 || layer.size.height <= 0 || destination.isEmpty) return@drawBehind
             val bounds = lerp(destination, origin.bounds, fraction).translate(-workspace.topLeft)
