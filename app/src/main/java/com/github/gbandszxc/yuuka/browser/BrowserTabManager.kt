@@ -540,8 +540,8 @@ class BrowserTabManager(
         }
         if (!view.url.isNullOrBlank() && view.url != "about:blank") {
             view.stopLoading()
-            view.visibility = View.INVISIBLE
         }
+        view.visibility = View.INVISIBLE
         applySite(tabId, view, targetUrl)
         applyUserAgent(view.settings, tab.isDesktopUa)
         view.loadUrl(targetUrl)
@@ -738,8 +738,8 @@ class BrowserTabManager(
                     updateTab(tabId) { it.copy(isLoading = true, progress = 10) }
                     if (!view.url.isNullOrBlank() && view.url != "about:blank") {
                         view.stopLoading()
-                        view.visibility = View.INVISIBLE
                     }
+                    view.visibility = View.INVISIBLE
                     view.loadUrl(targetHistory.url)
                 }
             }
@@ -747,8 +747,8 @@ class BrowserTabManager(
                 updateTab(tabId) { it.copy(isLoading = true, progress = 10) }
                 if (!view.url.isNullOrBlank() && view.url != "about:blank") {
                     view.stopLoading()
-                    view.visibility = View.INVISIBLE
                 }
+                view.visibility = View.INVISIBLE
                 view.loadUrl(action.url)
             }
         }

@@ -14,6 +14,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -79,6 +80,9 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -90,6 +94,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.viewinterop.AndroidView
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.ai.translate.TabTranslateState
@@ -267,6 +272,11 @@ fun BrowserWorkspace(
     }
 
     val colors = LocalYuukaColors.current
+    var webBounds by remember { mutableStateOf(Rect.Zero) }
+    val pageMotion = rememberBrowserPageMotion(state, webBounds) {
+        tabSwitcherVisible.value || tabSwitcherProgress.value > 0f
+    }
+    val showHome = isHome || pageMotion?.fromHome == true && pageMotion.change != PageChange.Select
     val wallpaperMaxEdge = remember {
         val dm = android.content.res.Resources.getSystem().displayMetrics
         maxOf(dm.widthPixels, dm.heightPixels).coerceIn(720, 1440)
@@ -275,15 +285,15 @@ fun BrowserWorkspace(
         initialValue = null,
         key1 = state.homeWallpaperPath,
         key2 = state.settings.wallpaper.updatedAt,
-        key3 = isHome,
     ) {
-        value = if (isHome && state.homeWallpaperPath != null) {
+        value = if (state.homeWallpaperPath != null) {
             BitmapCaches.loadWallpaper(state.homeWallpaperPath, state.settings.wallpaper.updatedAt, wallpaperMaxEdge)
         } else null
     }
     val mode = state.settings.homeTextColor
     val opacity = state.settings.wallpaper.opacity
-    val contentColor = remember(wallpaper, mode, opacity, colors.canvas, colors.textPrimary) {
+    val contentColor = remember(isHome, wallpaper, mode, opacity, colors.canvas, colors.textPrimary) {
+        if (!isHome) return@remember mode.onCanvas(colors.textPrimary)
         wallpaper?.homeTextColor(mode, colors.canvas, opacity) ?: mode.onCanvas(colors.textPrimary)
     }
     val webTopClearance = if (state.isCompactWidth) PhoneBarHeight else state.tabletBarHeight
@@ -311,45 +321,9 @@ fun BrowserWorkspace(
             val refresh = if (!isHome && state.settings.webPullToRefresh && state.activeWebView != null) {
                 rememberPullFeedback(state.activeWebView)
             } else null
-            AndroidView(
-                factory = ::WebRefreshContainer,
-                update = { container ->
-                    container.feedback = refresh
-                    val webView = state.activeWebView
-                    if (webView == null) {
-                        container.removeAllViews()
-                    } else {
-                        if (container.getChildAt(0) !== webView) {
-                            // Detach from any prior ViewGroup container before re-parenting so live WebView state survives recomposition.
-                            (webView.parent as? ViewGroup)?.removeView(webView)
-                            container.removeAllViews()
-                            container.addView(
-                                webView,
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                            )
-                        }
-                        container.visibility = if (isHome) View.INVISIBLE else View.VISIBLE
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .yuukaBrowserInsets()
-                    .padding(
-                        top = webTopClearance,
-                        bottom = webBottomClearance,
-                    )
-                    .then(if (refresh == null) Modifier else Modifier.clipToBounds().drawWithContent {
-                        translate(top = refresh.distance.toPx() * refresh.progress) {
-                            this@drawWithContent.drawContent()
-                        }
-                    }),
-            )
-            if (refresh != null) {
-                PullIndicator(refresh, YuukaIcons.Refresh, webTopClearance, Modifier.yuukaBrowserInsets())
-            }
-
-            if (isHome) {
+            val viewport = Modifier.fillMaxSize().yuukaBrowserInsets()
+                .padding(top = webTopClearance, bottom = webBottomClearance)
+            if (showHome) {
                 HomePage(
                     wallpaper = wallpaper,
                     contentColor = contentColor,
@@ -360,8 +334,54 @@ fun BrowserWorkspace(
                     },
                     onOpenHomeCustomize = actions.onEditHome,
                     actions = actions,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().pageTransform(pageMotion, entering = isHome, home = true),
+                    depth = { pageMotion?.depth ?: 0f },
                 )
+            }
+            Box(
+                viewport.zIndex(if (isHome) -1f else 0f).onGloballyPositioned { webBounds = it.boundsInWindow() }
+                    .pageTransform(pageMotion, entering = true, home = false),
+            ) {
+                AndroidView(
+                    factory = ::WebRefreshContainer,
+                    update = { container ->
+                        container.feedback = refresh
+                        val webView = state.activeWebView
+                        if (webView == null) {
+                            container.removeAllViews()
+                        } else {
+                            if (container.getChildAt(0) !== webView) {
+                                // Detach from any prior ViewGroup container before re-parenting so live WebView state survives recomposition.
+                                (webView.parent as? ViewGroup)?.removeView(webView)
+                                container.removeAllViews()
+                                container.addView(
+                                    webView,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                )
+                            }
+                            container.visibility = if (isHome) View.INVISIBLE else View.VISIBLE
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (refresh == null) Modifier else Modifier.clipToBounds().drawWithContent {
+                            translate(top = refresh.distance.toPx() * refresh.progress) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }),
+                )
+                if (!isHome && pageMotion != null && pageMotion.change != PageChange.Web) {
+                    PagePreview(pageMotion.preview, Modifier.fillMaxSize().graphicsLayer {
+                        alpha = 1f - pageMotion.reveal.value
+                    })
+                }
+            }
+            if (pageMotion != null && !pageMotion.fromHome && pageMotion.change != PageChange.Select) {
+                Spacer(viewport.departure(pageMotion))
+            }
+            if (refresh != null) {
+                PullIndicator(refresh, YuukaIcons.Refresh, webTopClearance, Modifier.yuukaBrowserInsets())
             }
 
             if (state.isCompactWidth) {
@@ -1059,14 +1079,7 @@ private fun PhoneTopAddressBar(
                             modifier = Modifier.size(15.dp),
                         )
                         Spacer(Modifier.width(YuukaSpacing.sm))
-                        Text(
-                            text = displayTitle,
-                            color = colors.textPrimary,
-                            style = YuukaType.label,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                        AddressLabel(displayTitle, colors.textPrimary, Modifier.weight(1f))
                     }
 
                     AddressRefresh(isLoading, actions)
@@ -1095,6 +1108,13 @@ private fun PhoneTopAddressBar(
     }
 }
 
+@Composable
+private fun AddressLabel(title: String, color: Color, modifier: Modifier) {
+    Crossfade(title, modifier, LocalYuukaMotion.current.effectsTween(160), label = "address") {
+        Text(it, color = color, style = YuukaType.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 private fun BrowserWorkspaceState.hasBackTarget(): Boolean {
     val tab = activeTab ?: return false
     return tab.canGoBack || tab.hasOpener(tabs)
@@ -1115,32 +1135,37 @@ internal fun PhoneBottomDock(
     val tab = state.activeTab
     val isHome = tab?.isHome != false
     val isIncognito = tab?.isIncognito == true
-    val panel = if (isHome) {
-        Modifier
-            .yuukaBottomSystemInsets()
-            .widthIn(max = 420.dp)
+    val homeFraction by animateFloatAsState(
+        if (isHome) 1f else 0f, LocalYuukaMotion.current.effectsTween(250), label = "dock-home",
+    )
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+        if (homeFraction < 1f) {
+            Box(
+                Modifier.fillMaxWidth().graphicsLayer { alpha = 1f - homeFraction }
+                    .background(if (isIncognito) colors.incognitoTint else colors.surface)
+                    .yuukaBottomSystemInsets().height(PhoneBarHeight),
+            ) {
+                HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
+            }
+        }
+        val panel = Modifier.yuukaBottomSystemInsets()
+            .widthIn(max = 600.dp - 180.dp * homeFraction)
             .fillMaxWidth()
-            .padding(horizontal = YuukaSpacing.lg, vertical = YuukaSpacing.sm)
-            .height(48.dp)
-            .yuukaLiquidGlass(
-                shape = YuukaShapes.pill,
-                tint = Color.Transparent,
-                shadowElevation = 8.dp,
-                opticalSheen = true,
+            .padding(horizontal = YuukaSpacing.lg * homeFraction, vertical = YuukaSpacing.sm * homeFraction)
+            .height(PhoneBarHeight + (48.dp - PhoneBarHeight) * homeFraction)
+        if (homeFraction > 0f) {
+            Spacer(
+                panel.graphicsLayer { alpha = homeFraction }
+                    .yuukaLiquidGlass(
+                        shape = YuukaShapes.pill,
+                        tint = Color.Transparent,
+                        shadowElevation = 8.dp,
+                        opticalSheen = true,
+                    ),
             )
-            .clip(YuukaShapes.pill)
-    } else {
-        Modifier
-            .fillMaxWidth()
-            .background(if (isIncognito) colors.incognitoTint else colors.surface)
-            .yuukaBottomSystemInsets()
-            .height(PhoneBarHeight)
-    }
-
-    Box(modifier = panel) {
-        if (!isHome) HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
+        }
         Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = YuukaSpacing.xs),
+            modifier = panel.padding(horizontal = YuukaSpacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val button = Modifier.weight(1f).fillMaxSize()
@@ -1268,14 +1293,7 @@ private fun TabletTopChrome(
                             )
                         }
                         Spacer(Modifier.width(YuukaSpacing.sm))
-                        Text(
-                            text = omniboxLabel,
-                            color = if (isHome) colors.textMuted else colors.textPrimary,
-                            style = YuukaType.label,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                        AddressLabel(omniboxLabel, if (isHome) colors.textMuted else colors.textPrimary, Modifier.weight(1f))
                         if (!isHome) {
                             Box(
                                 modifier = Modifier

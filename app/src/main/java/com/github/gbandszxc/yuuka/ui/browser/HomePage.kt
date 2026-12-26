@@ -133,6 +133,7 @@ fun HomePage(
     modifier: Modifier = Modifier,
     previewImage: (@Composable () -> Unit)? = null,
     previewInsets: PaddingValues? = null,
+    depth: () -> Float = { 0f },
 ) {
     val colors = LocalYuukaColors.current
     val haptic = LocalHapticFeedback.current
@@ -160,7 +161,10 @@ fun HomePage(
                 alpha = opacity,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = 1f + 0.04f * depth()
+                    scaleY = scaleX
+                },
             )
         }
 
@@ -175,6 +179,10 @@ fun HomePage(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    translationY = 16.dp.toPx() * depth()
+                    alpha = 1f - depth()
+                }
                 .then(if (previewInsets == null) Modifier.yuukaBrowserInsets() else Modifier.padding(previewInsets)),
         ) {
             val horizontal = if (state.isCompactWidth) YuukaSpacing.lg else YuukaSpacing.xxxl
