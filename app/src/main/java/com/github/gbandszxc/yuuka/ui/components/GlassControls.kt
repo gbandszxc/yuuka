@@ -102,6 +102,7 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
+import com.github.gbandszxc.yuuka.ui.theme.yuukaCircleShadow
 import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
 import com.github.gbandszxc.yuuka.ui.theme.yuukaTopSystemInsets
 import kotlin.math.roundToInt
@@ -180,10 +181,11 @@ fun GlassCircleButton(
         Box(
             modifier = Modifier
                 .size(size)
+                .yuukaCircleShadow(if (enabled) shadowElevation else 0.dp)
                 .yuukaLiquidGlass(
                     shape = CircleShape,
                     tint = tint,
-                    shadowElevation = shadowElevation,
+                    shadowElevation = 0.dp,
                     opticalSheen = true,
                 )
                 .clip(CircleShape),

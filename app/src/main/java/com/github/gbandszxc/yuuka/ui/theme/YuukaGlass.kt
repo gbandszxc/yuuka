@@ -55,6 +55,33 @@ half4 main(float2 coord) {
 private const val MODAL_BLUR_STEPS = 12
 
 @Composable
+internal fun Modifier.yuukaCircleShadow(elevation: Dp): Modifier {
+    if (elevation <= 0.dp) return this
+    val color = LocalYuukaColors.current.shadow
+    return drawWithCache {
+        val radius = size.minDimension / 2f
+        if (radius <= 0f) return@drawWithCache onDrawBehind {}
+
+        val elevationPx = elevation.toPx()
+        val offset = (elevationPx * 0.6f).coerceAtMost(radius)
+        val spread = elevationPx * 1.5f
+        val outerRadius = radius + spread
+        val shadow = Brush.radialGradient(
+            (radius - offset) / outerRadius to color,
+            radius / outerRadius to color.copy(alpha = color.alpha * 0.55f),
+            (radius + spread / 2f) / outerRadius to color.copy(alpha = color.alpha * 0.15f),
+            1f to color.copy(alpha = 0f),
+            center = Offset(size.width / 2f, size.height / 2f + offset),
+            radius = outerRadius,
+        )
+        val ring = Stroke(width = spread + offset)
+        onDrawBehind {
+            drawCircle(shadow, radius = radius + ring.width / 2f, style = ring)
+        }
+    }
+}
+
+@Composable
 fun Modifier.yuukaLiquidGlass(
     shape: Shape,
     tint: Color = LocalYuukaColors.current.glassTint,
