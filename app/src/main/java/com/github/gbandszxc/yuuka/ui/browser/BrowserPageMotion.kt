@@ -78,11 +78,8 @@ internal class BrowserPageMotion(
 
     val needsCapture get() = !fromHome && change != PageChange.Select
 
-    val drawWebPage: Boolean get() = when {
-        preview == null -> true
-        cardSettled != null -> cardSettled()
-        else -> progress.value >= 0.96f
-    }
+    val deferWebDraw get() = cardSettled != null || preview != null
+    val drawWebPage get() = cardSettled?.invoke() ?: (preview == null || progress.value >= 0.96f)
 
     val depth get() = when (change) {
         PageChange.Home -> 1f - progress.value
@@ -155,7 +152,7 @@ internal fun rememberBrowserPageMotion(
     LaunchedEffect(transition, webView) {
         if (transition.toHome || webView == null) return@LaunchedEffect
         webView.awaitVisibleFrame(root)
-        if (transition.preview != null) {
+        if (transition.deferWebDraw) {
             snapshotFlow { transition.drawWebPage }.first { it }
             withFrameNanos { }
         }
