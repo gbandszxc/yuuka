@@ -102,6 +102,7 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaIcons
 import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
+import com.github.gbandszxc.yuuka.ui.theme.yuukaGlassLayer
 import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
 import com.github.gbandszxc.yuuka.ui.theme.yuukaTopSystemInsets
 import kotlin.math.roundToInt
@@ -468,6 +469,7 @@ fun GlassSlider(
     )
     val fraction = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
     val diameter = 20.dp
+    val thumbElevation = if (enabled) 3.dp else 0.dp
     Row(
         modifier.height(48.dp).graphicsLayer { alpha = if (enabled) 1f else 0.5f },
         verticalAlignment = Alignment.CenterVertically,
@@ -505,7 +507,7 @@ fun GlassSlider(
                         Box(
                             Modifier
                                 .size(18.dp)
-                                .graphicsLayer {
+                                .yuukaGlassLayer(thumbElevation) {
                                     val pressure = pressureState.value
                                     val s = (12f + 6f * pressure) / 18f
                                     scaleX = s
@@ -516,7 +518,7 @@ fun GlassSlider(
                                     shape = CircleShape,
                                     tint = Color.White,
                                     rimWidth = 0.95.dp,
-                                    shadowElevation = if (enabled) 3.dp else 0.dp,
+                                    shadowElevation = thumbElevation,
                                     opticalSheen = true,
                                 ),
                         )
@@ -1199,9 +1201,11 @@ fun GlassAnchoredSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalYuukaColors.current
+    val sheetElevation = 24.dp
     GlassAnchoredOverlay(
         visible = visible,
         onDismiss = onDismiss,
+        shadowElevation = sheetElevation,
         origin = origin,
         alignment = alignment,
         slideOffsetRatioY = slideOffsetRatioY,
@@ -1215,7 +1219,7 @@ fun GlassAnchoredSheet(
                 .yuukaLiquidGlass(
                     shape = YuukaShapes.sheet,
                     tint = colors.glassStrong,
-                    shadowElevation = 24.dp,
+                    shadowElevation = sheetElevation,
                     opticalSheen = true,
                 )
                 .clip(YuukaShapes.sheet)
@@ -1240,6 +1244,7 @@ fun GlassAnchoredOverlay(
     collapsedScale: Float = 0.72f,
     slideOffsetRatioX: Float = 0f,
     showScrim: Boolean = true,
+    shadowElevation: Dp = 0.dp,
     prepareContent: Boolean = false,
     progress: Animatable<Float, AnimationVector1D> = remember { Animatable(if (visible) 1f else 0f) },
     layout: @Composable (@Composable () -> Unit) -> Unit = { panel -> panel() },
@@ -1282,6 +1287,7 @@ fun GlassAnchoredOverlay(
                 slideOffsetRatioX = slideOffsetRatioX,
                 modifier = Modifier.align(alignment),
                 prepareContent = prepareContent,
+                shadowElevation = shadowElevation,
                 content = content,
             )
         }
@@ -1302,6 +1308,7 @@ fun GlassAnchoredReveal(
     if (!rememberAnchoredMountState(visible, progress)) return
     AnchoredSnapshotBox(
         visible = visible,
+        shadowElevation = 16.dp,
         progress = progress,
         origin = origin,
         slideOffsetRatioY = slideOffsetRatioY,
@@ -1337,6 +1344,7 @@ private fun rememberAnchoredMountState(
 
 @Composable
 private fun AnchoredSnapshotBox(
+    shadowElevation: Dp,
     visible: Boolean,
     progress: Animatable<Float, AnimationVector1D>,
     origin: TransformOrigin,
@@ -1354,15 +1362,15 @@ private fun AnchoredSnapshotBox(
         visible = visible,
         prepareContent = prepareContent,
         content = content,
-        modifier = modifier.preferredFrameRate(frameRate).graphicsLayer {
+        modifier = modifier.preferredFrameRate(frameRate).yuukaGlassLayer(shadowElevation) { contentSize ->
             compositingStrategy = if (prepareContent && progress.isRunning) {
                 CompositingStrategy.Offscreen
             } else CompositingStrategy.Auto
             val transform = computeAnchoredSheetTransform(progress.value, collapsedScale)
             scaleX = transform.scale
             scaleY = transform.scale
-            translationX = size.width * slideOffsetRatioX * transform.offsetFactor
-            translationY = size.height * slideOffsetRatioY * transform.offsetFactor
+            translationX = contentSize.width * slideOffsetRatioX * transform.offsetFactor
+            translationY = contentSize.height * slideOffsetRatioY * transform.offsetFactor
             alpha = transform.alpha
             transformOrigin = origin
         },

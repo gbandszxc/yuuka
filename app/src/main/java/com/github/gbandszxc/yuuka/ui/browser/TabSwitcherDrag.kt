@@ -31,7 +31,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -52,6 +51,7 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
+import com.github.gbandszxc.yuuka.ui.theme.yuukaGlassLayer
 import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
 import java.util.Locale
 import kotlin.math.hypot
@@ -424,6 +424,8 @@ private fun TabGhostSurface(
     val pillHeightPx = with(density) { pillH.toPx() }
     val cardShape = YuukaShapes.control
     val pillShape = YuukaShapes.pill
+    val cardElevation = 12.dp
+    val pillElevation = 10.dp
     val activeAccent = if (tab.isIncognito) Color(0xFF8B5CF6) else colors.accent
     val host = remember(tab.url) { extractDisplayHost(tab.url) }
     val displayTitle = tab.title.ifBlank {
@@ -441,12 +443,12 @@ private fun TabGhostSurface(
             .zIndex(10f)
             .preferredFrameRate(FrameRateCategory.High)
             .size(width = baseW, height = baseH)
-            .graphicsLayer {
+            .yuukaGlassLayer(cardElevation) { contentSize ->
                 val p = pillProgressProvider().coerceIn(0f, 1f)
                 val center = centerProvider()
                 val liftY = -28.dp.toPx() * p
-                translationX = center.x - size.width / 2f
-                translationY = center.y - size.height / 2f + liftY
+                translationX = center.x - contentSize.width / 2f
+                translationY = center.y - contentSize.height / 2f + liftY
                 val s = scaleProvider()
                 scaleX = s
                 scaleY = s
@@ -457,10 +459,10 @@ private fun TabGhostSurface(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
+                .yuukaGlassLayer(cardElevation) { contentSize ->
                     val p = pillProgressProvider().coerceIn(0f, 1f)
-                    val targetSx = (pillWidthPx / size.width.coerceAtLeast(1f)).coerceIn(0.1f, 1f)
-                    val targetSy = (pillHeightPx / size.height.coerceAtLeast(1f)).coerceIn(0.1f, 1f)
+                    val targetSx = (pillWidthPx / contentSize.width.coerceAtLeast(1f)).coerceIn(0.1f, 1f)
+                    val targetSy = (pillHeightPx / contentSize.height.coerceAtLeast(1f)).coerceIn(0.1f, 1f)
                     scaleX = 1f + (targetSx - 1f) * p
                     scaleY = 1f + (targetSy - 1f) * p
                     alpha = (1f - p / 0.55f).coerceIn(0f, 1f)
@@ -468,7 +470,7 @@ private fun TabGhostSurface(
                 .yuukaLiquidGlass(
                     shape = cardShape,
                     tint = glassTint,
-                    shadowElevation = 12.dp,
+                    shadowElevation = cardElevation,
                     opticalSheen = true,
                 )
                 .clip(cardShape)
@@ -552,7 +554,7 @@ private fun TabGhostSurface(
         Box(
             modifier = Modifier
                 .size(width = pillW, height = pillH)
-                .graphicsLayer {
+                .yuukaGlassLayer(pillElevation) {
                     val p = pillProgressProvider().coerceIn(0f, 1f)
                     val s = 0.78f + 0.22f * p
                     scaleX = s
@@ -562,7 +564,7 @@ private fun TabGhostSurface(
                 .yuukaLiquidGlass(
                     shape = pillShape,
                     tint = glassTint,
-                    shadowElevation = 10.dp,
+                    shadowElevation = pillElevation,
                     opticalSheen = true,
                 )
                 .clip(pillShape)

@@ -13,6 +13,7 @@ Inspired by **ColorOS 17** luminous glass depth, **modern Telegram Android** flo
 - **L2 Optical Liquid Glass (Floating Capsules, Sheets, Dialogs, Menus)**:
   - Translucent tint (`#E6FFFFFF` light / `#CC262A33` dark), continuous top-to-bottom optical highlight (`#33FFFFFF → Transparent → #0A000000` light; `#1EFFFFFF → Transparent → #14000000` dark), `0.75dp` 45° Fresnel specular inner rim, plus subtle AGSL `RuntimeShader` optical sheen on API 35+ floating pills.
   - `yuukaGlassShadow` draws only outside the glass outline. Circles, capsules and simple rounded rectangles use a shaded outer stroke. Other shapes and devices without shader support use a shadow painter clipped with `ClipOp.Difference`. Disabled circle buttons, switches and slider thumbs omit the shadow.
+  - Use `yuukaGlassLayer` when fading glass with a shadow. Share the elevation with the shadow and calculate motion from the supplied content size so the extra drawing space preserves layout and gesture coordinates.
   - Modal backdrop blur (`Modifier.blur(18.dp)`) applies strictly to underlying content when an overlay/tab switcher/sheet is open.
 
 ## 2. Color Tokens (`YuukaTokens.kt`)

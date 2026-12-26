@@ -171,6 +171,7 @@ fun OmniboxOverlay(
     GlassAnchoredOverlay(
         visible = visible,
         onDismiss = dismiss,
+        shadowElevation = 20.dp,
         origin = origin,
         alignment = if (state.isCompactWidth) Alignment.BottomCenter else Alignment.TopCenter,
         slideOffsetRatioY = if (state.isCompactWidth) 0.14f else -0.10f,

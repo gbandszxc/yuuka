@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
@@ -17,27 +18,32 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSimple
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.DropShadowPainter
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import kotlin.math.roundToInt
 
 private const val OPTICAL_SHEEN_AGSL = """
@@ -73,6 +79,36 @@ half4 main(float2 coord) {
 """
 
 private const val MODAL_BLUR_STEPS = 12
+private const val SHADOW_OFFSET = 0.6f
+private const val SHADOW_SPREAD = 1.5f
+
+private val Dp.shadowOutset get() = this * (SHADOW_SPREAD + SHADOW_OFFSET)
+
+internal fun Modifier.yuukaGlassLayer(
+    elevation: Dp,
+    transform: GraphicsLayerScope.(Size) -> Unit,
+): Modifier {
+    if (elevation <= 0.dp) return graphicsLayer { transform(size) }
+    val outset = elevation.shadowOutset
+    return layout { measurable, constraints ->
+        val pad = outset.roundToPx()
+        val layer = measurable.measure(constraints.offset(2 * pad, 2 * pad))
+        val width = layer.width - 2 * pad
+        val height = layer.height - 2 * pad
+        val contentSize = Size(width.toFloat(), height.toFloat())
+        layout(width, height) {
+            layer.placeWithLayer(-pad, -pad) {
+                transform(contentSize)
+                if (transformOrigin != TransformOrigin.Center && pad > 0) {
+                    transformOrigin = TransformOrigin(
+                        (pad + width * transformOrigin.pivotFractionX) / layer.width,
+                        (pad + height * transformOrigin.pivotFractionY) / layer.height,
+                    )
+                }
+            }
+        }
+    }.padding(outset)
+}
 
 @Composable
 internal fun Modifier.yuukaGlassShadow(shape: Shape, elevation: Dp): Modifier {
@@ -82,8 +118,8 @@ internal fun Modifier.yuukaGlassShadow(shape: Shape, elevation: Dp): Modifier {
     return drawWithCache {
         if (size.minDimension <= 0f) return@drawWithCache onDrawBehind {}
         val outline = shape.createOutline(size, layoutDirection, this)
-        val offset = elevation * 0.6f
-        val stroke = Stroke(width = (elevation * 1.5f + offset).toPx())
+        val offset = elevation * SHADOW_OFFSET
+        val stroke = Stroke(width = elevation.shadowOutset.toPx())
         val ring = outline.insetSimple(-stroke.width / 2f)
         if (shader == null || ring == null) {
             val path = outline.toPath()

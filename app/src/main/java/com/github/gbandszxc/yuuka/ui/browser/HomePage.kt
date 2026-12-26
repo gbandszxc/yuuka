@@ -106,10 +106,12 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
+import com.github.gbandszxc.yuuka.ui.theme.yuukaGlassLayer
 import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
 import com.github.gbandszxc.yuuka.ui.theme.yuukaBrowserInsets
 import kotlin.math.absoluteValue
 
+private val QuickDialElevation = 4.dp
 private val QuickDialPalette = listOf(
     Color(0xFFEF4444),
     Color(0xFFF59E0B),
@@ -588,7 +590,7 @@ private fun QuickDialGrid(
                                         onLongClick = { onEdit(dial) },
                                         modifier = Modifier
                                             .reorderActions(index, dials.lastIndex) { reorder(index, it) }
-                                            .graphicsLayer { alpha = if (index == target) 0.2f else 1f },
+                                            .yuukaGlassLayer(QuickDialElevation) { alpha = if (index == target) 0.2f else 1f },
                                     )
                                     index == preview.size -> AddQuickDialTile(
                                         style = state.settings.homeStyle,
@@ -729,7 +731,7 @@ private fun QuickDialTile(
                 shape = shape,
                 tint = if (contentColor == Color.White) badgeColor.copy(alpha = 0.90f) else badgeColor,
                 rimWidth = 0.75.dp,
-                shadowElevation = 4.dp,
+                shadowElevation = QuickDialElevation,
                 opticalSheen = false,
             )
             .clip(shape),

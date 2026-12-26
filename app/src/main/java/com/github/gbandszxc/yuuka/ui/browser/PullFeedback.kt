@@ -24,7 +24,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -36,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaMotion
 import com.github.gbandszxc.yuuka.ui.theme.YuukaMotionSpec
+import com.github.gbandszxc.yuuka.ui.theme.yuukaGlassLayer
 import com.github.gbandszxc.yuuka.ui.theme.yuukaGlassShadow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -133,6 +133,7 @@ internal fun BoxScope.PullIndicator(
     val visible by remember(pull) { derivedStateOf { pull.progress > 0f } }
     if (!visible) return
     val ready by remember(pull) { derivedStateOf { pull.progress >= 1f } }
+    val elevation = 6.dp
     val colors = LocalYuukaColors.current
     Box(
         modifier = modifier.align(Alignment.TopCenter)
@@ -147,15 +148,15 @@ internal fun BoxScope.PullIndicator(
             tint = if (ready) colors.onAccent else colors.accent,
             modifier = Modifier
                 .size(40.dp)
-                .graphicsLayer {
+                .yuukaGlassLayer(elevation) { contentSize ->
                     val progress = pull.progress
-                    val space = pull.distance.toPx() * progress - size.height
+                    val space = pull.distance.toPx() * progress - contentSize.height
                     translationY = minOf(space, space / 2f)
                     alpha = (progress * 2f).coerceIn(0f, 1f)
                     scaleX = 0.8f + 0.2f * progress.coerceAtMost(1f)
                     scaleY = scaleX
                 }
-                .yuukaGlassShadow(CircleShape, 6.dp)
+                .yuukaGlassShadow(CircleShape, elevation)
                 .background(if (ready) colors.accent else colors.glassStrong, CircleShape)
                 .padding(3.dp)
                 .drawBehind {

@@ -132,6 +132,7 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaShapes
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaBottomSystemInsets
+import com.github.gbandszxc.yuuka.ui.theme.yuukaGlassLayer
 import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
 import com.github.gbandszxc.yuuka.ui.theme.yuukaModalBackdropBlur
 import com.github.gbandszxc.yuuka.ui.theme.yuukaBrowserInsets
@@ -1185,12 +1186,13 @@ internal fun PhoneBottomDock(
             .padding(horizontal = YuukaSpacing.lg * homeFraction, vertical = YuukaSpacing.sm * homeFraction)
             .height(PhoneBarHeight + (48.dp - PhoneBarHeight) * homeFraction)
         if (homeFraction > 0f) {
+            val dockElevation = 8.dp
             Spacer(
-                panel.graphicsLayer { alpha = homeFraction }
+                panel.yuukaGlassLayer(dockElevation) { alpha = homeFraction }
                     .yuukaLiquidGlass(
                         shape = YuukaShapes.pill,
                         tint = Color.Transparent,
-                        shadowElevation = 8.dp,
+                        shadowElevation = dockElevation,
                         opticalSheen = true,
                     ),
             )

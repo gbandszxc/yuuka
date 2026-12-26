@@ -118,6 +118,7 @@ import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.YuukaType
 import com.github.gbandszxc.yuuka.ui.theme.yuukaBottomSystemInsets
 import com.github.gbandszxc.yuuka.ui.theme.yuukaCanvasBackdrop
+import com.github.gbandszxc.yuuka.ui.theme.yuukaGlassLayer
 import com.github.gbandszxc.yuuka.ui.theme.yuukaLiquidGlass
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -1310,6 +1311,7 @@ private fun TabThumbnailCard(
     }
     val activeAccent = if (tab.isIncognito) Color(0xFF8B5CF6) else colors.accent
     val cardShape = YuukaShapes.control
+    val cardElevation = if (listMode) 0.dp else 3.dp
     var swipeOffset by remember(tab.id) { mutableFloatStateOf(0f) }
     val mergeScaleState = animateFloatAsState(
         targetValue = when {
@@ -1384,14 +1386,14 @@ private fun TabThumbnailCard(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
+                .yuukaGlassLayer(cardElevation) { cardSize ->
                     val offset = swipeOffset
                     val s = mergeScaleState.value
                     translationX = offset
                     scaleX = s
                     scaleY = s
                     rotationZ = mergeRotationState.value
-                    alpha = (1f - abs(offset) / size.width.coerceAtLeast(1f)).coerceIn(0.25f, 1f)
+                    alpha = (1f - abs(offset) / cardSize.width.coerceAtLeast(1f)).coerceIn(0.25f, 1f)
                 }
                 .then(
                     if (dragSessionActive) {
@@ -1437,7 +1439,7 @@ private fun TabThumbnailCard(
                             .yuukaLiquidGlass(
                                 shape = cardShape,
                                 tint = if (tab.isIncognito) colors.incognitoTint else colors.glassStrong,
-                                shadowElevation = 3.dp,
+                                shadowElevation = cardElevation,
                                 opticalSheen = false,
                             )
                             .clip(cardShape)
