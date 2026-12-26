@@ -95,8 +95,16 @@ internal fun WebView.measurePressedImage(
             right = left + w;
             bottom = top + w / ratio;
           }
-          for (let parent = img.parentElement; parent; parent = parent.parentElement) {
+          const root = document.documentElement;
+          const rootStyle = getComputedStyle(root);
+          // CSS Overflow §3.3 propagates body overflow to the viewport when the root has visible overflow.
+          const bodyScrollsViewport = document.body && rootStyle.overflowX === 'visible' &&
+              rootStyle.overflowY === 'visible' && rootStyle.contain === 'none' &&
+              getComputedStyle(document.body).contain === 'none';
+          for (let parent = img.parentElement; parent && parent !== root; parent = parent.parentElement) {
+            if (parent === document.body && bodyScrollsViewport) continue;
             const css = getComputedStyle(parent);
+            if (css.display === 'inline' || css.display === 'contents') continue;
             if (css.overflowX === 'visible' && css.overflowY === 'visible') continue;
             const b = parent.getBoundingClientRect();
             if (css.overflowX !== 'visible') { left = Math.max(left, b.left); right = Math.min(right, b.right); }
