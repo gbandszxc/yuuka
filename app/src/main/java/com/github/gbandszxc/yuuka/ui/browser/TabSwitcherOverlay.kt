@@ -184,6 +184,8 @@ fun TabSwitcherOverlay(
     state: BrowserWorkspaceState,
     actions: BrowserWorkspaceActions,
     onDismiss: () -> Unit,
+    expanding: Boolean,
+    onExpand: (String, Rect) -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     val motion = LocalYuukaMotion.current
@@ -193,7 +195,7 @@ fun TabSwitcherOverlay(
     val listMode by state.tabListMode
     val visible by visibility
     val activeTab = state.activeTab
-    val canPrepare = activeTab != null && !activeTab.isLoading && state.isRouteInteractive &&
+    val canPrepare = !expanding && activeTab != null && !activeTab.isLoading && state.isRouteInteractive &&
         state.fullscreenVideoView == null
     val prepared = rememberSwitcherPreparation(canPrepare, state.activeAccount.id, activeTab?.id)
     val backgroundTabId = if (visible) null else activeTab?.id
@@ -562,13 +564,16 @@ fun TabSwitcherOverlay(
     Box(modifier = Modifier.fillMaxSize()) {
         GlassAnchoredOverlay(
             visible = visible,
+            modifier = if (expanding) Modifier.graphicsLayer {
+                alpha = ((progress.value - 0.18f) / 0.82f).coerceIn(0f, 1f)
+            } else Modifier,
             prepareContent = prepared,
             onDismiss = onDismiss,
             origin = origin,
             alignment = Alignment.BottomCenter,
-            slideOffsetRatioY = 0.14f,
-            collapsedScale = if (state.isCompactWidth) 0.62f else 0.68f,
-            slideOffsetRatioX = if (state.isCompactWidth) 0.03f else 0f,
+            slideOffsetRatioY = if (expanding) 0f else 0.14f,
+            collapsedScale = if (expanding) 1f else if (state.isCompactWidth) 0.62f else 0.68f,
+            slideOffsetRatioX = if (!expanding && state.isCompactWidth) 0.03f else 0f,
             progress = progress,
         ) {
             Box(
@@ -1093,6 +1098,9 @@ fun TabSwitcherOverlay(
                                     actions.onReorderGroupTabs(group, creationOrder)
                                 },
                                 onSelect = {
+                                    if (!row && tab.id != activeTab?.id && motion.systemAnimationsEnabled) {
+                                        slotRects[tab.id]?.let { onExpand(tab.id, it) }
+                                    }
                                     actions.onSelectTab(tab.id)
                                     onDismiss()
                                 },

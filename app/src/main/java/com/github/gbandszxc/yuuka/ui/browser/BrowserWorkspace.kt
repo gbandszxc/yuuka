@@ -67,6 +67,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +81,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -95,6 +97,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.viewinterop.AndroidView
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.ai.translate.TabTranslateState
@@ -273,8 +276,23 @@ fun BrowserWorkspace(
 
     val colors = LocalYuukaColors.current
     var webBounds by remember { mutableStateOf(Rect.Zero) }
+    var workspaceBounds by remember { mutableStateOf(Rect.Zero) }
+    var selectedCard by remember(state.activeAccount.id, state.isCompactWidth) { mutableStateOf<TabCardOrigin?>(null) }
+    val expansion = selectedCard?.takeIf { it.tabId == activeTab?.id && !tabSwitcherVisible.value }
+    val expandingLayer = if (expansion != null) rememberGraphicsLayer() else null
+    LaunchedEffect(selectedCard, expansion) {
+        if (selectedCard == null) return@LaunchedEffect
+        if (expansion != null) snapshotFlow { tabSwitcherProgress.value }.first { it <= 0.001f }
+        selectedCard = null
+    }
     val pageMotion = rememberBrowserPageMotion(state, webBounds) {
         tabSwitcherVisible.value || tabSwitcherProgress.value > 0f
+    }
+    val openTabSwitcher = {
+        if (pageMotion == null && expansion == null && tabSwitcherProgress.value == 0f) {
+            actions.onCaptureThumbnail()
+        }
+        tabSwitcherVisible.value = true
     }
     val showHome = isHome || pageMotion?.fromHome == true && pageMotion.change != PageChange.Select
     val wallpaperMaxEdge = remember {
@@ -299,7 +317,9 @@ fun BrowserWorkspace(
     val webTopClearance = if (state.isCompactWidth) PhoneBarHeight else state.tabletBarHeight
     val webBottomClearance = if (state.isCompactWidth) PhoneBarHeight else 0.dp
 
-    Box(modifier = modifier.fillMaxSize().background(colors.canvas)) {
+    Box(modifier = modifier.fillMaxSize().background(colors.canvas).onGloballyPositioned {
+        workspaceBounds = it.boundsInWindow()
+    }) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -323,6 +343,11 @@ fun BrowserWorkspace(
             } else null
             val viewport = Modifier.fillMaxSize().yuukaBrowserInsets()
                 .padding(top = webTopClearance, bottom = webBottomClearance)
+            if (expansion?.backdrop != null) {
+                PagePreview(expansion.backdrop, viewport.graphicsLayer {
+                    alpha = tabSwitcherProgress.value.coerceIn(0f, 1f)
+                })
+            }
             if (showHome) {
                 HomePage(
                     wallpaper = wallpaper,
@@ -334,13 +359,15 @@ fun BrowserWorkspace(
                     },
                     onOpenHomeCustomize = actions.onEditHome,
                     actions = actions,
-                    modifier = Modifier.fillMaxSize().pageTransform(pageMotion, entering = isHome, home = true),
+                    modifier = Modifier.fillMaxSize().pageTransform(pageMotion, entering = isHome, home = true)
+                        .recordTabContent(if (isHome) expandingLayer else null) { tabSwitcherProgress.value < 0.10f },
                     depth = { pageMotion?.depth ?: 0f },
                 )
             }
             Box(
                 viewport.zIndex(if (isHome) -1f else 0f).onGloballyPositioned { webBounds = it.boundsInWindow() }
-                    .pageTransform(pageMotion, entering = true, home = false),
+                    .pageTransform(pageMotion, entering = true, home = false)
+                    .recordTabContent(if (isHome) null else expandingLayer),
             ) {
                 AndroidView(
                     factory = ::WebRefreshContainer,
@@ -416,10 +443,7 @@ fun BrowserWorkspace(
                         iconTint = contentColor,
                         state = state,
                         actions = actions,
-                        onOpenTabSwitcher = {
-                            actions.onCaptureThumbnail()
-                            tabSwitcherVisible.value = true
-                        },
+                        onOpenTabSwitcher = openTabSwitcher,
                         onOpenMenu = {
                             menuSheetVisible = true
                         },
@@ -442,10 +466,7 @@ fun BrowserWorkspace(
                         state = state,
                         actions = actions,
                         onOpenOmnibox = { omniboxVisible = true },
-                        onOpenTabSwitcher = {
-                            actions.onCaptureThumbnail()
-                            tabSwitcherVisible.value = true
-                        },
+                        onOpenTabSwitcher = openTabSwitcher,
                         onOpenSite = { siteVisible = true },
                         onOpenMenu = {
                             menuSheetVisible = true
@@ -506,7 +527,23 @@ fun BrowserWorkspace(
             state = state,
             actions = actions,
             onDismiss = { tabSwitcherVisible.value = false },
+            expanding = expansion != null,
+            onExpand = { id, bounds ->
+                val target = state.tabs.firstOrNull { it.id == id }
+                val backdrop = activeTab?.takeIf { !it.isHome && it.isIncognito == target?.isIncognito }
+                    ?.let { state.thumbnailProvider(it.id) }
+                selectedCard = TabCardOrigin(id, bounds, tabSwitcherProgress.value, backdrop)
+            },
         )
+        if (expansion != null && expandingLayer != null) {
+            ExpandingTabCard(
+                origin = expansion,
+                workspace = workspaceBounds,
+                destination = if (isHome) workspaceBounds else webBounds,
+                layer = expandingLayer,
+                remaining = { tabSwitcherProgress.value },
+            )
+        }
 
         BrowserMenuSheet(
             visible = menuSheetVisible,
