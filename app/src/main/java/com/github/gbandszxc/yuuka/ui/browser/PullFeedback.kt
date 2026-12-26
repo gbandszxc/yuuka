@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaColors
 import com.github.gbandszxc.yuuka.ui.theme.LocalYuukaMotion
 import com.github.gbandszxc.yuuka.ui.theme.YuukaMotionSpec
+import com.github.gbandszxc.yuuka.ui.theme.yuukaGlassShadow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -153,9 +154,8 @@ internal fun BoxScope.PullIndicator(
                     alpha = (progress * 2f).coerceIn(0f, 1f)
                     scaleX = 0.8f + 0.2f * progress.coerceAtMost(1f)
                     scaleY = scaleX
-                    shape = CircleShape
-                    shadowElevation = 6.dp.toPx()
                 }
+                .yuukaGlassShadow(CircleShape, 6.dp)
                 .background(if (ready) colors.accent else colors.glassStrong, CircleShape)
                 .padding(3.dp)
                 .drawBehind {

@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.isSimple
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Outline
@@ -31,8 +32,11 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.shadow.DropShadowPainter
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
@@ -52,31 +56,52 @@ half4 main(float2 coord) {
 }
 """
 
+private const val OUTER_SHADOW_AGSL = """
+uniform float2 uCenter;
+uniform float2 uHalfSize;
+uniform float uRadius;
+uniform float uElevation;
+uniform float4 uColor;
+
+half4 main(float2 coord) {
+    float2 q = abs(coord - uCenter) - uHalfSize + uRadius;
+    float distanceToEdge = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
+    float opacity = 1.0 - smoothstep(-1.25, 1.5, distanceToEdge / uElevation);
+    float alpha = uColor.a * opacity;
+    return half4(uColor.rgb * alpha, alpha);
+}
+"""
+
 private const val MODAL_BLUR_STEPS = 12
 
 @Composable
-internal fun Modifier.yuukaCircleShadow(elevation: Dp): Modifier {
+internal fun Modifier.yuukaGlassShadow(shape: Shape, elevation: Dp): Modifier {
     if (elevation <= 0.dp) return this
     val color = LocalYuukaColors.current.shadow
+    val shader = remember { runCatching { RuntimeShader(OUTER_SHADOW_AGSL) }.getOrNull() }
     return drawWithCache {
-        val radius = size.minDimension / 2f
-        if (radius <= 0f) return@drawWithCache onDrawBehind {}
-
-        val elevationPx = elevation.toPx()
-        val offset = (elevationPx * 0.6f).coerceAtMost(radius)
-        val spread = elevationPx * 1.5f
-        val outerRadius = radius + spread
-        val shadow = Brush.radialGradient(
-            (radius - offset) / outerRadius to color,
-            radius / outerRadius to color.copy(alpha = color.alpha * 0.55f),
-            (radius + spread / 2f) / outerRadius to color.copy(alpha = color.alpha * 0.15f),
-            1f to color.copy(alpha = 0f),
-            center = Offset(size.width / 2f, size.height / 2f + offset),
-            radius = outerRadius,
-        )
-        val ring = Stroke(width = spread + offset)
+        if (size.minDimension <= 0f) return@drawWithCache onDrawBehind {}
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val offset = elevation * 0.6f
+        val stroke = Stroke(width = (elevation * 1.5f + offset).toPx())
+        val ring = outline.insetSimple(-stroke.width / 2f)
+        if (shader == null || ring == null) {
+            val path = outline.toPath()
+            val painter = DropShadowPainter(shape, Shadow(elevation, color, offset = DpOffset(0.dp, offset)))
+            return@drawWithCache onDrawBehind {
+                clipPath(path, ClipOp.Difference) { with(painter) { draw(size) } }
+            }
+        }
+        val bounds = outline.bounds
+        val radius = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: 0f
+        shader.setFloatUniform("uCenter", bounds.center.x, bounds.center.y + offset.toPx())
+        shader.setFloatUniform("uHalfSize", bounds.width / 2f, bounds.height / 2f)
+        shader.setFloatUniform("uRadius", radius)
+        shader.setFloatUniform("uElevation", elevation.toPx())
+        shader.setFloatUniform("uColor", color.red, color.green, color.blue, color.alpha)
+        val brush = ShaderBrush(shader)
         onDrawBehind {
-            drawCircle(shadow, radius = radius + ring.width / 2f, style = ring)
+            drawOutline(ring, brush, style = stroke)
         }
     }
 }
@@ -93,20 +118,8 @@ fun Modifier.yuukaLiquidGlass(
     val shader = remember(opticalSheen) {
         if (opticalSheen) runCatching { RuntimeShader(OPTICAL_SHEEN_AGSL) }.getOrNull() else null
     }
-    val hardwareShadowColor = colors.shadow.copy(alpha = if (colors.isDark) 1f else 0.76f)
-    val shadowModifier = if (shadowElevation > 0.dp) {
-        Modifier.graphicsLayer {
-            this.shadowElevation = shadowElevation.toPx()
-            this.shape = shape
-            this.clip = false
-            ambientShadowColor = hardwareShadowColor
-            spotShadowColor = hardwareShadowColor
-        }
-    } else {
-        Modifier
-    }
     return this
-        .then(shadowModifier)
+        .yuukaGlassShadow(shape, shadowElevation)
         .drawWithCache {
             if (size.width <= 0f || size.height <= 0f) return@drawWithCache onDrawBehind {}
 
@@ -131,7 +144,7 @@ fun Modifier.yuukaLiquidGlass(
             }
 
             val rimPx = rimWidth.toPx()
-            val rim = if (rimPx > 0f) outline.insetRim(rimPx * 0.5f) else null
+            val rim = if (rimPx > 0f) outline.insetSimple(rimPx * 0.5f) else null
             val rimClip = if (rimPx > 0f && rim == null) outline.toPath() else null
             val stroke = if (rimPx > 0f) Stroke(if (rimClip == null) rimPx else 2f * rimPx) else null
             onDrawWithContent {
@@ -150,7 +163,7 @@ fun Modifier.yuukaLiquidGlass(
         }
 }
 
-private fun Outline.insetRim(inset: Float): Outline? {
+private fun Outline.insetSimple(inset: Float): Outline? {
     if (bounds.minDimension <= inset * 2f) return null
     val rect = bounds.deflate(inset)
     return when (this) {
