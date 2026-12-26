@@ -124,9 +124,7 @@ internal fun LinkContextDialog(
         progress = progress,
         modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
         layout = { sheet ->
-            ImagePreviewLayout(visible, view, target?.imageOrigin, { progress.value }, sheet) {
-                if (preview != null) ImagePreview(preview, target.imageOrigin)
-            }
+            ImagePreviewLayout(visible, view, target?.imageOrigin, preview, { progress.value }, sheet)
         },
     ) {
         if (image == null || tab == null || view == null) return@GlassAnchoredSheet

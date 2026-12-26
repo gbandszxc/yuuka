@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -35,34 +37,45 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.gbandszxc.yuuka.browser.WebImageOrigin
+import com.github.gbandszxc.yuuka.browser.WebImagePreview
 import com.github.gbandszxc.yuuka.browser.measurePressedImage
 import com.github.gbandszxc.yuuka.ui.components.GlassSnapshot
 import com.github.gbandszxc.yuuka.ui.theme.YuukaSpacing
 import com.github.gbandszxc.yuuka.ui.theme.yuukaSystemBarCutoutInsets
+
+private data class PreviewBounds(val visible: Rect, val content: Rect)
 
 @Composable
 internal fun ImagePreviewLayout(
     visible: Boolean,
     view: WebView?,
     origin: WebImageOrigin?,
+    preview: WebImagePreview?,
     progress: () -> Float,
     menu: @Composable () -> Unit,
-    preview: @Composable () -> Unit,
 ) {
-    var source by remember { mutableStateOf(origin?.boundsInWindow?.toComposeRect()) }
-    if (visible && view != null) {
+    val result = key(preview) { preview?.result?.collectAsStateWithLifecycle()?.value }
+    var exitBounds by remember { mutableStateOf<PreviewBounds?>(null) }
+    val source = if (visible && view != null) {
+        var measured by remember(view, origin) { mutableStateOf(origin) }
         DisposableEffect(view, origin) {
-            source = origin?.boundsInWindow?.toComposeRect()
             val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                 view.measurePressedImage { updated ->
-                    if (updated != null) source = updated.boundsInWindow.toComposeRect()
+                    if (updated != null) measured = updated
                 }
             }
             view.addOnLayoutChangeListener(listener)
             onDispose { view.removeOnLayoutChangeListener(listener) }
         }
-    }
+        val bounds = measured?.let {
+            val clip = it.boundsInWindow.toComposeRect()
+            PreviewBounds(clip, if (result?.isSuccess == true) it.fullBoundsInWindow.toComposeRect() else clip)
+        }
+        SideEffect { exitBounds = bounds }
+        bounds
+    } else exitBounds
     BoxWithConstraints(Modifier.fillMaxSize().yuukaSystemBarCutoutInsets().padding(YuukaSpacing.lg)) {
         val side = maxWidth >= 600.dp && maxWidth > maxHeight
         val menuSize = if (side) Modifier.width((maxWidth * 0.38f).coerceIn(288.dp, 380.dp))
@@ -72,7 +85,9 @@ internal fun ImagePreviewLayout(
         }
         val image: @Composable (Modifier) -> Unit = { modifier ->
             Box(modifier.fillMaxSize().zIndex(1f), contentAlignment = Alignment.Center) {
-                GlassSnapshot(visible, Modifier.expandFromImage(source, progress)) { preview() }
+                GlassSnapshot(visible, Modifier.expandFromImage(source, progress)) {
+                    if (preview != null) ImagePreview(preview, origin, result)
+                }
             }
         }
         if (side) {
@@ -109,18 +124,21 @@ private fun Modifier.slideFromEdge(side: Boolean, progress: () -> Float): Modifi
 }
 
 @Composable
-private fun Modifier.expandFromImage(source: Rect?, progress: () -> Float): Modifier {
+private fun Modifier.expandFromImage(source: PreviewBounds?, progress: () -> Float): Modifier {
     var position by remember { mutableStateOf(Offset.Zero) }
     return onPlaced { position = it.positionInWindow() }.drawWithCache {
         val target = Rect(Offset.Zero, size)
-        val start = source?.translate(-position) ?: target
+        val startClip = source?.visible?.translate(-position) ?: target
+        val startContent = source?.content?.translate(-position) ?: target
         val path = Path()
         val radius = 20.dp.toPx()
         onDrawWithContent {
             if (target.isEmpty) return@onDrawWithContent
-            val frame = lerp(start, target, progress().coerceIn(0f, 1f))
-            val scale = maxOf(frame.width / size.width, frame.height / size.height)
-            val offset = frame.center - center
+            val fraction = progress().coerceIn(0f, 1f)
+            val frame = lerp(startClip, target, fraction)
+            val content = lerp(startContent, target, fraction)
+            val scale = maxOf(content.width / size.width, content.height / size.height)
+            val offset = content.center - center
             path.reset()
             path.addRoundRect(RoundRect(frame, CornerRadius(minOf(radius, frame.minDimension / 8f))))
             clipPath(path) {

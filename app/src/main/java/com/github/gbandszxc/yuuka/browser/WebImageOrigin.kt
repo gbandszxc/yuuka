@@ -95,6 +95,9 @@ internal fun WebView.measurePressedImage(
             right = left + w;
             bottom = top + w / ratio;
           }
+          const pixels = () => [(left - v.offsetLeft) * scale, (top - v.offsetTop) * scale,
+                               (right - v.offsetLeft) * scale, (bottom - v.offsetTop) * scale];
+          const full = pixels();
           const root = document.documentElement;
           const rootStyle = getComputedStyle(root);
           // CSS Overflow §3.3 propagates body overflow to the viewport when the root has visible overflow.
@@ -110,22 +113,23 @@ internal fun WebView.measurePressedImage(
             if (css.overflowX !== 'visible') { left = Math.max(left, b.left); right = Math.min(right, b.right); }
             if (css.overflowY !== 'visible') { top = Math.max(top, b.top); bottom = Math.min(bottom, b.bottom); }
           }
-          return [(left - v.offsetLeft) * scale, (top - v.offsetTop) * scale,
-                  (right - v.offsetLeft) * scale, (bottom - v.offsetTop) * scale, ratio];
+          return [full, pixels(), ratio];
         })()
     """.trimIndent()
     evaluateJavascript(script) { raw ->
         deliver(runCatching {
             val values = JSONArray(raw)
-            fun edge(index: Int, limit: Int) = values.getDouble(index).roundToInt().coerceIn(0, limit)
-            val bounds = Rect(
-                left + edge(0, viewport.width()), top + edge(1, viewport.height()),
-                left + edge(2, viewport.width()), top + edge(3, viewport.height()),
+            fun rect(edges: JSONArray) = Rect(
+                left + edges.getDouble(0).roundToInt(), top + edges.getDouble(1).roundToInt(),
+                left + edges.getDouble(2).roundToInt(), top + edges.getDouble(3).roundToInt(),
             )
-            val ratio = values.getDouble(4).toFloat()
-            require(!bounds.isEmpty && ratio.isFinite() && ratio > 0f)
+            val full = rect(values.getJSONArray(0))
+            val bounds = rect(values.getJSONArray(1))
+            val ratio = values.getDouble(2).toFloat()
+            require(bounds.intersect(viewport) && !bounds.isEmpty && full.contains(bounds))
+            require(ratio.isFinite() && ratio > 0f)
             if (press != null) require(bounds.contains(left + press.x.toInt(), top + press.y.toInt()))
-            WebImageOrigin(bounds, ratio, null)
+            WebImageOrigin(bounds, ratio, null, full)
         }.getOrNull())
     }
 }

@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
@@ -29,7 +27,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.gbandszxc.yuuka.R
 import com.github.gbandszxc.yuuka.browser.WebImageOrigin
 import com.github.gbandszxc.yuuka.browser.WebImagePreview
@@ -42,9 +39,8 @@ import kotlin.math.roundToInt
 private fun Modifier.consumePreviewTaps() = pointerInput(Unit) { detectTapGestures(onTap = {}) }
 
 @Composable
-internal fun ImagePreview(preview: WebImagePreview, origin: WebImageOrigin?) {
+internal fun ImagePreview(preview: WebImagePreview, origin: WebImageOrigin?, result: Result<Drawable>?) {
     val colors = LocalYuukaColors.current
-    val result by key(preview) { preview.result.collectAsStateWithLifecycle() }
     val drawable = result?.getOrNull()
     when {
         drawable != null -> PreviewDrawable(drawable)

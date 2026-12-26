@@ -192,6 +192,7 @@ data class WebImageOrigin(
     val boundsInWindow: Rect,
     val aspectRatio: Float,
     val thumbnail: Bitmap?,
+    val fullBoundsInWindow: Rect = boundsInWindow,
 )
 
 data class WebLinkContextTarget(
