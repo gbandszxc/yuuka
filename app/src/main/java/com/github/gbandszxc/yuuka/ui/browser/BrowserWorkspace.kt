@@ -9,7 +9,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
-import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -374,24 +373,10 @@ fun BrowserWorkspace(
             ) {
                 AndroidView(
                     factory = ::WebRefreshContainer,
+                    onRelease = WebRefreshContainer::releasePages,
                     update = { container ->
                         container.feedback = refresh
-                        val webView = state.activeWebView
-                        if (webView == null) {
-                            container.removeAllViews()
-                        } else {
-                            if (container.getChildAt(0) !== webView) {
-                                // Detach from any prior ViewGroup container before re-parenting so live WebView state survives recomposition.
-                                (webView.parent as? ViewGroup)?.removeView(webView)
-                                container.removeAllViews()
-                                container.addView(
-                                    webView,
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                )
-                            }
-                            container.visibility = if (isHome) View.INVISIBLE else View.VISIBLE
-                        }
+                        container.showPage(state.activeWebView.takeUnless { isHome })
                     },
                     modifier = Modifier
                         .fillMaxSize()

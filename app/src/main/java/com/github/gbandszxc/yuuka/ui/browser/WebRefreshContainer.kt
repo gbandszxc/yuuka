@@ -3,10 +3,46 @@ package com.github.gbandszxc.yuuka.ui.browser
 import android.content.Context
 import android.view.MotionEvent
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
 
 internal class WebRefreshContainer(context: Context) : FrameLayout(context) {
+    private val activePage: WebView?
+        get() {
+            for (index in 0 until childCount) {
+                val slot = getChildAt(index) as FrameLayout
+                if (slot.visibility == VISIBLE) return slot.getChildAt(0) as? WebView
+            }
+            return null
+        }
+
+    fun showPage(page: WebView?) {
+        if (activePage === page && page != null) return
+        reset()
+        // Detaching a WebView tears down Chromium's drawing context. Keep resident pages attached.
+        for (index in childCount - 1 downTo 0) {
+            val slot = getChildAt(index) as FrameLayout
+            when {
+                slot.childCount == 0 -> removeViewAt(index)
+                slot.getChildAt(0) === page -> slot.visibility = VISIBLE
+                else -> slot.visibility = INVISIBLE
+            }
+        }
+        visibility = if (page == null) INVISIBLE else VISIBLE
+        if (page == null || page.parent?.parent === this) return
+        (page.parent as? ViewGroup)?.removeView(page)
+        val slot = FrameLayout(context)
+        slot.addView(page, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        addView(slot, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+    }
+
+    fun releasePages() {
+        reset()
+        for (index in 0 until childCount) (getChildAt(index) as FrameLayout).removeAllViews()
+        removeAllViews()
+    }
+
     var feedback: PullFeedback? = null
         set(value) {
             if (field === value) return
@@ -34,7 +70,7 @@ internal class WebRefreshContainer(context: Context) : FrameLayout(context) {
         if (action == MotionEvent.ACTION_DOWN) {
             reset()
             val handled = super.dispatchTouchEvent(event)
-            val view = getChildAt(0) as? WebView
+            val view = activePage
             if (handled && view != null && view.isShown && !view.canScrollVertically(-1)) {
                 val distance = feedback.distance.value * resources.displayMetrics.density
                 pull = Pull(view, PullGesture(event.x, event.y, slop, distance), event.eventTime)
@@ -111,7 +147,7 @@ internal class WebRefreshContainer(context: Context) : FrameLayout(context) {
     }
 
     private fun Pull.isCurrent() =
-        view.parent === this@WebRefreshContainer && view.isShown && view.url == url
+        view === activePage && view.isShown && view.url == url
 
     private fun checkPage(
         current: Pull,

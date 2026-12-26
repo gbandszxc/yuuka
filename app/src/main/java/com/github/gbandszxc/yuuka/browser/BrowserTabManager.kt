@@ -1,6 +1,7 @@
 package com.github.gbandszxc.yuuka.browser
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -82,12 +83,24 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
+private fun liveTabCapacity(context: Context): Int {
+    val manager = context.getSystemService(ActivityManager::class.java) ?: return 3
+    if (manager.isLowRamDevice) return 3
+    val memory = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
+    return when {
+        memory.advertisedMem >= 12_000_000_000L -> 8
+        memory.advertisedMem >= 8_000_000_000L -> 6
+        memory.advertisedMem >= 6_000_000_000L -> 5
+        else -> 3
+    }
+}
+
 class BrowserTabManager(
     private val context: Context,
     private val callbacks: BrowserTabHostCallbacks,
     private val pluginHost: PluginHost,
     private val userscriptBridge: UserscriptWebViewBridge? = null,
-    private val maxLiveWebViews: Int = 3,
+    private val maxLiveWebViews: Int = liveTabCapacity(context),
     initialAccountId: String = AccountIds.DEFAULT,
 ) {
     private data class SavedWebViewState(
@@ -197,7 +210,7 @@ class BrowserTabManager(
     var activeAccountId: String = if (AccountIds.isValid(initialAccountId)) initialAccountId else AccountIds.DEFAULT
         private set
     private var lastRegularId: String? = null
-    private val liveWebViews = LinkedHashMap<String, PooledWebView>(8, 0.75f, true)
+    private val liveWebViews = LinkedHashMap<String, PooledWebView>()
     private val savedWebViewBundles = object : LinkedHashMap<String, SavedWebViewState>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SavedWebViewState>?): Boolean =
             size > MAX_SAVED_BUNDLES
@@ -482,11 +495,17 @@ class BrowserTabManager(
         if (targetTab.isHome && !targetTab.isPendingWindow) {
             return
         }
-        val pooled = getOrCreatePooledWebView(tabId, targetTab.isIncognito, autoLoadCurrent = false)
+        val resident = liveWebViews.remove(tabId)
+        val pooled = if (resident != null) {
+            liveWebViews[tabId] = resident
+            resident
+        } else {
+            getOrCreatePooledWebView(tabId, targetTab.isIncognito, autoLoadCurrent = false)
+        }
         val webView = pooled.webView
         webView.onResume()
         callbacks.onAttachWebViewToTab(tabId, webView)
-        if (!targetTab.isPendingWindow && !pooled.mirror.hasPendingNavigation) {
+        if (resident == null && !targetTab.isPendingWindow && !pooled.mirror.hasPendingNavigation) {
             executeWebNavigation(tabId, targetTab, targetTab.history, pooled, fromHome = true)
         }
     }
