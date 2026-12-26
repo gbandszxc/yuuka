@@ -63,8 +63,10 @@ import org.json.JSONTokener
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -85,14 +87,8 @@ import java.util.concurrent.atomic.AtomicLong
 
 private fun liveTabCapacity(context: Context): Int {
     val manager = context.getSystemService(ActivityManager::class.java) ?: return 3
-    if (manager.isLowRamDevice) return 3
     val memory = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
-    return when {
-        memory.advertisedMem >= 12_000_000_000L -> 8
-        memory.advertisedMem >= 8_000_000_000L -> 6
-        memory.advertisedMem >= 6_000_000_000L -> 5
-        else -> 3
-    }
+    return TabMemoryPolicy.capacityFor(memory.advertisedMem, manager.isLowRamDevice)
 }
 
 class BrowserTabManager(
@@ -100,13 +96,16 @@ class BrowserTabManager(
     private val callbacks: BrowserTabHostCallbacks,
     private val pluginHost: PluginHost,
     private val userscriptBridge: UserscriptWebViewBridge? = null,
-    private val maxLiveWebViews: Int = liveTabCapacity(context),
+    maxLiveWebViews: Int = liveTabCapacity(context),
     initialAccountId: String = AccountIds.DEFAULT,
 ) {
     private data class SavedWebViewState(
         val bundle: Bundle,
         val mirror: WebHistoryMirrorSnapshot,
+        val readingPosition: ReadingPosition?,
     )
+
+    private data class ReadingPosition(val url: String, val x: Int, val y: Int)
 
     private data class PooledWebView(
         val tabId: String,
@@ -115,11 +114,14 @@ class BrowserTabManager(
         val imagePreviews: PageImagePreviews,
         val mirror: WebHistoryMirror = WebHistoryMirror(),
         val scriptHandlers: MutableList<ScriptHandler> = mutableListOf(),
+        var pendingPosition: ReadingPosition? = null,
     ) {
         fun saveState(): SavedWebViewState? {
             if (isIncognito) return null
             val bundle = Bundle().takeIf { webView.saveState(it) != null } ?: return null
-            return SavedWebViewState(bundle, mirror.snapshot())
+            val position = webView.url?.takeIf { webView.scrollX != 0 || webView.scrollY != 0 }
+                ?.let { ReadingPosition(it, webView.scrollX, webView.scrollY) }
+            return SavedWebViewState(bundle, mirror.snapshot(), position)
         }
     }
 
@@ -211,6 +213,8 @@ class BrowserTabManager(
         private set
     private var lastRegularId: String? = null
     private val imagePreviewCache = ImagePreviewCache()
+    private val memoryPolicy = TabMemoryPolicy(maxLiveWebViews)
+    private var backgroundTrim: Job? = null
     private val liveWebViews = LinkedHashMap<String, PooledWebView>()
     private val savedWebViewBundles = object : LinkedHashMap<String, SavedWebViewState>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SavedWebViewState>?): Boolean =
@@ -485,7 +489,6 @@ class BrowserTabManager(
         }
         if (previousId != null && previousId != tabId) {
             liveWebViews[previousId]?.let { oldPooled ->
-                captureThumbnail(previousId, oldPooled.webView)
                 oldPooled.webView.onPause()
                 callbacks.onDetachWebViewFromTab(previousId, oldPooled.webView)
             }
@@ -494,11 +497,13 @@ class BrowserTabManager(
         if (!targetTab.isIncognito) lastRegularId = tabId
         _activeTabId.value = tabId
         if (targetTab.isHome && !targetTab.isPendingWindow) {
+            rebalanceTabs()
             return
         }
         val resident = liveWebViews.remove(tabId)
         val pooled = if (resident != null) {
             liveWebViews[tabId] = resident
+            rebalanceTabs()
             resident
         } else {
             getOrCreatePooledWebView(tabId, targetTab.isIncognito, autoLoadCurrent = false)
@@ -1370,7 +1375,6 @@ class BrowserTabManager(
         val currentActiveId = _activeTabId.value
         if (currentActiveId != null) {
             liveWebViews[currentActiveId]?.let { pooled ->
-                captureThumbnail(currentActiveId, pooled.webView)
                 callbacks.onDetachWebViewFromTab(currentActiveId, pooled.webView)
             }
         }
@@ -1443,19 +1447,29 @@ class BrowserTabManager(
         scope.cancel()
     }
 
-    fun trimMemory(level: Int) {
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-            val activeId = _activeTabId.value
-            val toEvict = liveWebViews.keys.filter { it != activeId }
-            for (id in toEvict) {
-                val pooled = liveWebViews.remove(id) ?: continue
-                pooled.saveState()?.let { savedWebViewBundles[pooled.tabId] = it }
-                destroyPooledWebView(pooled)
+    fun onUiVisible() {
+        backgroundTrim?.cancel()
+        backgroundTrim = null
+    }
+
+    fun onUiHidden() {
+        imagePreviewCache.clear()
+        liveWebViews.values.forEach { it.imagePreviews.clear() }
+        thumbnailCache.trimToSize(thumbnailCache.maxSize() / 2)
+        if (backgroundTrim?.isActive == true) return
+        backgroundTrim = scope.launch {
+            delay(120_000)
+            while (liveWebViews.size > memoryPolicy.hotCount + 1) {
+                rebalanceTabs(limit = liveWebViews.size - 1)
+                delay(250)
             }
-            imagePreviewCache.clear()
-            thumbnailCache.trimToSize(thumbnailCache.maxSize() / 2)
         }
+    }
+
+    fun trimMemory(level: Int) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) onUiHidden()
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            rebalanceTabs(limit = 1)
             thumbnailCache.evictAll()
             _thumbnailVersion.update { it + 1 }
             while (savedWebViewBundles.size > 4) {
@@ -1478,12 +1492,20 @@ class BrowserTabManager(
         val pooled = PooledWebView(tabId, webView, isIncognito, PageImagePreviews(webView, scope, imagePreviewCache))
         liveWebViews[tabId] = pooled
         syncDocumentStartScripts(pooled)
-        evictLruIfNeeded(keepTabId = tabId)
+        val memory = ActivityManager.MemoryInfo()
+        context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(memory)
+        val limit = when {
+            memory.lowMemory -> 2
+            memory.availMem < memory.threshold * 2 -> memoryPolicy.hotCount + 1
+            else -> memoryPolicy.capacity
+        }
+        rebalanceTabs(limit)
 
         val savedState = savedWebViewBundles.remove(tabId)
         val tab = _tabs.value.firstOrNull { it.id == tabId }
         applySite(tabId, webView, tab?.url.orEmpty())
         if (savedState != null) {
+            pooled.pendingPosition = savedState.readingPosition
             webView.restoreState(savedState.bundle)
             pooled.mirror.restore(savedState.mirror, webView.historySnapshot())
         } else if (autoLoadCurrent && tab != null && !tab.isHome && tab.url.isNotBlank()) {
@@ -1507,6 +1529,7 @@ class BrowserTabManager(
 
             override fun onTouchEvent(event: MotionEvent): Boolean {
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    liveWebViews[tabId]?.pendingPosition = null
                     pressX = event.x
                     pressY = event.y
                 }
@@ -1792,6 +1815,12 @@ class BrowserTabManager(
             val existing = _tabs.value.firstOrNull { it.id == tabId } ?: return
             if (existing.isHome && !existing.isPendingWindow) return
             val finishedUrl = url ?: view.url.orEmpty()
+            pooled.pendingPosition?.let { position ->
+                pooled.pendingPosition = null
+                if (finishedUrl == position.url && view.url == position.url && view.scrollX == 0 && view.scrollY == 0) {
+                    view.scrollTo(position.x, position.y)
+                }
+            }
             val finishedTitle = view.title.orEmpty()
             val isRealPage = finishedUrl.isNotBlank() && finishedUrl != "about:blank"
             val result = if (isRealPage) {
@@ -2055,15 +2084,19 @@ class BrowserTabManager(
         for ((_, js) in pluginHost.collectDocumentStartScripts()) install(js)
     }
 
-    private fun evictLruIfNeeded(keepTabId: String) {
-        while (liveWebViews.size > maxLiveWebViews) {
-            val lruEntry = liveWebViews.entries.firstOrNull {
-                it.key != keepTabId && it.key != _activeTabId.value
-            } ?: break
-            liveWebViews.remove(lruEntry.key)
-            val pooled = lruEntry.value
-            pooled.saveState()?.let { savedWebViewBundles[pooled.tabId] = it }
-            destroyPooledWebView(pooled)
+    private fun rebalanceTabs(limit: Int = memoryPolicy.capacity) {
+        val plan = memoryPolicy.plan(liveWebViews.keys, _activeTabId.value, limit)
+        for ((id, tier) in plan) {
+            val pooled = liveWebViews[id] ?: continue
+            when (tier) {
+                TabResidency.Active, TabResidency.Hot -> Unit
+                TabResidency.Warm -> pooled.imagePreviews.clear()
+                TabResidency.Sleeping -> {
+                    liveWebViews.remove(id)
+                    pooled.saveState()?.let { savedWebViewBundles[id] = it }
+                    destroyPooledWebView(pooled)
+                }
+            }
         }
     }
 

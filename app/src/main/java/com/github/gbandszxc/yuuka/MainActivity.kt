@@ -115,6 +115,11 @@ class MainActivity : ComponentActivity() {
         app.notifications.permissionResult()
     }
 
+    override fun onStart() {
+        super.onStart()
+        app.tabManager.onUiVisible()
+    }
+
     override fun onResume() {
         super.onResume()
         app.notifications.requestPermission = {
@@ -137,6 +142,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         app.saveSessionAsync()
+        if (!isChangingConfigurations) app.tabManager.onUiHidden()
         super.onStop()
     }
 
