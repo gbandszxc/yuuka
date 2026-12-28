@@ -40,6 +40,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.ProfileStore
 import androidx.webkit.ScriptHandler
+import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -115,6 +116,7 @@ class BrowserTabManager(
         val mirror: WebHistoryMirror = WebHistoryMirror(),
         val scriptHandlers: MutableList<ScriptHandler> = mutableListOf(),
         var pendingPosition: ReadingPosition? = null,
+        var pendingOverviewReset: Boolean = false,
     ) {
         fun saveState(): SavedWebViewState? {
             if (isIncognito) return null
@@ -217,6 +219,7 @@ class BrowserTabManager(
     private var defaultDesktopUa: Boolean = false
     private var customUserAgent: String = ""
     private var defaultMobileUserAgent: String? = null
+    private var defaultMobileUserAgentMetadata: UserAgentMetadata? = null
     var activeAccountId: String = if (AccountIds.isValid(initialAccountId)) initialAccountId else AccountIds.DEFAULT
         private set
     private var lastRegularId: String? = null
@@ -301,9 +304,10 @@ class BrowserTabManager(
         val zoom = textZoomPercent.coerceIn(50, 200)
         val userAgent = customUa.trim()
         val gestureSettingsChanged = this.webPullToRefresh != webPullToRefresh || jsEnabled != javaScriptEnabled
-        if (!gestureSettingsChanged && this.sites == sites && cookiesEnabled == acceptCookies &&
+        val defaultDesktopChanged = this.defaultDesktopUa != defaultDesktopUa
+        if (!gestureSettingsChanged && !defaultDesktopChanged && this.sites == sites && cookiesEnabled == acceptCookies &&
             this.blockThirdPartyCookies == blockThirdPartyCookies && this.textZoomPercent == zoom &&
-            this.defaultDesktopUa == defaultDesktopUa && customUserAgent == userAgent
+            customUserAgent == userAgent
         ) return
 
         this.webPullToRefresh = webPullToRefresh
@@ -315,6 +319,18 @@ class BrowserTabManager(
         this.defaultDesktopUa = defaultDesktopUa
         this.customUserAgent = userAgent
 
+        if (defaultDesktopChanged) {
+            _tabs.update { list ->
+                list.map { tab ->
+                    if (tab.isHome && tab.history == TabHistory.Home && tab.isDesktopUa != defaultDesktopUa) {
+                        tab.copy(isDesktopUa = defaultDesktopUa)
+                    } else {
+                        tab
+                    }
+                }
+            }
+        }
+
         if (liveWebViews.isNotEmpty()) {
             runCatching {
                 val cm = activeCookieManager()
@@ -323,14 +339,16 @@ class BrowserTabManager(
         }
         liveWebViews.forEach { (tabId, pooled) ->
             val tab = _tabs.value.firstOrNull { it.id == tabId }
-            val isDesktop = tab?.isDesktopUa == true || defaultDesktopUa
+            val isDesktop = tab?.isDesktopUa == true
             pooled.webView.settings.apply {
                 this.javaScriptEnabled = javaScriptEnabled
                 applyUserAgent(this, isDesktop)
             }
-            if (gestureSettingsChanged) {
+            if (gestureSettingsChanged || defaultDesktopChanged) {
                 syncDocumentStartScripts(pooled)
-                if (javaScriptEnabled) pooled.webView.evaluateJavascript(pageGestures(), null)
+                if (gestureSettingsChanged && javaScriptEnabled) {
+                    pooled.webView.evaluateJavascript(pageGestures(), null)
+                }
             }
             applySite(tabId, pooled.webView, pooled.webView.url.orEmpty())
         }
@@ -412,6 +430,7 @@ class BrowserTabManager(
         isIncognito: Boolean = false,
         switchTo: Boolean = true,
         groupName: String = activeTab?.group?.takeIf { it.isIncognito == isIncognito }?.name.orEmpty(),
+        isDesktopUa: Boolean = defaultDesktopUa,
     ): String {
         val tabId = UUID.randomUUID().toString()
         val resolvedUrl = url?.trim()?.takeIf { it.isNotEmpty() }?.let {
@@ -437,7 +456,7 @@ class BrowserTabManager(
             group = TabGroup(isIncognito, groupName.trim()),
             isLoading = !history.isHome,
             history = history,
-            isDesktopUa = defaultDesktopUa,
+            isDesktopUa = isDesktopUa,
         )
         _tabs.update { it + newTab }
         if (switchTo || _activeTabId.value == null) {
@@ -795,10 +814,32 @@ class BrowserTabManager(
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
         val nextDesktop = !tab.isDesktopUa
         updateTab(tabId) { it.copy(isDesktopUa = nextDesktop) }
-        liveWebViews[tabId]?.webView?.let { wv ->
+        liveWebViews[tabId]?.let { pooled ->
+            val wv = pooled.webView
             applyUserAgent(wv.settings, nextDesktop)
+            syncDocumentStartScripts(pooled)
             if (!tab.isHome) {
-                wv.reload()
+                val currentItem = runCatching { wv.copyBackForwardList().currentItem }.getOrNull()
+                val currentUrl = currentItem?.url.orEmpty().ifBlank { wv.url.orEmpty().ifBlank { tab.url } }
+                val originalUrl = currentItem?.originalUrl.orEmpty()
+                val targetUrl = if (nextDesktop) {
+                    DesktopMode.resolveDesktopToggleUrl(currentUrl, originalUrl) ?: currentUrl
+                } else {
+                    currentUrl
+                }
+                if (targetUrl.startsWith("http://", ignoreCase = true) ||
+                    targetUrl.startsWith("https://", ignoreCase = true)
+                ) {
+                    if (!wv.url.isNullOrBlank() && wv.url != "about:blank") {
+                        wv.stopLoading()
+                    }
+                    pooled.pendingOverviewReset = nextDesktop
+                    pooled.mirror.onAppLoadUrl(tab.history.currentIndex, targetUrl)
+                    wv.loadUrl(targetUrl, DESKTOP_TOGGLE_HEADERS)
+                } else {
+                    pooled.pendingOverviewReset = nextDesktop
+                    wv.reload()
+                }
             }
         }
     }
@@ -1548,7 +1589,10 @@ class BrowserTabManager(
 
             override fun onTouchEvent(event: MotionEvent): Boolean {
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                    liveWebViews[tabId]?.pendingPosition = null
+                    liveWebViews[tabId]?.let {
+                        it.pendingPosition = null
+                        it.pendingOverviewReset = false
+                    }
                     pressX = event.x
                     pressY = event.y
                 }
@@ -1571,6 +1615,9 @@ class BrowserTabManager(
         val settings = webView.settings
         if (defaultMobileUserAgent == null) {
             defaultMobileUserAgent = settings.userAgentString
+        }
+        if (defaultMobileUserAgentMetadata == null && WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+            defaultMobileUserAgentMetadata = runCatching { WebSettingsCompat.getUserAgentMetadata(settings) }.getOrNull()
         }
         settings.javaScriptEnabled = jsEnabled
         settings.domStorageEnabled = true
@@ -1779,6 +1826,9 @@ class BrowserTabManager(
             }
             val currentUrl = url.orEmpty()
             val isRealPage = currentUrl.isNotBlank() && currentUrl != "about:blank"
+            if (isRealPage && existingTab.isDesktopUa && pooled.pendingPosition == null) {
+                pooled.pendingOverviewReset = true
+            }
             applySite(tabId, view, currentUrl)
             val scaledFavicon = favicon?.let(::downsampleFavicon)
             if (currentUrl != existingTab.url) removeThumbnail(tabId)
@@ -1808,6 +1858,9 @@ class BrowserTabManager(
                 callbacks.onTabPageStarted(tabId, currentUrl)
             }
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                if (existingTab.isDesktopUa) {
+                    view.evaluateJavascript(DesktopMode.DOCUMENT_START_SCRIPT, null)
+                }
                 view.evaluateJavascript(pageGestures(), null)
                 pluginHost.collectDocumentStartJs()?.let { js ->
                     view.evaluateJavascript(js, null)
@@ -1821,7 +1874,14 @@ class BrowserTabManager(
             val existing = _tabs.value.firstOrNull { it.id == tabId } ?: return
             if (existing.isHome) return
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                if (existing.isDesktopUa) {
+                    view.evaluateJavascript(DesktopMode.DOCUMENT_START_SCRIPT, null)
+                }
                 view.evaluateJavascript(pageGestures(), null)
+            }
+            if (pooled.pendingOverviewReset) {
+                // WebView.zoomBy requires zoomFactor strictly greater than 0.01f.
+                view.zoomBy(0.02f)
             }
             if (view.visibility == View.INVISIBLE) {
                 view.visibility = View.VISIBLE
@@ -1841,6 +1901,15 @@ class BrowserTabManager(
                 }
             }
             val finishedTitle = view.title.orEmpty()
+            if (pooled.pendingOverviewReset) {
+                pooled.pendingOverviewReset = false
+                view.post {
+                    if (liveWebViews[tabId]?.webView === view) {
+                        // WebView.zoomBy requires zoomFactor strictly greater than 0.01f.
+                        view.zoomBy(0.02f)
+                    }
+                }
+            }
             val isRealPage = finishedUrl.isNotBlank() && finishedUrl != "about:blank"
             val result = if (isRealPage) {
                 pooled.mirror.onWebHistoryCommitted(
@@ -1938,6 +2007,7 @@ class BrowserTabManager(
                 isIncognito = parentTab.isIncognito,
                 groupName = parentTab.group.name,
                 switchTo = true,
+                isDesktopUa = parentTab.isDesktopUa,
             )
             updateTab(newTabId) { it.copy(isHome = false, isPendingWindow = true, isLoading = true, openerTabId = tabId) }
             val pooled = getOrCreatePooledWebView(newTabId, parentTab.isIncognito, autoLoadCurrent = false)
@@ -2092,6 +2162,8 @@ class BrowserTabManager(
                 WebViewCompat.addDocumentStartJavaScript(pooled.webView, js, origins)
             }.getOrNull()?.let { pooled.scriptHandlers += it }
         }
+        val isDesktop = _tabs.value.firstOrNull { it.id == pooled.tabId }?.isDesktopUa == true
+        if (isDesktop) install(DesktopMode.DOCUMENT_START_SCRIPT)
         install(pageGestures())
         if (!pooled.isIncognito) {
             passwords.formScript()?.let { install(it) }
@@ -2198,14 +2270,19 @@ class BrowserTabManager(
 
     private fun applyUserAgent(settings: WebSettings, isDesktop: Boolean) {
         val systemUa = defaultMobileUserAgent ?: settings.userAgentString
-        val chromeVersion = CHROME_MAJOR.find(systemUa)?.value
-        val ua = when {
-            isDesktop && chromeVersion != null ->
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) $chromeVersion.0.0.0 Safari/537.36"
-            !isDesktop && customUserAgent.isNotEmpty() -> customUserAgent
-            else -> systemUa.replace("; wv)", ")").replace(" Version/4.0", "")
-        }
+        val ua = DesktopMode.resolveUserAgent(systemUa, isDesktop, customUserAgent)
         if (settings.userAgentString != ua) settings.userAgentString = ua
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+            if (isDesktop) {
+                val metadata = DesktopMode.buildDesktopMetadata(systemUa, defaultMobileUserAgentMetadata)
+                runCatching { WebSettingsCompat.setUserAgentMetadata(settings, metadata) }
+            } else {
+                // webkit:1.13.0 dereferences metadata unconditionally, so never pass null here.
+                defaultMobileUserAgentMetadata?.let { meta ->
+                    runCatching { WebSettingsCompat.setUserAgentMetadata(settings, meta) }
+                }
+            }
+        }
     }
 
     private fun captureThumbnail(tabId: String, webView: WebView) {
@@ -2482,7 +2559,7 @@ class BrowserTabManager(
         private const val MAX_DEVTOOLS_LOGS = 200
         private const val MAX_DEVTOOLS_NETWORK = 150
         private const val MAX_SNIFFED_MEDIA_PER_TAB = 160
-        private val CHROME_MAJOR = Regex("Chrome/[0-9]+")
+        private val DESKTOP_TOGGLE_HEADERS = mapOf("Cache-Control" to "no-cache")
 
         private val LINK_HIT_TYPES = setOf(
             WebView.HitTestResult.SRC_ANCHOR_TYPE, WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
