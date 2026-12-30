@@ -16,6 +16,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -1410,6 +1411,11 @@ private fun TabletTopChrome(
                         selected = tab.id == activeTab?.id,
                         onSelect = { actions.onSelectTab(tab.id) },
                         onClose = { actions.onCloseTab(tab.id) },
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = motion.effectsTween(160),
+                            placementSpec = motion.spatialSpring(IntOffset.VisibilityThreshold),
+                            fadeOutSpec = motion.effectsTween(140),
+                        ),
                     )
                 }
             }
@@ -1424,6 +1430,7 @@ private fun TabletTabPill(
     selected: Boolean,
     onSelect: () -> Unit,
     onClose: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalYuukaColors.current
     val host = remember(tab.url) { extractDisplayHost(tab.url) }
@@ -1435,7 +1442,7 @@ private fun TabletTabPill(
         }
     }
     Box(
-        Modifier.width(width).fillMaxHeight().clip(YuukaShapes.pill)
+        modifier.width(width).fillMaxHeight().clip(YuukaShapes.pill)
             .background(if (selected) colors.glassSelected else Color.Transparent)
             .clickable(role = Role.Tab, onClick = onSelect),
         contentAlignment = Alignment.Center,

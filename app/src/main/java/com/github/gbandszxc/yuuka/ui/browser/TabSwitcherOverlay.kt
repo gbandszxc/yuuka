@@ -6,9 +6,11 @@ import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,6 +53,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -60,12 +63,16 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -78,6 +85,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -126,6 +134,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private enum class TabFilterMode {
     Normal,
@@ -307,43 +316,6 @@ fun TabSwitcherOverlay(
             }
         }
     }
-    closeScope?.let { scope ->
-        val targets = when (scope) {
-            CloseScope.Group -> groupTabs
-            CloseScope.Mode -> modeTabs
-            CloseScope.All -> state.tabs
-        }
-        val title = when {
-            scope == CloseScope.All -> stringResource(R.string.tabs_close_both_title)
-            scope == CloseScope.Group -> stringResource(
-                R.string.tabs_close_group_title,
-                group.name.ifEmpty {
-                    stringResource(if (groups.size > 1) R.string.tabs_default_group else R.string.tabs_ungrouped)
-                },
-            )
-            incognito -> stringResource(R.string.tabs_close_all_incognito_title)
-            else -> stringResource(R.string.tabs_close_normal_title)
-        }
-        DeleteConfirmDialog(
-            title = title,
-            name = if (scope == CloseScope.All) {
-                stringResource(R.string.tabs_close_both_body, normalTabs.size, incognitoTabs.size)
-            } else pluralStringResource(
-                if (incognito) R.plurals.tabs_close_all_incognito_body else R.plurals.tabs_close_body,
-                targets.size, targets.size,
-            ),
-            onDismiss = {
-                chooseClose = false
-                closeScope = null
-            },
-            onConfirm = {
-                chooseClose = false
-                closeScope = null
-                actions.onCloseTabs(targets.mapTo(mutableSetOf()) { it.id })
-            },
-            confirmLabel = stringResource(R.string.tabs_close_all),
-        )
-    }
 
     val autoGroupPrefix = stringResource(R.string.tabs_auto_group_prefix)
     val defaultGroupLabel = stringResource(R.string.tabs_default_group)
@@ -427,7 +399,181 @@ fun TabSwitcherOverlay(
     val latestThumbnailProvider by rememberUpdatedState(state.thumbnailProvider)
     val latestActiveId by rememberUpdatedState(activeTab?.id)
     val latestExpand by rememberUpdatedState(onExpand)
+    val latestListMode by rememberUpdatedState(listMode)
     val thumbnailVersion = state.thumbnailVersion
+    val scope = rememberCoroutineScope()
+    var activeBatchClose by remember(state.activeAccount.id) { mutableStateOf<BatchCloseState?>(null) }
+    var batchCloseJob by remember(state.activeAccount.id) { mutableStateOf<Job?>(null) }
+    val singleClosings = remember(state.activeAccount.id) { mutableStateMapOf<String, SingleCloseState>() }
+    val singleCloseJobs = remember(state.activeAccount.id) { HashMap<String, Job>() }
+    val revealProgress = remember(state.activeAccount.id) { Animatable(1f) }
+    var revealJob by remember(state.activeAccount.id) { mutableStateOf<Job?>(null) }
+    var heightAnimationReady by remember { mutableStateOf(false) }
+
+    fun flushPendingCloses() {
+        val pending = LinkedHashSet<String>()
+        activeBatchClose?.let { pending.addAll(it.targetIds) }
+        pending.addAll(singleClosings.keys)
+        batchCloseJob?.cancel()
+        batchCloseJob = null
+        activeBatchClose = null
+        singleCloseJobs.values.forEach { it.cancel() }
+        singleCloseJobs.clear()
+        singleClosings.clear()
+        if (pending.isNotEmpty()) {
+            latestActions.onCloseTabs(pending)
+        }
+    }
+
+    LaunchedEffect(visible) {
+        if (visible) {
+            withFrameNanos { }
+            heightAnimationReady = true
+        } else {
+            heightAnimationReady = false
+            flushPendingCloses()
+            revealJob?.cancel()
+            revealJob = null
+            revealProgress.snapTo(1f)
+        }
+    }
+
+    DisposableEffect(state.activeAccount.id) {
+        onDispose { flushPendingCloses() }
+    }
+
+    fun startBatchClose(targets: Set<String>) {
+        if (targets.isEmpty() || activeBatchClose != null) return
+        val allTargets = LinkedHashSet(targets)
+        allTargets.addAll(singleClosings.keys)
+        singleCloseJobs.values.forEach { it.cancel() }
+        singleCloseJobs.clear()
+        singleClosings.clear()
+        switcherToast = null
+        settlingGhost = null
+        hiddenSettlingTabId = null
+        if (!latestMotion.systemAnimationsEnabled || latestGroupTabs.isEmpty()) {
+            latestActions.onCloseTabs(allTargets)
+            return
+        }
+        val inList = latestListMode
+        val visiblePairs = if (inList) {
+            listState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
+                (info.key as? String)?.let { it to info.index }
+            }
+        } else {
+            gridState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
+                (info.key as? String)?.let { it to info.index }
+            }
+        }
+        val visibleOrder = orderedVisibleClosingIds(visiblePairs, allTargets, inList, latestGroupTabs)
+        val durationMs = batchCloseDurationMs(visibleOrder.size.coerceAtLeast(1), latestMotion)
+        if (durationMs <= 0) {
+            latestActions.onCloseTabs(allTargets)
+            return
+        }
+        val batch = BatchCloseState(allTargets, visibleOrder, inList)
+        activeBatchClose = batch
+        batchCloseJob = scope.launch {
+            batch.progress.animateTo(1f, tween(durationMillis = durationMs, easing = LinearEasing))
+            revealJob?.cancel()
+            if (latestMotion.systemAnimationsEnabled) revealProgress.snapTo(0f)
+            latestActions.onCloseTabs(allTargets)
+            activeBatchClose = null
+            batchCloseJob = null
+            if (latestMotion.systemAnimationsEnabled) {
+                revealJob = scope.launch {
+                    revealProgress.animateTo(1f, latestMotion.effectsTween(200))
+                }
+            }
+        }
+    }
+
+    fun startSingleClose(
+        tabId: String,
+        initialSwipeOffsetPx: Float = 0f,
+        itemWidthPx: Float = 0f,
+    ) {
+        if (activeBatchClose != null || tabId in singleClosings) return
+        if (!latestMotion.systemAnimationsEnabled) {
+            latestActions.onCloseTab(tabId)
+            return
+        }
+        val remainingInGroup = latestGroupTabs.count { it.id != tabId && it.id !in singleClosings }
+        val isLastInGroup = remainingInGroup == 0
+        val inList = latestListMode
+        val fromSwipe = abs(initialSwipeOffsetPx) > 0.5f
+        if (!inList && !isLastInGroup && !fromSwipe) {
+            latestActions.onCloseTab(tabId)
+            return
+        }
+        val collapseHeight = inList && !isLastInGroup
+        val width = itemWidthPx.takeIf { it > 0f } ?: listViewportSize.width.toFloat().coerceAtLeast(1f)
+        val swipeDir = if (fromSwipe) (if (initialSwipeOffsetPx < 0f) -1f else 1f) else 1f
+        val remainingFraction = if (fromSwipe) (1f - abs(initialSwipeOffsetPx) / width).coerceIn(0.25f, 1f) else 1f
+        val durationMs = singleCloseDurationMs(inList, fromSwipe, remainingFraction, latestMotion)
+        if (durationMs <= 0) {
+            latestActions.onCloseTab(tabId)
+            return
+        }
+        val entry = SingleCloseState(tabId, inList, collapseHeight, initialSwipeOffsetPx, swipeDir, width)
+        singleClosings[tabId] = entry
+        singleCloseJobs[tabId] = scope.launch {
+            val easing = if (collapseHeight) LinearEasing else latestMotion.ExpoOut
+            entry.progress.animateTo(1f, tween(durationMillis = durationMs, easing = easing))
+            val willEmptyGroup = latestGroupTabs.all { it.id == tabId }
+            if (willEmptyGroup && latestMotion.systemAnimationsEnabled) {
+                revealJob?.cancel()
+                revealProgress.snapTo(0f)
+            }
+            latestActions.onCloseTab(tabId)
+            singleClosings.remove(tabId)
+            singleCloseJobs.remove(tabId)
+            if (willEmptyGroup && latestMotion.systemAnimationsEnabled) {
+                revealJob = scope.launch {
+                    revealProgress.animateTo(1f, latestMotion.effectsTween(200))
+                }
+            }
+        }
+    }
+
+    closeScope?.let { targetScope ->
+        val targets = when (targetScope) {
+            CloseScope.Group -> groupTabs
+            CloseScope.Mode -> modeTabs
+            CloseScope.All -> state.tabs
+        }
+        val title = when {
+            targetScope == CloseScope.All -> stringResource(R.string.tabs_close_both_title)
+            targetScope == CloseScope.Group -> stringResource(
+                R.string.tabs_close_group_title,
+                group.name.ifEmpty {
+                    stringResource(if (groups.size > 1) R.string.tabs_default_group else R.string.tabs_ungrouped)
+                },
+            )
+            incognito -> stringResource(R.string.tabs_close_all_incognito_title)
+            else -> stringResource(R.string.tabs_close_normal_title)
+        }
+        DeleteConfirmDialog(
+            title = title,
+            name = if (targetScope == CloseScope.All) {
+                stringResource(R.string.tabs_close_both_body, normalTabs.size, incognitoTabs.size)
+            } else pluralStringResource(
+                if (incognito) R.plurals.tabs_close_all_incognito_body else R.plurals.tabs_close_body,
+                targets.size, targets.size,
+            ),
+            onDismiss = {
+                chooseClose = false
+                closeScope = null
+            },
+            onConfirm = {
+                chooseClose = false
+                closeScope = null
+                startBatchClose(targets.mapTo(mutableSetOf()) { it.id })
+            },
+            confirmLabel = stringResource(R.string.tabs_close_all),
+        )
+    }
 
     fun currentSlotRects(): Map<String, Rect> {
         val map = HashMap<String, Rect>()
@@ -605,6 +751,7 @@ fun TabSwitcherOverlay(
                                     downWindow.y <= rect.top + closeButtonHitPx
                                 rect.contains(downWindow) && !inCloseCorner
                             } ?: return@awaitEachGesture
+                            if (activeBatchClose != null || hitEntry.key in singleClosings) return@awaitEachGesture
                             val startTabId = hitEntry.key
                             val startRect = hitEntry.value
                             val startTab = latestGroupTabs.firstOrNull { it.id == startTabId } ?: return@awaitEachGesture
@@ -1004,7 +1151,10 @@ fun TabSwitcherOverlay(
                         GlassSegmentedPill(
                             options = TabFilterMode.entries,
                             selected = filterMode,
-                            onSelect = { filterMode = it },
+                            onSelect = {
+                                flushPendingCloses()
+                                filterMode = it
+                            },
                             modifier = Modifier.weight(1f),
                         ) { mode, selectedMode ->
                             val normal = mode == TabFilterMode.Normal
@@ -1028,13 +1178,20 @@ fun TabSwitcherOverlay(
                                 )
                             }
                         }
-                        TabViewSelector(state.tabListMode, actions)
+                        TabViewSelector(
+                            listMode = state.tabListMode,
+                            onSelectMode = { mode ->
+                                flushPendingCloses()
+                                actions.onUpdateSettings { it.copy(tabListMode = mode) }
+                            },
+                        )
                         if (filterMode == TabFilterMode.Normal) {
                             GlassCircleButton(
                                 icon = YuukaIcons.ReopenTab,
                                 enabled = state.canReopenClosedTab,
                                 contentDescription = stringResource(R.string.tabs_reopen_closed),
                                 onClick = {
+                                    flushPendingCloses()
                                     actions.onReopenClosedTab()
                                     onDismiss()
                                 },
@@ -1052,8 +1209,14 @@ fun TabSwitcherOverlay(
                     TabGroupBar(
                         groups = groups,
                         current = group,
-                        onSelect = { selected = it },
-                        onCreate = { dialog = GroupDialog.Create },
+                        onSelect = {
+                            flushPendingCloses()
+                            selected = it
+                        },
+                        onCreate = {
+                            flushPendingCloses()
+                            dialog = GroupDialog.Create
+                        },
                         onEdit = { dialog = GroupDialog.Edit(group) },
                         onCloseTabs = {
                             if (groups.size == 1) {
@@ -1062,6 +1225,7 @@ fun TabSwitcherOverlay(
                                 chooseClose = true
                             }
                         },
+                        closeEnabled = activeBatchClose == null,
                         isDragging = isDragging,
                         hoveredGroup = hoveredGroup,
                         hoveredNewGroup = hoveredNewGroup,
@@ -1075,74 +1239,95 @@ fun TabSwitcherOverlay(
                             if (rect == null) newGroupBounds.remove(key) else newGroupBounds[key] = rect
                         },
                     )
-                    if (groupTabs.isEmpty()) {
-                        Text(
-                            text = stringResource(
-                                if (filterMode == TabFilterMode.Incognito) R.string.tabs_empty_incognito else R.string.tabs_empty_normal,
-                            ),
-                            color = colors.textSecondary,
-                            style = YuukaType.bodyMedium,
-                            modifier = Modifier.align(Alignment.CenterHorizontally).padding(YuukaSpacing.lg),
-                        )
-                    } else {
-                        val cell: @Composable (Boolean, Int, Modifier) -> Unit = { row, visualIndex, itemModifier ->
-                            val tabs = if (row) listItems else gridItems
-                            val tab = tabs[visualIndex]
-                            val active by remember(tab.id) { derivedStateOf { tab.id == latestActiveId } }
-                            val isPlaceholder = tab.id == draggedTabId || tab.id == hiddenSettlingTabId
-                            val isMergePending = !row && mergePendingTargetId == tab.id
-                            val isMergeArmed = !row && mergeArmedTargetId == tab.id
-                            TabThumbnailCard(
-                                tab = tab,
-                                thumbnail = if (!row) {
-                                    remember(tab.id, thumbnailVersion) { latestThumbnailProvider(tab.id) }
-                                } else null,
-                                listMode = row,
-                                isActive = active,
-                                dragSessionActive = isDragging,
-                                isDraggedPlaceholder = isPlaceholder,
-                                isMergePending = isMergePending,
-                                isMergeArmed = isMergeArmed,
-                                modifier = itemModifier.reorderActions(visualIndex, tabs.lastIndex) { targetIndex ->
-                                    val nextVisual = tabs.map { it.id }.moved(visualIndex, targetIndex)
-                                    val creationOrder = if (row) nextVisual.asReversed() else nextVisual
-                                    latestActions.onReorderGroupTabs(group, creationOrder)
-                                },
-                                onSelect = {
-                                    if (!row && !active && motion.systemAnimationsEnabled) {
-                                        slotRects[tab.id]?.let { latestExpand(tab.id, it) }
-                                    }
-                                    latestActions.onSelectTab(tab.id)
-                                    onDismiss()
-                                },
-                                onClose = { latestActions.onCloseTab(tab.id) },
-                            )
+                    val hasCollapsingListRow by remember {
+                        derivedStateOf { singleClosings.values.any { it.collapseHeight } }
+                    }
+                    val heightController = remember(state.activeAccount.id) {
+                        AnimatedHeightController(scope) { latestMotion }
+                    }
+                    val highFrameRate by remember {
+                        derivedStateOf {
+                            activeBatchClose != null ||
+                                singleClosings.isNotEmpty() ||
+                                revealProgress.isRunning ||
+                                heightController.isAnimating
                         }
-                        val content = Modifier
-                            .weight(1f, fill = false)
-                            .fillMaxWidth()
-                            .onGloballyPositioned {
-                                listContainerOrigin = it.positionInWindow()
-                                listViewportSize = it.size
-                            }
-                        TabSwitcherLayouts(
-                            listMode = state.tabListMode,
-                            listItems = listItems,
-                            gridItems = gridItems,
-                            listState = listState,
-                            gridState = gridState,
-                            gridColumns = gridColumns,
-                            isDragging = isDragging,
-                            prepareBoth = prepared && !isDragging,
-                            modifier = content,
-                            cell = cell,
+                    }
+                    val cell: @Composable (Boolean, Int, Modifier) -> Unit = { row, visualIndex, itemModifier ->
+                        val tabs = if (row) listItems else gridItems
+                        val tab = tabs[visualIndex]
+                        val active by remember(tab.id) { derivedStateOf { tab.id == latestActiveId } }
+                        val isPlaceholder = tab.id == draggedTabId || tab.id == hiddenSettlingTabId
+                        val isMergePending = !row && mergePendingTargetId == tab.id
+                        val isMergeArmed = !row && mergeArmedTargetId == tab.id
+                        val batch = activeBatchClose
+                        val batchOrderIndex = batch?.orderIndexOf(tab.id) ?: -1
+                        val singleClose = singleClosings[tab.id]
+                        TabThumbnailCard(
+                            tab = tab,
+                            thumbnail = if (!row) {
+                                remember(tab.id, thumbnailVersion) { latestThumbnailProvider(tab.id) }
+                            } else null,
+                            listMode = row,
+                            isActive = active,
+                            dragSessionActive = isDragging,
+                            isDraggedPlaceholder = isPlaceholder,
+                            isMergePending = isMergePending,
+                            isMergeArmed = isMergeArmed,
+                            batchClose = batch,
+                            batchOrderIndex = batchOrderIndex,
+                            singleClose = singleClose,
+                            revealProgress = revealProgress,
+                            modifier = itemModifier.reorderActions(visualIndex, tabs.lastIndex) { targetIndex ->
+                                val nextVisual = tabs.map { it.id }.moved(visualIndex, targetIndex)
+                                val creationOrder = if (row) nextVisual.asReversed() else nextVisual
+                                latestActions.onReorderGroupTabs(group, creationOrder)
+                            },
+                            onSelect = {
+                                if (!row && !active && motion.systemAnimationsEnabled) {
+                                    slotRects[tab.id]?.let { latestExpand(tab.id, it) }
+                                }
+                                latestActions.onSelectTab(tab.id)
+                                onDismiss()
+                            },
+                            onClose = { startSingleClose(tab.id) },
+                            onSwipeClose = { offsetPx, widthPx -> startSingleClose(tab.id, offsetPx, widthPx) },
                         )
                     }
+                    val content = Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .preferredFrameRate(if (highFrameRate) FrameRateCategory.High else FrameRateCategory.Default)
+                        .onGloballyPositioned {
+                            listContainerOrigin = it.positionInWindow()
+                            listViewportSize = it.size
+                        }
+                    TabSwitcherLayouts(
+                        listMode = state.tabListMode,
+                        isEmpty = groupTabs.isEmpty(),
+                        emptyText = stringResource(
+                            if (filterMode == TabFilterMode.Incognito) R.string.tabs_empty_incognito else R.string.tabs_empty_normal,
+                        ),
+                        listItems = listItems,
+                        gridItems = gridItems,
+                        listState = listState,
+                        gridState = gridState,
+                        gridColumns = gridColumns,
+                        isDragging = isDragging,
+                        prepareBoth = prepared && !isDragging,
+                        hasCollapsingListRow = hasCollapsingListRow,
+                        heightAnimationReady = heightAnimationReady,
+                        heightController = heightController,
+                        revealProgress = revealProgress,
+                        modifier = content,
+                        cell = cell,
+                    )
                     GlassCircleButton(
                         modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = YuukaSpacing.sm),
                         icon = YuukaIcons.Plus,
                         contentDescription = stringResource(R.string.common_new_tab),
                         onClick = {
+                            flushPendingCloses()
                             actions.onCreateTabInGroup(group)
                             onDismiss()
                         },
@@ -1200,9 +1385,13 @@ fun TabSwitcherOverlay(
     }
 }
 
+private enum class TabContentSlot { List, Grid, Empty }
+
 @Composable
 private fun TabSwitcherLayouts(
     listMode: State<Boolean>,
+    isEmpty: Boolean,
+    emptyText: String,
     listItems: List<BrowserTabState>,
     gridItems: List<BrowserTabState>,
     listState: LazyListState,
@@ -1210,26 +1399,34 @@ private fun TabSwitcherLayouts(
     gridColumns: Int,
     isDragging: Boolean,
     prepareBoth: Boolean,
+    hasCollapsingListRow: Boolean,
+    heightAnimationReady: Boolean,
+    heightController: AnimatedHeightController,
+    revealProgress: Animatable<Float, AnimationVector1D>,
     modifier: Modifier,
     cell: @Composable (listMode: Boolean, index: Int, modifier: Modifier) -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     val motion = LocalYuukaMotion.current
+    val density = LocalDensity.current
+    val cardHeightPx = with(density) { TAB_GRID_CARD_HEIGHT.roundToPx() }
+    val verticalSpacingPx = with(density) { YuukaSpacing.sm.roundToPx() }
+    val verticalPaddingPx = with(density) { YuukaSpacing.xs.roundToPx() }
     val measuredModes = remember(gridItems, listItems, isDragging) { mutableSetOf<Boolean>() }
     Layout(
-        modifier = modifier,
+        modifier = modifier.clipToBounds(),
         content = {
             LazyColumn(
                 state = listState,
                 reverseLayout = true,
-                modifier = Modifier.layoutId(true).fillMaxWidth()
+                modifier = Modifier.layoutId(TabContentSlot.List).fillMaxWidth()
                     .padding(horizontal = YuukaSpacing.md)
-                    .clip(YuukaShapes.control).background(colors.surface),
+                    .clip(YuukaShapes.control),
             ) {
                 items(listItems.size, key = { listItems[it].id }) { index ->
                     cell(true, index, Modifier.animateItem(
                         fadeInSpec = motion.effectsTween(160),
-                        placementSpec = motion.spatialSpring(IntOffset.VisibilityThreshold),
+                        placementSpec = if (hasCollapsingListRow) null else motion.spatialSpring(IntOffset.VisibilityThreshold),
                         fadeOutSpec = motion.effectsTween(140),
                     ))
                 }
@@ -1237,7 +1434,7 @@ private fun TabSwitcherLayouts(
             LazyVerticalGrid(
                 columns = GridCells.Fixed(gridColumns),
                 state = gridState,
-                modifier = Modifier.layoutId(false).fillMaxWidth(),
+                modifier = Modifier.layoutId(TabContentSlot.Grid).fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = YuukaSpacing.md, vertical = YuukaSpacing.xs),
                 horizontalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
                 verticalArrangement = Arrangement.spacedBy(YuukaSpacing.sm),
@@ -1246,33 +1443,110 @@ private fun TabSwitcherLayouts(
                     cell(false, index, Modifier.animateItem(
                         fadeInSpec = motion.effectsTween(160),
                         placementSpec = motion.spatialSpring(IntOffset.VisibilityThreshold),
-                        fadeOutSpec = motion.effectsTween(140),
+                        fadeOutSpec = motion.effectsTween(160),
                     ))
                 }
             }
+            Box(
+                modifier = Modifier
+                    .layoutId(TabContentSlot.Empty)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val r = revealProgress.value.coerceIn(0f, 1f)
+                        alpha = r
+                        val s = 0.94f + 0.06f * r
+                        scaleX = s
+                        scaleY = s
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = emptyText,
+                    color = colors.textSecondary,
+                    style = YuukaType.bodyMedium,
+                    modifier = Modifier.padding(YuukaSpacing.lg),
+                )
+            }
         },
     ) { children, constraints ->
-        val selected = listMode.value
-        measuredModes.add(selected)
-        if (prepareBoth) measuredModes.add(!selected)
-        val active = children.first { it.layoutId == selected }.measure(constraints)
-        val inactive = if (measuredModes.size == 2) {
-            children.first { it.layoutId == !selected }.measure(constraints)
-        } else null
-        layout(active.width, active.height) {
-            inactive?.placeRelativeWithLayer(-active.width, 0) { alpha = 0f }
-            active.placeRelativeWithLayer(0, 0)
+        heightController.heightAnim.value
+        val activeSlot = when {
+            isEmpty -> TabContentSlot.Empty
+            listMode.value -> TabContentSlot.List
+            else -> TabContentSlot.Grid
+        }
+        val baseConstraints = constraints.copy(minHeight = 0)
+        when (activeSlot) {
+            TabContentSlot.Grid -> {
+                val targetHeightPx = expectedGridHeightPx(
+                    itemCount = gridItems.size,
+                    columns = gridColumns,
+                    cardHeightPx = cardHeightPx,
+                    verticalSpacingPx = verticalSpacingPx,
+                    verticalPaddingPx = verticalPaddingPx,
+                    maxHeightPx = constraints.maxHeight,
+                )
+                val displayHeight = heightController.resolveHeight(
+                    targetPx = targetHeightPx,
+                    maxHeightPx = constraints.maxHeight,
+                    animate = heightAnimationReady,
+                )
+                val gridMinHeight = if (displayHeight > targetHeightPx) {
+                    displayHeight.coerceAtMost(constraints.maxHeight)
+                } else {
+                    0
+                }
+                measuredModes.add(false)
+                if (prepareBoth) measuredModes.add(true)
+                val active = children.first { it.layoutId == TabContentSlot.Grid }
+                    .measure(constraints.copy(minHeight = gridMinHeight))
+                val inactive = if (measuredModes.size == 2) {
+                    children.first { it.layoutId == TabContentSlot.List }.measure(baseConstraints)
+                } else null
+                layout(active.width, displayHeight) {
+                    inactive?.placeRelativeWithLayer(-active.width, 0) { alpha = 0f }
+                    active.placeRelativeWithLayer(0, 0)
+                }
+            }
+            TabContentSlot.List -> {
+                measuredModes.add(true)
+                if (prepareBoth) measuredModes.add(false)
+                val active = children.first { it.layoutId == TabContentSlot.List }.measure(baseConstraints)
+                val displayHeight = heightController.resolveHeight(
+                    targetPx = active.height,
+                    maxHeightPx = constraints.maxHeight,
+                    animate = heightAnimationReady && !hasCollapsingListRow,
+                )
+                val inactive = if (measuredModes.size == 2) {
+                    children.first { it.layoutId == TabContentSlot.Grid }.measure(baseConstraints)
+                } else null
+                layout(active.width, displayHeight) {
+                    inactive?.placeRelativeWithLayer(-active.width, 0) { alpha = 0f }
+                    active.placeRelativeWithLayer(0, displayHeight - active.height)
+                }
+            }
+            TabContentSlot.Empty -> {
+                val active = children.first { it.layoutId == TabContentSlot.Empty }.measure(baseConstraints)
+                val displayHeight = heightController.resolveHeight(
+                    targetPx = active.height,
+                    maxHeightPx = constraints.maxHeight,
+                    animate = heightAnimationReady,
+                )
+                layout(active.width, displayHeight) {
+                    active.placeRelativeWithLayer(0, (displayHeight - active.height) / 2)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun TabViewSelector(listMode: State<Boolean>, actions: BrowserWorkspaceActions) {
+private fun TabViewSelector(listMode: State<Boolean>, onSelectMode: (Boolean) -> Unit) {
     val colors = LocalYuukaColors.current
     GlassSegmentedPill(
         options = listOf(false, true),
         selected = listMode.value,
-        onSelect = { mode -> actions.onUpdateSettings { it.copy(tabListMode = mode) } },
+        onSelect = onSelectMode,
         modifier = Modifier.width(92.dp),
     ) { list, selectedView ->
         Icon(
@@ -1294,13 +1568,20 @@ private fun TabThumbnailCard(
     isDraggedPlaceholder: Boolean,
     isMergePending: Boolean,
     isMergeArmed: Boolean,
+    batchClose: BatchCloseState?,
+    batchOrderIndex: Int,
+    singleClose: SingleCloseState?,
+    revealProgress: Animatable<Float, AnimationVector1D>,
     modifier: Modifier = Modifier,
     onSelect: () -> Unit,
     onClose: () -> Unit,
+    onSwipeClose: (Float, Float) -> Unit,
 ) {
     val colors = LocalYuukaColors.current
     val motion = LocalYuukaMotion.current
-    val currentOnClose by rememberUpdatedState(onClose)
+    val currentOnSwipeClose by rememberUpdatedState(onSwipeClose)
+    val isBatchClosing = batchClose != null && tab.id in batchClose.targetIds
+    val isClosing = isBatchClosing || singleClose != null
     val host = remember(tab.url) { extractDisplayHost(tab.url) }
     val displayTitle = tab.title.ifBlank {
         when {
@@ -1341,7 +1622,7 @@ private fun TabThumbnailCard(
     val layout = if (listMode) {
         Modifier.fillMaxWidth()
     } else {
-        Modifier.fillMaxWidth().height(152.dp)
+        Modifier.fillMaxWidth().height(TAB_GRID_CARD_HEIGHT)
     }
 
     if (isDraggedPlaceholder) {
@@ -1362,8 +1643,22 @@ private fun TabThumbnailCard(
         return
     }
 
+    val collapseModifier = if (singleClose?.collapseHeight == true) {
+        Modifier.clipToBounds().layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            val fraction = computeListRowHeightFraction(singleClose.progress.value, motion.ExpoOut)
+            val h = (placeable.height * fraction).roundToInt().coerceAtLeast(0)
+            layout(placeable.width, h) {
+                placeable.placeRelative(0, (h - placeable.height) / 2)
+            }
+        }
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = modifier
+            .then(collapseModifier)
             .zIndex(if (swiping || isMergeArmed) 1f else 0f)
             .then(layout),
     ) {
@@ -1387,16 +1682,48 @@ private fun TabThumbnailCard(
             modifier = Modifier
                 .fillMaxSize()
                 .yuukaGlassLayer(cardElevation) { cardSize ->
-                    val offset = swipeOffset
-                    val s = mergeScaleState.value
-                    translationX = offset
-                    scaleX = s
-                    scaleY = s
-                    rotationZ = mergeRotationState.value
-                    alpha = (1f - abs(offset) / cardSize.width.coerceAtLeast(1f)).coerceIn(0.25f, 1f)
+                    if (isBatchClosing) {
+                        val t = computeBatchCloseItemTransform(
+                            progress = batchClose.progress.value,
+                            orderIndex = batchOrderIndex,
+                            visibleCount = batchClose.visibleOrder.size.coerceAtLeast(1),
+                            listMode = listMode,
+                            easing = motion.ExpoOut,
+                        )
+                        translationX = cardSize.width * t.translationXFraction
+                        translationY = t.translationYDp.dp.toPx()
+                        scaleX = t.scale
+                        scaleY = t.scale
+                        alpha = t.alpha
+                    } else if (singleClose != null) {
+                        val t = computeSingleCloseTransform(
+                            progress = singleClose.progress.value,
+                            listMode = listMode,
+                            collapseHeight = singleClose.collapseHeight,
+                            initialSwipeOffsetPx = singleClose.initialSwipeOffsetPx,
+                            swipeDirection = singleClose.swipeDirection,
+                            itemWidthPx = cardSize.width,
+                            easing = motion.ExpoOut,
+                        )
+                        translationX = t.translationXPx
+                        translationY = t.translationYDp.dp.toPx()
+                        scaleX = t.scale
+                        scaleY = t.scale
+                        alpha = t.alpha
+                    } else {
+                        val offset = swipeOffset
+                        val reveal = revealProgress.value.coerceIn(0f, 1f)
+                        val revealScale = if (listMode) 0.96f + 0.04f * reveal else 0.90f + 0.10f * reveal
+                        val s = mergeScaleState.value * revealScale
+                        translationX = offset
+                        scaleX = s
+                        scaleY = s
+                        rotationZ = mergeRotationState.value
+                        alpha = ((1f - abs(offset) / cardSize.width.coerceAtLeast(1f)).coerceIn(0.25f, 1f)) * reveal
+                    }
                 }
                 .then(
-                    if (dragSessionActive) {
+                    if (dragSessionActive || isClosing) {
                         Modifier
                     } else {
                         Modifier.pointerInput(tab.id, motion) {
@@ -1415,7 +1742,7 @@ private fun TabThumbnailCard(
                                         onDragCancel = { resetSwipe() },
                                         onDragEnd = {
                                             if (abs(swipeOffset) >= minOf(size.width * 0.3f, 120.dp.toPx())) {
-                                                currentOnClose()
+                                                currentOnSwipeClose(swipeOffset, size.width.toFloat())
                                             } else {
                                                 resetSwipe()
                                             }
@@ -1433,7 +1760,9 @@ private fun TabThumbnailCard(
                 )
                 .then(
                     if (listMode) {
-                        Modifier.background(if (isActive) activeAccent.copy(alpha = 0.12f) else colors.surface)
+                        Modifier
+                            .background(colors.surface)
+                            .then(if (isActive) Modifier.background(activeAccent.copy(alpha = 0.12f)) else Modifier)
                     } else {
                         Modifier
                             .yuukaLiquidGlass(
@@ -1455,7 +1784,7 @@ private fun TabThumbnailCard(
                             )
                     },
                 )
-                .clickable(role = Role.Button, onClick = onSelect),
+                .then(if (isClosing) Modifier else Modifier.clickable(role = Role.Button, onClick = onSelect)),
         ) {
             if (!listMode) Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
                 val thumbBitmap = remember(thumbnail) { thumbnail?.asImageBitmap() }
@@ -1536,7 +1865,7 @@ private fun TabThumbnailCard(
                     modifier = Modifier
                         .size(if (listMode) 44.dp else 36.dp)
                         .clip(YuukaShapes.pill)
-                        .clickable(role = Role.Button, onClick = onClose),
+                        .then(if (isClosing) Modifier else Modifier.clickable(role = Role.Button, onClick = onClose)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(

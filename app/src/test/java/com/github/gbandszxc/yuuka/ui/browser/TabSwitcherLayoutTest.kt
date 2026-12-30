@@ -1,5 +1,6 @@
 package com.github.gbandszxc.yuuka.ui.browser
 
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import com.github.gbandszxc.yuuka.browser.BrowserTabState
@@ -230,5 +231,103 @@ class TabSwitcherLayoutTest {
         assertTrue(reorderSnappy < reorderBalanced)
         assertTrue(reorderBalanced < reorderGentle)
         assertEquals(140L, reorderDisabled)
+    }
+
+    @Test
+    fun batchCloseDurationScalesWithMotionPresetAndCapsStagger() {
+        val snappy = YuukaMotionSpec(MotionSpeedPreset.Snappy, systemAnimationsEnabled = true)
+        val balanced = YuukaMotionSpec(MotionSpeedPreset.Balanced, systemAnimationsEnabled = true)
+        val gentle = YuukaMotionSpec(MotionSpeedPreset.Gentle, systemAnimationsEnabled = true)
+        val disabled = YuukaMotionSpec(MotionSpeedPreset.Balanced, systemAnimationsEnabled = false)
+
+        assertEquals(0, batchCloseDurationMs(visibleCount = 4, motion = disabled))
+        assertTrue(batchCloseDurationMs(visibleCount = 4, motion = snappy) < batchCloseDurationMs(visibleCount = 4, motion = balanced))
+        assertTrue(batchCloseDurationMs(visibleCount = 4, motion = balanced) < batchCloseDurationMs(visibleCount = 4, motion = gentle))
+        assertEquals(batchCloseDurationMs(visibleCount = 6, motion = balanced), batchCloseDurationMs(visibleCount = 20, motion = balanced))
+    }
+
+    @Test
+    fun batchCloseTransformIsMonotonicStaggeredAndSeparatesCardVsListAxes() {
+        val cardStart = computeBatchCloseItemTransform(0f, orderIndex = 0, visibleCount = 4, listMode = false, easing = LinearEasing)
+        val cardEnd = computeBatchCloseItemTransform(1f, orderIndex = 3, visibleCount = 4, listMode = false, easing = LinearEasing)
+        val cardOffscreen = computeBatchCloseItemTransform(0.1f, orderIndex = -1, visibleCount = 4, listMode = false, easing = LinearEasing)
+        assertEquals(1f, cardStart.alpha, 0.0001f)
+        assertEquals(1f, cardStart.scale, 0.0001f)
+        assertEquals(0f, cardStart.translationYDp, 0.0001f)
+        assertEquals(0f, cardStart.translationXFraction, 0.0001f)
+        assertEquals(0f, cardEnd.alpha, 0.0001f)
+        assertEquals(0.82f, cardEnd.scale, 0.0001f)
+        assertEquals(16f, cardEnd.translationYDp, 0.0001f)
+        assertEquals(0f, cardEnd.translationXFraction, 0.0001f)
+        assertEquals(0f, cardOffscreen.alpha, 0.0001f)
+
+        val cardFirstMid = computeBatchCloseItemTransform(0.4f, orderIndex = 0, visibleCount = 4, listMode = false, easing = LinearEasing)
+        val cardLastMid = computeBatchCloseItemTransform(0.4f, orderIndex = 3, visibleCount = 4, listMode = false, easing = LinearEasing)
+        assertTrue(cardFirstMid.alpha < cardLastMid.alpha)
+        assertTrue(cardFirstMid.scale < cardLastMid.scale)
+        assertTrue(cardFirstMid.translationYDp > cardLastMid.translationYDp)
+
+        val listSamples = (0..20).map {
+            computeBatchCloseItemTransform(it / 20f, orderIndex = 1, visibleCount = 4, listMode = true, easing = LinearEasing)
+        }
+        for (i in 1..listSamples.lastIndex) {
+            assertTrue(listSamples[i].alpha <= listSamples[i - 1].alpha)
+            assertTrue(listSamples[i].translationXFraction >= listSamples[i - 1].translationXFraction)
+            assertEquals(0f, listSamples[i].translationYDp, 0.0001f)
+        }
+        assertEquals(0.24f, listSamples.last().translationXFraction, 0.0001f)
+        assertEquals(0f, listSamples.last().alpha, 0.0001f)
+    }
+
+    @Test
+    fun orderedVisibleClosingIdsOrdersGridAscendingListDescendingAndFallsBack() {
+        val tabs = (1..4).map { BrowserTabState(id = "t$it") }
+        val visible = listOf("t1" to 0, "t2" to 1, "t3" to 2, "t4" to 3)
+        val targets = setOf("t1", "t3", "t4")
+
+        assertEquals(listOf("t1", "t3", "t4"), orderedVisibleClosingIds(visible, targets, listMode = false, fallbackTabs = tabs))
+        assertEquals(listOf("t4", "t3", "t1"), orderedVisibleClosingIds(visible, targets, listMode = true, fallbackTabs = tabs))
+        assertEquals(listOf("t1", "t3", "t4"), orderedVisibleClosingIds(emptyList(), targets, listMode = false, fallbackTabs = tabs))
+        assertEquals(listOf("t4", "t3", "t1"), orderedVisibleClosingIds(emptyList(), targets, listMode = true, fallbackTabs = tabs))
+    }
+
+    @Test
+    fun singleCloseAndHeightHelpersMaintainContinuityAndBounds() {
+        val snappy = YuukaMotionSpec(MotionSpeedPreset.Snappy, systemAnimationsEnabled = true)
+        val balanced = YuukaMotionSpec(MotionSpeedPreset.Balanced, systemAnimationsEnabled = true)
+        val gentle = YuukaMotionSpec(MotionSpeedPreset.Gentle, systemAnimationsEnabled = true)
+        val disabled = YuukaMotionSpec(MotionSpeedPreset.Balanced, systemAnimationsEnabled = false)
+
+        assertEquals(0, singleCloseDurationMs(listMode = true, fromSwipe = false, remainingFraction = 1f, motion = disabled))
+        assertTrue(singleCloseDurationMs(listMode = true, fromSwipe = false, remainingFraction = 1f, motion = snappy) < singleCloseDurationMs(listMode = true, fromSwipe = false, remainingFraction = 1f, motion = balanced))
+        assertTrue(singleCloseDurationMs(listMode = true, fromSwipe = false, remainingFraction = 1f, motion = balanced) < singleCloseDurationMs(listMode = true, fromSwipe = false, remainingFraction = 1f, motion = gentle))
+        assertTrue(singleCloseDurationMs(listMode = false, fromSwipe = true, remainingFraction = 0.4f, motion = balanced) < singleCloseDurationMs(listMode = false, fromSwipe = true, remainingFraction = 1f, motion = balanced))
+
+        val posStart = computeSingleCloseTransform(0f, listMode = false, collapseHeight = false, initialSwipeOffsetPx = 120f, swipeDirection = 1f, itemWidthPx = 400f, easing = LinearEasing)
+        val posEnd = computeSingleCloseTransform(1f, listMode = false, collapseHeight = false, initialSwipeOffsetPx = 120f, swipeDirection = 1f, itemWidthPx = 400f, easing = LinearEasing)
+        assertEquals(120f, posStart.translationXPx, 0.0001f)
+        assertEquals(0.7f, posStart.alpha, 0.0001f)
+        assertEquals(460f, posEnd.translationXPx, 0.0001f)
+        assertEquals(0f, posEnd.alpha, 0.0001f)
+
+        val negStart = computeSingleCloseTransform(0f, listMode = true, collapseHeight = true, initialSwipeOffsetPx = -100f, swipeDirection = -1f, itemWidthPx = 400f, easing = LinearEasing)
+        val negEnd = computeSingleCloseTransform(1f, listMode = true, collapseHeight = true, initialSwipeOffsetPx = -100f, swipeDirection = -1f, itemWidthPx = 400f, easing = LinearEasing)
+        assertEquals(-100f, negStart.translationXPx, 0.0001f)
+        assertEquals(-400f, negEnd.translationXPx, 0.0001f)
+        assertEquals(0f, negEnd.alpha, 0.0001f)
+
+        val heightSamples = (0..10).map { computeListRowHeightFraction(it / 10f, LinearEasing) }
+        assertEquals(1f, heightSamples.first(), 0.0001f)
+        assertEquals(0f, heightSamples.last(), 0.0001f)
+        for (i in 1..heightSamples.lastIndex) {
+            assertTrue(heightSamples[i] <= heightSamples[i - 1])
+        }
+
+        assertEquals(0, expectedGridHeightPx(0, 2, 100, 10, 4, 500))
+        assertEquals(108, expectedGridHeightPx(1, 2, 100, 10, 4, 500))
+        assertEquals(108, expectedGridHeightPx(2, 2, 100, 10, 4, 500))
+        assertEquals(218, expectedGridHeightPx(3, 2, 100, 10, 4, 500))
+        assertEquals(328, expectedGridHeightPx(5, 2, 100, 10, 4, 500))
+        assertEquals(300, expectedGridHeightPx(5, 2, 100, 10, 4, 300))
     }
 }

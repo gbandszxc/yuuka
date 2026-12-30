@@ -74,6 +74,7 @@ internal fun TabGroupBar(
     onCreate: () -> Unit,
     onEdit: () -> Unit,
     onCloseTabs: () -> Unit,
+    closeEnabled: Boolean = true,
     isDragging: Boolean = false,
     hoveredGroup: TabGroup? = null,
     hoveredNewGroup: Boolean = false,
@@ -270,7 +271,7 @@ internal fun TabGroupBar(
         }
         GlassCircleButton(
             icon = YuukaIcons.Trash,
-            enabled = groups.isNotEmpty(),
+            enabled = groups.isNotEmpty() && closeEnabled,
             contentDescription = stringResource(R.string.tabs_close_multiple),
             onClick = onCloseTabs,
             size = 38.dp,
